@@ -51,6 +51,8 @@ pub enum Command {
     ZoomOut,
     /// Back to the configured text size.
     ZoomReset,
+    /// Open the settings page.
+    Settings,
     /// Clear the screen (the shell redraws its prompt).
     Clear,
 }
@@ -134,6 +136,7 @@ fn mac_binding(key: &Key, m: Modifiers) -> Option<Command> {
         ("-", false) => Some(Command::ZoomOut),
         ("0", false) => Some(Command::ZoomReset),
         ("k", false) => Some(Command::Clear),
+        (",", false) => Some(Command::Settings),
         ("]" | "}", true) => Some(Command::NextTab),
         ("[" | "{", true) => Some(Command::PrevTab),
         ("]", false) => Some(Command::NextPane),
@@ -173,6 +176,7 @@ fn other_binding(key: &Key, m: Modifiers) -> Option<Command> {
         "-" | "_" => Some(Command::ZoomOut),
         "0" | ")" => Some(Command::ZoomReset),
         "k" => Some(Command::Clear),
+        "," | "<" => Some(Command::Settings),
         _ => None,
     }
 }
@@ -205,6 +209,7 @@ impl Command {
             ("zoom.out", Command::ZoomOut),
             ("zoom.reset", Command::ZoomReset),
             ("clear", Command::Clear),
+            ("settings", Command::Settings),
         ];
         const SELECT: [&str; 9] = [
             "tab.select_1",

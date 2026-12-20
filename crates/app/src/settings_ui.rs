@@ -1,0 +1,483 @@
+//! The Settings page: a sidebar of sections and the controls of each.
+//!
+//! The model is plain data: [`change`] edits a [`Config`] for one message, so the rules (limits,
+//! steps) are tested without a window. [`view`] draws it.
+
+use iced::widget::{
+    Column, button, column, container, pick_list, row, scrollable, text, text_editor, text_input,
+    toggler,
+};
+use iced::{Background, Border, Color, Element, Fill, Font, Length, Theme};
+use term_config::{Config, TabPosition};
+use term_ui::Command;
+
+/// A sidebar section.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    Application,
+    Appearance,
+    Terminal,
+    Window,
+    Hotkeys,
+    Profiles,
+    ConfigFile,
+}
+
+impl Section {
+    pub const ALL: [Section; 7] = [
+        Section::Application,
+        Section::Appearance,
+        Section::Terminal,
+        Section::Window,
+        Section::Hotkeys,
+        Section::Profiles,
+        Section::ConfigFile,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Section::Application => "Application",
+            Section::Appearance => "Appearance",
+            Section::Terminal => "Terminal",
+            Section::Window => "Window",
+            Section::Hotkeys => "Hotkeys",
+            Section::Profiles => "Profiles",
+            Section::ConfigFile => "Config file",
+        }
+    }
+}
+
+/// What the user can do on the page.
+#[derive(Debug, Clone)]
+pub enum Msg {
+    Section(Section),
+    Scheme(String),
+    FontFamily(String),
+    FontSize(f32),
+    Contrast(f32),
+    Ligatures(bool),
+    ReducedMotion(bool),
+    TabPosition(String),
+    Scrollback(usize),
+    CopyOnSelect(bool),
+    RightClickPaste(bool),
+    PasteWarnings(bool),
+    RestoreSession(bool),
+    Edit(text_editor::Action),
+    SaveRaw,
+    ReloadRaw,
+}
+
+/// Page state that is not part of the config.
+pub struct State {
+    pub section: Section,
+    pub raw: text_editor::Content,
+    /// Why the raw text was not saved.
+    pub raw_error: Option<String>,
+}
+
+impl State {
+    pub fn new(config_text: &str) -> Self {
+        Self {
+            section: Section::Appearance,
+            raw: text_editor::Content::with_text(config_text),
+            raw_error: None,
+        }
+    }
+}
+
+pub const SCROLLBACK_CHOICES: [usize; 6] = [1_000, 10_000, 25_000, 50_000, 100_000, 500_000];
+
+fn round1(v: f32) -> f32 {
+    (v * 10.0).round() / 10.0
+}
+
+/// Applies a settings message to the config. Returns true when the config changed.
+/// Messages about the page itself (sections, the raw editor) do nothing here.
+pub fn change(config: &mut Config, msg: &Msg) -> bool {
+    let before = config.clone();
+    match msg {
+        Msg::Scheme(s) => config.appearance.scheme = s.clone(),
+        Msg::FontFamily(f) => config.appearance.font_family = f.trim().to_string(),
+        Msg::FontSize(delta) => {
+            config.appearance.font_size =
+                round1((config.appearance.font_size + delta).clamp(6.0, 72.0));
+        }
+        Msg::Contrast(delta) => {
+            config.appearance.min_contrast =
+                round1((config.appearance.min_contrast + delta).clamp(1.0, 21.0));
+        }
+        Msg::Ligatures(v) => config.appearance.ligatures = *v,
+        Msg::ReducedMotion(v) => config.appearance.reduced_motion = *v,
+        Msg::TabPosition(p) => {
+            config.window.tab_position = match p.as_str() {
+                "bottom" => TabPosition::Bottom,
+                "left" => TabPosition::Left,
+                "right" => TabPosition::Right,
+                _ => TabPosition::Top,
+            };
+        }
+        Msg::Scrollback(n) => config.terminal.scrollback = *n,
+        Msg::CopyOnSelect(v) => config.terminal.copy_on_select = *v,
+        Msg::RightClickPaste(v) => config.terminal.right_click_paste = *v,
+        Msg::PasteWarnings(v) => config.terminal.paste_warnings = *v,
+        Msg::RestoreSession(v) => config.window.restore_session = Some(*v),
+        Msg::Section(_) | Msg::Edit(_) | Msg::SaveRaw | Msg::ReloadRaw => {}
+    }
+    *config != before
+}
+
+fn position_name(p: TabPosition) -> &'static str {
+    match p {
+        TabPosition::Top => "top",
+        TabPosition::Bottom => "bottom",
+        TabPosition::Left => "left",
+        TabPosition::Right => "right",
+    }
+}
+
+fn muted(fg: Color) -> Color {
+    Color { a: 0.6, ..fg }
+}
+
+/// One setting: title and description on the left, the control on the right.
+fn setting<'a>(
+    fg: Color,
+    title: &'a str,
+    hint: &'a str,
+    control: impl Into<Element<'a, Msg>>,
+) -> Element<'a, Msg> {
+    row![
+        column![text(title).size(15), text(hint).size(12).color(muted(fg))]
+            .spacing(2)
+            .width(Fill),
+        container(control.into()).align_right(Length::Shrink),
+    ]
+    .spacing(20)
+    .align_y(iced::Center)
+    .into()
+}
+
+fn stepper<'a>(label: String, down: Msg, up: Msg) -> Element<'a, Msg> {
+    row![
+        button(text("−").size(15).center()).width(30).on_press(down),
+        container(text(label).size(14).center())
+            .width(56)
+            .center_x(56),
+        button(text("+").size(15).center()).width(30).on_press(up),
+    ]
+    .spacing(6)
+    .align_y(iced::Center)
+    .into()
+}
+
+/// Draws the whole page. `chrome` is the sidebar colour, `bg` the page colour.
+pub fn view<'a>(
+    state: &'a State,
+    config: &'a Config,
+    schemes: &[String],
+    problems: &'a [String],
+    chrome: Color,
+    bg: Color,
+    fg: Color,
+) -> Element<'a, Msg> {
+    let mut nav = Column::new().spacing(2).padding([20, 10]).width(222);
+    for s in Section::ALL {
+        let selected = s == state.section;
+        nav = nav.push(
+            button(text(s.title()).size(14))
+                .width(Fill)
+                .padding([8, 12])
+                .on_press(Msg::Section(s))
+                .style(move |_: &Theme, status| button::Style {
+                    background: if selected {
+                        Some(Background::Color(Color { a: 0.14, ..fg }))
+                    } else if matches!(status, button::Status::Hovered) {
+                        Some(Background::Color(Color { a: 0.07, ..fg }))
+                    } else {
+                        None
+                    },
+                    text_color: if selected { fg } else { muted(fg) },
+                    border: Border {
+                        radius: 6.0.into(),
+                        ..Border::default()
+                    },
+                    ..button::Style::default()
+                }),
+        );
+    }
+    let sidebar = container(nav)
+        .height(Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(chrome)),
+            ..container::Style::default()
+        });
+    let a = &config.appearance;
+    let t = &config.terminal;
+    let page: Element<'a, Msg> = match state.section {
+        Section::Application => column![
+            setting(
+                fg,
+                "Restore tabs on start",
+                "Reopen the tabs and panes from last time, in the same folders.",
+                toggler(config.window.restore_session != Some(false))
+                    .on_toggle(Msg::RestoreSession),
+            ),
+            setting(
+                fg,
+                "Reduce motion",
+                "Turn off animations.",
+                toggler(a.reduced_motion).on_toggle(Msg::ReducedMotion),
+            ),
+        ]
+        .spacing(22)
+        .into(),
+        Section::Appearance => column![
+            setting(
+                fg,
+                "Color scheme",
+                "Built-in and your own from the schemes folder.",
+                pick_list(schemes.to_vec(), Some(a.scheme.clone()), Msg::Scheme).width(220),
+            ),
+            setting(
+                fg,
+                "Font",
+                "Empty means the system monospace font.",
+                text_input("system default", &a.font_family)
+                    .on_input(Msg::FontFamily)
+                    .width(220),
+            ),
+            setting(
+                fg,
+                "Font size",
+                "In points. Cmd/Ctrl with + and - zoom the current session.",
+                stepper(
+                    format!("{}", a.font_size),
+                    Msg::FontSize(-1.0),
+                    Msg::FontSize(1.0)
+                ),
+            ),
+            setting(
+                fg,
+                "Minimum contrast",
+                "1 is off; 4.5 keeps text readable on any background.",
+                stepper(
+                    format!("{}", a.min_contrast),
+                    Msg::Contrast(-0.5),
+                    Msg::Contrast(0.5)
+                ),
+            ),
+            setting(
+                fg,
+                "Ligatures",
+                "Draw => and != as single symbols when the font has them.",
+                toggler(a.ligatures).on_toggle(Msg::Ligatures),
+            ),
+        ]
+        .spacing(22)
+        .into(),
+        Section::Terminal => column![
+            setting(
+                fg,
+                "Scrollback",
+                "Lines kept per pane. Applies to new panes.",
+                pick_list(
+                    SCROLLBACK_CHOICES.map(|n| n.to_string()).to_vec(),
+                    Some(t.scrollback.to_string()),
+                    |s: String| Msg::Scrollback(s.parse().unwrap_or(100_000)),
+                )
+                .width(140),
+            ),
+            setting(
+                fg,
+                "Copy on select",
+                "Selecting text copies it at once.",
+                toggler(t.copy_on_select).on_toggle(Msg::CopyOnSelect),
+            ),
+            setting(
+                fg,
+                "Right click pastes",
+                "Unless the running program takes the mouse.",
+                toggler(t.right_click_paste).on_toggle(Msg::RightClickPaste),
+            ),
+            setting(
+                fg,
+                "Warn before risky paste",
+                "Ask first when the text has control characters or several lines.",
+                toggler(t.paste_warnings).on_toggle(Msg::PasteWarnings),
+            ),
+        ]
+        .spacing(22)
+        .into(),
+        Section::Window => column![setting(
+            fg,
+            "Tab bar position",
+            "Where the tabs sit.",
+            pick_list(
+                vec![
+                    "top".to_string(),
+                    "bottom".into(),
+                    "left".into(),
+                    "right".into()
+                ],
+                Some(position_name(config.window.tab_position).to_string()),
+                Msg::TabPosition,
+            )
+            .width(140),
+        )]
+        .spacing(22)
+        .into(),
+        Section::Hotkeys => {
+            let mut col = Column::new().spacing(6).push(
+                text("Change a shortcut in the [keys] table of the config file, e.g. \"split.columns\" = \"ctrl+shift+d\". Use \"none\" to turn one off.")
+                    .size(12)
+                    .color(muted(fg)),
+            );
+            for (id, _) in Command::all() {
+                let shown = config
+                    .keys
+                    .get(id)
+                    .map_or("default".to_string(), Clone::clone);
+                col = col.push(row![
+                    text(id).font(Font::MONOSPACE).size(13).width(Fill),
+                    text(shown).size(13).color(muted(fg))
+                ]);
+            }
+            col.into()
+        }
+        Section::Profiles => {
+            let mut col = Column::new().spacing(14).push(
+                text("Edit profiles in the config file under [profiles.<name>].")
+                    .size(12)
+                    .color(muted(fg)),
+            );
+            for (name, p) in &config.profiles {
+                let default = *name == config.default_profile;
+                col = col.push(column![
+                    row![
+                        text(name.as_str()).size(15),
+                        text(if default { "default" } else { "" })
+                            .size(12)
+                            .color(muted(fg)),
+                    ]
+                    .spacing(10),
+                    text(format!(
+                        "{}{}",
+                        p.kind,
+                        p.program
+                            .as_deref()
+                            .map_or(String::new(), |x| format!(" · {x}"))
+                    ))
+                    .size(12)
+                    .color(muted(fg)),
+                ]);
+            }
+            col.into()
+        }
+        Section::ConfigFile => {
+            let mut col = Column::new().spacing(10).height(Fill).push(
+                text("The raw settings file. Save checks it first; mistakes are shown here and nothing is overwritten.")
+                    .size(12)
+                    .color(muted(fg)),
+            );
+            col = col.push(
+                text_editor(&state.raw)
+                    .on_action(Msg::Edit)
+                    .font(Font::MONOSPACE)
+                    .size(13)
+                    .height(Fill),
+            );
+            if let Some(e) = &state.raw_error {
+                col = col.push(
+                    text(e.as_str())
+                        .size(13)
+                        .color(Color::from_rgb8(0xd9, 0x53, 0x4f)),
+                );
+            }
+            col.push(
+                row![
+                    button(text("Save").size(14)).on_press(Msg::SaveRaw),
+                    button(text("Reload from disk").size(14))
+                        .on_press(Msg::ReloadRaw)
+                        .style(button::secondary),
+                ]
+                .spacing(8),
+            )
+            .into()
+        }
+    };
+    let mut content = Column::new()
+        .spacing(24)
+        .padding([24, 36])
+        .push(text(state.section.title()).size(26));
+    if !problems.is_empty() && state.section != Section::ConfigFile {
+        content = content.push(
+            text(format!("Config problems: {}", problems.join("; ")))
+                .size(12)
+                .color(Color::from_rgb8(0xf0, 0xad, 0x4e)),
+        );
+    }
+    let content = content.push(page).max_width(760);
+    let body: Element<'a, Msg> = if state.section == Section::ConfigFile {
+        content.height(Fill).into()
+    } else {
+        scrollable(content).width(Fill).into()
+    };
+    container(row![sidebar, container(body).width(Fill).height(Fill)])
+        .width(Fill)
+        .height(Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(bg)),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steppers_stay_inside_their_limits_and_round() {
+        let mut c = Config::default();
+        for _ in 0..100 {
+            change(&mut c, &Msg::FontSize(-1.0));
+        }
+        assert_eq!(c.appearance.font_size, 6.0);
+        for _ in 0..200 {
+            change(&mut c, &Msg::FontSize(1.0));
+        }
+        assert_eq!(c.appearance.font_size, 72.0);
+        for _ in 0..10 {
+            change(&mut c, &Msg::Contrast(0.5));
+        }
+        assert_eq!(c.appearance.min_contrast, 6.0);
+        for _ in 0..50 {
+            change(&mut c, &Msg::Contrast(-0.5));
+        }
+        assert_eq!(c.appearance.min_contrast, 1.0);
+    }
+
+    #[test]
+    fn changing_a_setting_reports_whether_anything_changed() {
+        let mut c = Config::default();
+        assert!(change(&mut c, &Msg::Ligatures(false)));
+        assert!(!change(&mut c, &Msg::Ligatures(false)));
+        assert!(!change(&mut c, &Msg::Section(Section::Hotkeys)));
+        assert!(change(&mut c, &Msg::TabPosition("left".into())));
+        assert_eq!(c.window.tab_position, TabPosition::Left);
+        assert!(change(&mut c, &Msg::RestoreSession(false)));
+        assert_eq!(c.window.restore_session, Some(false));
+        assert!(change(&mut c, &Msg::FontFamily("  Menlo ".into())));
+        assert_eq!(c.appearance.font_family, "Menlo");
+    }
+
+    #[test]
+    fn every_scrollback_choice_is_accepted_by_validation() {
+        for n in SCROLLBACK_CHOICES {
+            let mut c = Config::default();
+            change(&mut c, &Msg::Scrollback(n));
+            assert!(c.validate(&["dark"]).is_empty(), "{n}");
+        }
+    }
+}

@@ -28,6 +28,7 @@ use term_ui::workspace::{Closed, PaneId, Rect, Split, TabId, Workspace};
 use term_ui::{Bindings, CellMetrics, Message as TermMessage, Selection, TerminalView};
 
 use crate::persist::Saved;
+use crate::settings_ui;
 
 const INITIAL_SIZE: Size = Size::new(960.0, 600.0);
 const TAB_BAR: f32 = 38.0;
@@ -77,6 +78,10 @@ enum Msg {
     TabHover(usize),
     TabLeave,
     DragWindow,
+    OpenSettings,
+    SettingsTabPress,
+    CloseSettings,
+    Settings(settings_ui::Msg),
     TabPin(usize),
     CloseTab(usize),
     NewTab,
@@ -254,6 +259,10 @@ struct App {
     tab_drag: Option<usize>,
     profile_menu: bool,
     hover_tab: Option<usize>,
+    /// The settings page, when open as a tab.
+    settings_page: Option<settings_ui::State>,
+    /// The settings tab is the one shown.
+    settings_active: bool,
     /// Text size change from zooming, in points.
     zoom: f32,
     /// Tabs that printed something while in the background.
@@ -305,6 +314,8 @@ impl App {
             tab_drag: None,
             profile_menu: false,
             hover_tab: None,
+            settings_page: None,
+            settings_active: false,
             zoom: 0.0,
             activity: HashSet::new(),
             problems: all_problems,
@@ -567,7 +578,7 @@ impl App {
     }
 
     fn overlay_open(&self) -> bool {
-        self.pending_paste.is_some() || self.search.is_some()
+        self.pending_paste.is_some() || self.search.is_some() || self.settings_active
     }
 
     // ---- update -----------------------------------------------------------------------------
@@ -635,6 +646,7 @@ impl App {
             }
             Msg::CancelPaste => self.pending_paste = None,
             Msg::TabPress(i) => {
+                self.settings_active = false;
                 self.workspace.activate(i);
                 if let Some(t) = self.workspace.active_tab() {
                     self.activity.remove(&t.id);
@@ -645,6 +657,13 @@ impl App {
                 self.sync_title();
             }
             Msg::TabLeave => self.hover_tab = None,
+            Msg::OpenSettings => self.open_settings(),
+            Msg::SettingsTabPress => self.settings_active = true,
+            Msg::CloseSettings => {
+                self.settings_page = None;
+                self.settings_active = false;
+            }
+            Msg::Settings(m) => self.on_settings(m),
             Msg::DragWindow => return window::oldest().and_then(window::drag),
             Msg::TabPin(i) => self.workspace.toggle_pin(i),
             Msg::TabHover(j) => {
@@ -733,12 +752,7 @@ impl App {
                     self.profile_menu = false;
                 }
             }
-            Msg::ConfigChanged => {
-                if let Some(paths) = self.paths.clone() {
-                    let loaded = load(&paths, Some(&self.settings));
-                    self.apply_settings(loaded);
-                }
-            }
+            Msg::ConfigChanged => self.reload(),
             Msg::DismissNotice => {
                 self.notice = None;
                 self.problems.clear();
@@ -747,6 +761,112 @@ impl App {
             Msg::CloseRequested => return self.quit(),
         }
         Task::none()
+    }
+
+    fn config_text(&self) -> String {
+        self.paths
+            .as_ref()
+            .and_then(|p| term_config::read_private(&p.config()).ok().flatten())
+            .unwrap_or_else(|| term_config::DEFAULT_CONFIG.to_string())
+    }
+
+    fn open_settings(&mut self) {
+        if self.settings_page.is_none() {
+            self.settings_page = Some(settings_ui::State::new(&self.config_text()));
+        }
+        self.settings_active = true;
+        self.search = None;
+        self.profile_menu = false;
+    }
+
+    fn on_settings(&mut self, m: settings_ui::Msg) {
+        use settings_ui::Msg as S;
+        let Some(page) = &mut self.settings_page else {
+            return;
+        };
+        match &m {
+            S::Section(s) => {
+                page.section = *s;
+                if *s == settings_ui::Section::ConfigFile {
+                    let text = self.config_text();
+                    if let Some(page) = &mut self.settings_page {
+                        page.raw = iced::widget::text_editor::Content::with_text(&text);
+                        page.raw_error = None;
+                    }
+                }
+                return;
+            }
+            S::Edit(action) => {
+                page.raw.perform(action.clone());
+                return;
+            }
+            S::ReloadRaw => {
+                let text = self.config_text();
+                if let Some(page) = &mut self.settings_page {
+                    page.raw = iced::widget::text_editor::Content::with_text(&text);
+                    page.raw_error = None;
+                }
+                return;
+            }
+            S::SaveRaw => {
+                let text = page.raw.text();
+                let schemes = self.scheme_names();
+                let names: Vec<&str> = schemes.iter().map(String::as_str).collect();
+                let result = term_config::Config::parse(&text, "config.toml", &names)
+                    .map_err(|e| e.to_string())
+                    .and_then(|_| match self.paths.clone() {
+                        Some(p) => term_config::write_private(&p.config(), &text)
+                            .map_err(|e| e.to_string()),
+                        None => Err("no config folder is available".to_string()),
+                    });
+                let ok = result.is_ok();
+                if let Some(page) = &mut self.settings_page {
+                    page.raw_error = result.err();
+                }
+                if ok {
+                    self.reload();
+                }
+                return;
+            }
+            _ => {}
+        }
+        let mut config = self.settings.config.clone();
+        if settings_ui::change(&mut config, &m) {
+            self.settings.config = config;
+            self.save_config();
+        }
+    }
+
+    fn scheme_names(&self) -> Vec<String> {
+        self.settings
+            .schemes
+            .iter()
+            .map(|s| s.name.clone())
+            .collect()
+    }
+
+    /// Writes the current config to disk and applies it.
+    fn save_config(&mut self) {
+        let Some(paths) = self.paths.clone() else {
+            return;
+        };
+        match self.settings.config.to_toml() {
+            Ok(text) => {
+                if let Err(e) = term_config::write_private(&paths.config(), &text) {
+                    self.notice = Some(format!("Cannot save settings: {e}"));
+                    return;
+                }
+                self.reload();
+            }
+            Err(e) => self.notice = Some(format!("Cannot save settings: {e}")),
+        }
+    }
+
+    fn reload(&mut self) {
+        if let Some(paths) = self.paths.clone() {
+            let loaded = load(&paths, Some(&self.settings));
+            self.apply_settings(loaded);
+        }
     }
 
     fn quit(&mut self) -> Task<Msg> {
@@ -936,6 +1056,7 @@ impl App {
                 self.metrics = CellMetrics::measure(self.font, base + self.zoom);
             }
             Command::Clear => self.send(pane, b"\x0c"),
+            Command::Settings => self.open_settings(),
             Command::ScrollBottom => {
                 if let Some(p) = self.panes.get(&pane) {
                     let _ = p.session.scroll_to_bottom();
@@ -988,7 +1109,27 @@ impl App {
 
     fn view(&self) -> Element<'_, Msg> {
         let look = self.look();
-        let panes = responsive(move |size| self.panes_view(size));
+        let panes: Element<'_, Msg> = match (&self.settings_page, self.settings_active) {
+            (Some(page), true) => {
+                let fg = if luma(look.bg) > 0.5 {
+                    Color::BLACK
+                } else {
+                    Color::WHITE
+                };
+                let names = self.scheme_names();
+                settings_ui::view(
+                    page,
+                    &self.settings.config,
+                    &names,
+                    &self.problems,
+                    look.chrome,
+                    look.bg,
+                    fg,
+                )
+                .map(Msg::Settings)
+            }
+            _ => responsive(move |size| self.panes_view(size)).into(),
+        };
         let strip = self.tab_strip(&look);
         let body: Element<'_, Msg> = match self.settings.config.window.tab_position {
             TabPosition::Top => column![strip, panes].into(),
@@ -1057,7 +1198,7 @@ impl App {
         let dim = Color { a: 0.45, ..fg };
         let mut cells: Vec<Element<'_, Msg>> = Vec::new();
         for (i, tab) in self.workspace.tabs().iter().enumerate() {
-            let selected = i == active;
+            let selected = i == active && !self.settings_active;
             let hovered = self.hover_tab == Some(i);
             let title: String = tab.title.chars().take(40).collect();
             let mut label = Row::new().spacing(8).align_y(iced::Center);
@@ -1149,6 +1290,60 @@ impl App {
                     .into(),
             );
         }
+        if self.settings_page.is_some() {
+            let selected = self.settings_active;
+            let n = self.workspace.tabs().len() + 1;
+            let label = row![
+                text(format!("{n}")).size(12).color(dim).width(18).center(),
+                text("Settings")
+                    .size(13)
+                    .color(if selected { fg } else { Color { a: 0.7, ..fg } })
+                    .width(Fill),
+                button(text("×").size(16))
+                    .padding([0, 6])
+                    .style(flat(fg))
+                    .on_press(Msg::CloseSettings),
+            ]
+            .spacing(8)
+            .align_y(iced::Center);
+            let body = container(label)
+                .padding([9, 10])
+                .width(Fill)
+                .height(Fill)
+                .align_y(iced::Center)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(if selected { bg } else { chrome })),
+                    ..container::Style::default()
+                });
+            let top = if selected {
+                Color { a: 0.85, ..fg }
+            } else {
+                Color::TRANSPARENT
+            };
+            let bar = container(text(""))
+                .height(if vertical { 0.0 } else { 3.0 })
+                .width(Fill)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(top)),
+                    ..container::Style::default()
+                });
+            cells.push(
+                container(mouse_area(column![bar, body]).on_press(Msg::SettingsTabPress))
+                    .width(if vertical {
+                        Fill
+                    } else {
+                        Length::FillPortion(1)
+                    })
+                    .max_width(if vertical { f32::INFINITY } else { 220.0 })
+                    .into(),
+            );
+        }
+        let gear = button(text("⚙").size(17).center())
+            .width(32)
+            .height(28)
+            .padding(0)
+            .style(flat(fg))
+            .on_press(Msg::OpenSettings);
         let controls = row![
             button(text("+").size(20).center())
                 .width(30)
@@ -1171,7 +1366,7 @@ impl App {
             for c in cells {
                 col = col.push(c);
             }
-            container(col.push(controls))
+            container(col.push(controls).push(gear))
                 .width(SIDE_TABS)
                 .height(Fill)
                 .padding(4)
@@ -1190,7 +1385,7 @@ impl App {
             // Empty strip space drags the window, as a title bar does.
             let drag =
                 mouse_area(container(text("")).width(Fill).height(Fill)).on_press(Msg::DragWindow);
-            container(r.push(drag))
+            container(r.push(drag).push(container(gear).padding([0, 8])))
                 .width(Fill)
                 .height(TAB_BAR)
                 .style(move |_| container::Style {

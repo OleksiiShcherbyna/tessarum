@@ -2,6 +2,7 @@
 
 mod app;
 mod persist;
+mod settings_ui;
 
 fn main() -> iced::Result {
     tracing_subscriber::fmt()
