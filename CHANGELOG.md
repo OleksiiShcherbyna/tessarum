@@ -4,6 +4,7 @@
 
 - Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).
+- Workspaces: save the open tabs and splits (profiles and folders) under a name, list, open (replaces the current tabs) and delete them on a new Settings page; files live in `workspaces/` in the config folder, mode 0600, names limited to plain characters.
 - Speed: an idle window no longer redraws 60 times a second (frames tick only while a pane has output to draw); the progress and ZMODEM scanners no longer copy or window-scan every chunk of output.
 - Tabs are 200 pt wide and show the whole title; the three dots and the cross appear over its right end on hover, as in a browser. The tab menu gained "Save output to a file" and "Type into all panes".
 - Split dividers: an 8 pt gap with a thin rounded line that lights up under the pointer.

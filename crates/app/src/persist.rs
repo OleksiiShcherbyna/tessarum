@@ -102,6 +102,67 @@ impl Saved {
     }
 }
 
+/// A name for a saved workspace: plain characters only, so it is safe as a file name.
+pub fn valid_workspace_name(name: &str) -> bool {
+    let n = name.trim();
+    !n.is_empty()
+        && n.chars().count() <= 40
+        && !n.starts_with('.')
+        && n.chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '_' | '-' | '.'))
+}
+
+fn workspace_file(paths: &Paths, name: &str) -> Option<PathBuf> {
+    valid_workspace_name(name).then(|| {
+        paths
+            .root()
+            .join("workspaces")
+            .join(format!("{}.toml", name.trim()))
+    })
+}
+
+impl Saved {
+    /// Saves under `name` in the `workspaces` folder.
+    pub fn save_named(&self, paths: &Paths, name: &str) -> Result<(), String> {
+        let file = workspace_file(paths, name).ok_or("That name cannot be used.")?;
+        let text = self.to_toml().map_err(|e| e.to_string())?;
+        term_config::write_private(&file, &text).map_err(|e| e.to_string())
+    }
+
+    /// Loads a workspace saved under `name`.
+    pub fn load_named(paths: &Paths, name: &str) -> Result<Self, String> {
+        let file = workspace_file(paths, name).ok_or("That name cannot be used.")?;
+        let text = term_config::read_private(&file)
+            .map_err(|e| e.to_string())?
+            .ok_or("No such workspace.")?;
+        Self::from_toml(&text)
+    }
+
+    /// Removes the workspace saved under `name`.
+    pub fn delete_named(paths: &Paths, name: &str) -> Result<(), String> {
+        let file = workspace_file(paths, name).ok_or("That name cannot be used.")?;
+        std::fs::remove_file(file).map_err(|e| e.to_string())
+    }
+
+    /// Names of the saved workspaces, sorted.
+    pub fn list_named(paths: &Paths) -> Vec<String> {
+        let Ok(dir) = std::fs::read_dir(paths.root().join("workspaces")) else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = dir
+            .filter_map(Result::ok)
+            .filter_map(|e| {
+                let path = e.path();
+                (path.extension()? == "toml")
+                    .then(|| path.file_stem()?.to_str().map(String::from))?
+            })
+            .filter(|n| valid_workspace_name(n))
+            .collect();
+        names.sort();
+        names
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used)]
@@ -129,6 +190,24 @@ mod tests {
         assert_eq!(back.workspace.tabs().len(), 2);
         assert_eq!(back.cwd_of(a), Some(dir.path().to_path_buf()));
         assert_eq!(back.cwd_of(b), None, "missing directories are dropped");
+    }
+
+    #[test]
+    fn named_workspaces_save_list_load_and_delete() {
+        let (ws, ..) = sample();
+        let dir = tempfile::tempdir().expect("dir");
+        let paths = Paths::at(dir.path().join("tw"));
+        let saved = Saved::capture(&ws, &BTreeMap::new(), &BTreeMap::new());
+        saved.save_named(&paths, "work").expect("save");
+        saved.save_named(&paths, "Home lab").expect("save");
+        assert_eq!(Saved::list_named(&paths), ["Home lab", "work"]);
+        assert_eq!(Saved::load_named(&paths, "work").expect("load"), saved);
+        Saved::delete_named(&paths, "work").expect("delete");
+        assert_eq!(Saved::list_named(&paths), ["Home lab"]);
+        for bad in ["", "../x", "a/b", ".hidden", "a\\b", &"x".repeat(41)] {
+            assert!(saved.save_named(&paths, bad).is_err(), "{bad:?}");
+            assert!(Saved::load_named(&paths, bad).is_err());
+        }
     }
 
     #[test]

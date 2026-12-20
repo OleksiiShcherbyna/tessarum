@@ -22,6 +22,7 @@ pub enum Section {
     ColorScheme,
     Highlight,
     QuickCommands,
+    Workspaces,
     Window,
     Hotkeys,
     Profiles,
@@ -32,13 +33,14 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 13] = [
+    pub const ALL: [Section; 14] = [
         Section::Application,
         Section::Appearance,
         Section::Terminal,
         Section::ColorScheme,
         Section::Highlight,
         Section::QuickCommands,
+        Section::Workspaces,
         Section::Window,
         Section::Hotkeys,
         Section::Profiles,
@@ -56,6 +58,7 @@ impl Section {
             Section::ColorScheme => "Color scheme",
             Section::Highlight => "Highlight",
             Section::QuickCommands => "Quick commands",
+            Section::Workspaces => "Workspaces",
             Section::Window => "Window",
             Section::Hotkeys => "Hotkeys",
             Section::Profiles => "Profiles",
@@ -75,6 +78,7 @@ impl Section {
             Section::ColorScheme => Icon::Palette,
             Section::Highlight => Icon::Highlighter,
             Section::QuickCommands => Icon::Bulb,
+            Section::Workspaces => Icon::Grip,
             Section::Window => Icon::Window,
             Section::Hotkeys => Icon::Keyboard,
             Section::Profiles => Icon::Profiles,
@@ -144,6 +148,10 @@ pub enum Msg {
     QcEnter(bool),
     QcAdd,
     QcRemove(usize),
+    WsName(String),
+    WsSave,
+    WsOpen(String),
+    WsDelete(String),
     HighlightRemove(usize),
     RevealConfig,
     SchemeTab(bool),
@@ -194,6 +202,8 @@ pub struct State {
     pub qc_command: String,
     pub qc_enter: bool,
     pub qc_error: Option<String>,
+    pub ws_name: String,
+    pub ws_error: Option<String>,
 }
 
 /// What is typed on the Vault page. Wiped when dropped.
@@ -238,6 +248,8 @@ impl State {
             qc_command: String::new(),
             qc_enter: true,
             qc_error: None,
+            ws_name: String::new(),
+            ws_error: None,
             raw: text_editor::Content::with_text(config_text),
             raw_error: None,
             vault: VaultForm {
@@ -302,6 +314,10 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         | Msg::QcCommand(_)
         | Msg::QcEnter(_)
         | Msg::QcAdd
+        | Msg::WsName(_)
+        | Msg::WsSave
+        | Msg::WsOpen(_)
+        | Msg::WsDelete(_)
         | Msg::RevealConfig
         | Msg::SchemeTab(_)
         | Msg::Open(_) => {}
@@ -391,6 +407,11 @@ pub const INDEX: &[(Section, &str, &str)] = &[
         "animations accessibility reduced_motion",
     ),
     (Section::Appearance, "Color scheme", "theme colors scheme"),
+    (
+        Section::Workspaces,
+        "Workspaces",
+        "layout save restore session tabs panes",
+    ),
     (
         Section::QuickCommands,
         "Quick commands",
@@ -629,6 +650,8 @@ pub struct Extras {
     pub plugins: Vec<(String, String, Vec<String>, Vec<String>)>,
     /// Hosts offered from the OpenSSH config.
     pub ssh_hosts: Vec<String>,
+    /// Names of the saved workspaces.
+    pub workspaces: Vec<String>,
     /// SSH profiles in the settings file.
     pub ssh_profiles: Vec<String>,
 }
@@ -1485,6 +1508,66 @@ fn page_for<'a>(
                     text(""),
                 ),
                 container(rules).padding(16).width(Fill).style(move |_| container::Style {
+                    background: Some(Background::Color(Color { a: 0.06, ..fg })),
+                    border: Border {
+                        radius: crate::tokens::radius::MD.into(),
+                        ..Border::default()
+                    },
+                    ..container::Style::default()
+                }),
+                form,
+            ]
+            .spacing(14)
+            .into()
+        }
+        Section::Workspaces => {
+            let mut list = Column::new().spacing(8);
+            for name in &extras.workspaces {
+                list = list.push(
+                    row![
+                        text(name.clone()).size(14).width(Fill),
+                        button(text(crate::i18n::tr("Open")).size(13))
+                            .padding([4, 12])
+                            .on_press(Msg::WsOpen(name.clone())),
+                        button(icon(Icon::Trash, 12.0).center())
+                            .padding([4, 8])
+                            .style(button::secondary)
+                            .on_press(Msg::WsDelete(name.clone())),
+                    ]
+                    .spacing(10)
+                    .align_y(iced::Center),
+                );
+            }
+            if extras.workspaces.is_empty() {
+                list = list.push(
+                    text(crate::i18n::tr("No saved workspaces yet."))
+                        .size(13)
+                        .color(muted(fg)),
+                );
+            }
+            let mut form = Column::new().spacing(10).push(
+                row![
+                    text_input(crate::i18n::tr("Name of this layout"), &state.ws_name)
+                        .on_input(Msg::WsName)
+                        .on_submit(Msg::WsSave)
+                        .padding([8, 12])
+                        .width(Fill),
+                    button(text(crate::i18n::tr("Save current tabs")).size(14))
+                        .on_press(Msg::WsSave),
+                ]
+                .spacing(8),
+            );
+            if let Some(e) = &state.ws_error {
+                form = form.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
+            }
+            column![
+                setting(
+                    fg,
+                    "Workspaces",
+                    "Save the tabs and splits you have open (with their profiles and folders) and bring them back later. Opening one replaces the tabs you have now.",
+                    text(""),
+                ),
+                container(list).padding(16).width(Fill).style(move |_| container::Style {
                     background: Some(Background::Color(Color { a: 0.06, ..fg })),
                     border: Border {
                         radius: crate::tokens::radius::MD.into(),

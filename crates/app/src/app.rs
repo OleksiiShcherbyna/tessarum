@@ -1641,6 +1641,62 @@ impl App {
                 }
                 return;
             }
+            S::WsName(t) => {
+                page.ws_name = t.clone();
+                return;
+            }
+            S::WsSave => {
+                let name = page.ws_name.trim().to_string();
+                let result = match &self.paths {
+                    Some(paths) if !name.is_empty() => {
+                        let cwds: BTreeMap<PaneId, PathBuf> = self
+                            .panes
+                            .iter()
+                            .filter_map(|(id, p)| Some((*id, p.session.cwd()?)))
+                            .collect();
+                        let profiles: BTreeMap<PaneId, String> = self
+                            .panes
+                            .iter()
+                            .map(|(id, p)| (*id, p.profile.clone()))
+                            .collect();
+                        Saved::capture(&self.workspace, &cwds, &profiles).save_named(paths, &name)
+                    }
+                    Some(_) => Err("Give the layout a name.".to_string()),
+                    None => Err("There is no config folder.".to_string()),
+                };
+                page.ws_error = result.clone().err();
+                if result.is_ok() {
+                    page.ws_name.clear();
+                }
+                return;
+            }
+            S::WsDelete(name) => {
+                if let Some(paths) = &self.paths {
+                    page.ws_error = Saved::delete_named(paths, name).err();
+                }
+                return;
+            }
+            S::WsOpen(name) => {
+                let loaded = match &self.paths {
+                    Some(paths) => Saved::load_named(paths, name),
+                    None => Err("There is no config folder.".to_string()),
+                };
+                match loaded {
+                    Ok(saved) => {
+                        page.ws_error = None;
+                        self.panes.clear();
+                        self.sftp.clear();
+                        self.ports.clear();
+                        self.dirty.clear();
+                        self.maximized = None;
+                        self.restore(&saved);
+                        self.settings_active = false;
+                        self.save();
+                    }
+                    Err(e) => page.ws_error = Some(e),
+                }
+                return;
+            }
             S::QcName(t) => {
                 page.qc_name = t.clone();
                 return;
@@ -2080,6 +2136,12 @@ impl App {
                     ansi: s.ansi.map(rgb),
                 })
                 .collect(),
+            workspaces: match (&self.paths, &self.settings_page) {
+                (Some(paths), Some(p)) if p.section == settings_ui::Section::Workspaces => {
+                    Saved::list_named(paths)
+                }
+                _ => Vec::new(),
+            },
             plugins: self
                 .plugins
                 .iter()

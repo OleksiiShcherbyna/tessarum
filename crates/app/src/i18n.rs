@@ -524,6 +524,28 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Не удалось сохранить вывод: {}",
         "Не вдалося зберегти вивід: {}",
     ),
+    ("Workspaces", "Рабочие области", "Робочі області"),
+    ("Open", "Открыть", "Відкрити"),
+    (
+        "Name of this layout",
+        "Название раскладки",
+        "Назва розкладки",
+    ),
+    (
+        "Save current tabs",
+        "Сохранить текущие вкладки",
+        "Зберегти поточні вкладки",
+    ),
+    (
+        "No saved workspaces yet.",
+        "Сохранённых областей пока нет.",
+        "Збережених областей поки немає.",
+    ),
+    (
+        "Save the tabs and splits you have open (with their profiles and folders) and bring them back later. Opening one replaces the tabs you have now.",
+        "Сохраните открытые вкладки и разделения (с профилями и папками) и верните их позже. Открытие заменяет текущие вкладки.",
+        "Збережіть відкриті вкладки та розділення (з профілями й теками) і поверніть їх пізніше. Відкриття замінює поточні вкладки.",
+    ),
     ("Tab width", "Ширина вкладок", "Ширина вкладок"),
     (
         "fill shares the strip, fixed gives every tab the same width, dynamic fits the title.",
