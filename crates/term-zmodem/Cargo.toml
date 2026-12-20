@@ -1,0 +1,17 @@
+[package]
+name = "term-zmodem"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "ZMODEM file transfer inside a terminal connection, for Tessarum"
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror.workspace = true
+zmodem2 = "0.8"
+
+[dev-dependencies]
+tempfile.workspace = true

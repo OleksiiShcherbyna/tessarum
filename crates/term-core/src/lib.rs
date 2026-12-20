@@ -12,5 +12,7 @@ mod snapshot;
 pub use error::{Error, Result};
 pub use local::{LocalConfig, LocalModule, LocalPty};
 pub use palette::{Palette, Rgb};
-pub use session::{MAX_MATCHES, Match, SearchOptions, Session, SessionConfig, SessionEvent};
+pub use session::{
+    MAX_MATCHES, Match, SearchOptions, Session, SessionConfig, SessionEvent, ZmodemEvent,
+};
 pub use snapshot::{Attrs, Cell, Cursor, CursorShape, Modes, Snapshot};

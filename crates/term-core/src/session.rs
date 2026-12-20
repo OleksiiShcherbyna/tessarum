@@ -1,6 +1,6 @@
 //! A running program on a PTY, its emulator and its event stream.
 
-use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, channel, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 
@@ -10,6 +10,7 @@ use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape as AShape, Processor};
 use term_api::Transport;
+use term_zmodem::{Detector, Direction, Progress, Wire};
 
 use crate::error::{Error, Result};
 use crate::local::{LocalConfig, LocalPty};
@@ -35,6 +36,8 @@ pub struct SessionConfig {
     pub scrollback: usize,
     /// Colors.
     pub palette: Palette,
+    /// Where files sent by the far side with ZMODEM are saved. `None` turns the feature off.
+    pub zmodem_dir: Option<std::path::PathBuf>,
 }
 
 impl Default for SessionConfig {
@@ -48,6 +51,7 @@ impl Default for SessionConfig {
             rows: 24,
             scrollback: 100_000,
             palette: Palette::default(),
+            zmodem_dir: None,
         }
     }
 }
@@ -63,7 +67,45 @@ pub enum SessionEvent {
     Bell,
     /// The program ended; the exit code if known.
     Exited(Option<u32>),
+    /// A ZMODEM transfer began, ended or needs files.
+    Zmodem(ZmodemEvent),
 }
+
+/// The stages of a ZMODEM transfer, for a notice on screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ZmodemEvent {
+    /// Files are arriving; progress is in [`Session::zmodem_progress`].
+    Receiving,
+    /// The far side waits for files: answer with [`Session::zmodem_send`] or
+    /// [`Session::zmodem_cancel`].
+    SendWanted,
+    /// Files are going out.
+    Sending,
+    /// The transfer ended: what happened, in a sentence.
+    Finished(String),
+}
+
+/// The transport as a ZMODEM wire.
+struct TransportWire(Arc<dyn Transport>);
+
+impl Wire for TransportWire {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(buf)
+    }
+
+    fn write_all(&mut self, data: &[u8]) -> std::io::Result<()> {
+        self.0.write_all(data)
+    }
+}
+
+/// What the UI hands the reader thread while a transfer waits for files.
+enum SendAnswer {
+    Files(Vec<std::path::PathBuf>),
+    Cancel,
+}
+
+/// How long a transfer waits for the user to pick files before it gives up.
+const SEND_WAIT: std::time::Duration = std::time::Duration::from_secs(300);
 
 #[derive(Clone)]
 struct Listener {
@@ -136,6 +178,63 @@ pub struct Match {
     pub end_col: usize,
 }
 
+/// Runs one ZMODEM transfer on the reader thread, which owns the connection's input. Returns true
+/// when the connection ended during it.
+fn run_zmodem(
+    transport: &Arc<dyn Transport>,
+    found: &term_zmodem::Found,
+    dir: &std::path::Path,
+    slot: &Mutex<Option<Arc<Progress>>>,
+    answers: &Receiver<SendAnswer>,
+    events: &SyncSender<SessionEvent>,
+) -> bool {
+    let progress = Progress::new();
+    if let Ok(mut s) = slot.lock() {
+        *s = Some(Arc::clone(&progress));
+    }
+    // Answers left from an earlier transfer must not count.
+    while answers.try_recv().is_ok() {}
+    let mut wire = TransportWire(Arc::clone(transport));
+    let result = match found.direction {
+        Direction::Receive => {
+            let _ = events.send(SessionEvent::Zmodem(ZmodemEvent::Receiving));
+            term_zmodem::receive(&mut wire, &found.transfer, dir, &progress).map(
+                |saved| match saved.as_slice() {
+                    [] => "Nothing was received".to_string(),
+                    [one] => format!("Received {}", one.display()),
+                    many => format!("Received {} files into {}", many.len(), dir.display()),
+                },
+            )
+        }
+        Direction::Send => {
+            let _ = events.send(SessionEvent::Zmodem(ZmodemEvent::SendWanted));
+            match answers.recv_timeout(SEND_WAIT) {
+                Ok(SendAnswer::Files(files)) if !files.is_empty() => {
+                    let _ = events.send(SessionEvent::Zmodem(ZmodemEvent::Sending));
+                    term_zmodem::send(&mut wire, &found.transfer, &files, &progress)
+                        .map(|()| format!("Sent {} file(s)", files.len()))
+                }
+                Err(RecvTimeoutError::Disconnected) => Err(term_zmodem::Error::Disconnected),
+                _ => {
+                    // Tell the far side to give up: a run of CAN bytes ends its wait.
+                    let _ = transport.write_all(&[0x18; 10]);
+                    Err(term_zmodem::Error::Cancelled)
+                }
+            }
+        }
+    };
+    if let Ok(mut s) = slot.lock() {
+        *s = None;
+    }
+    let ended = matches!(result, Err(term_zmodem::Error::Disconnected));
+    let text = match result {
+        Ok(text) => text,
+        Err(e) => format!("Transfer stopped: {e}"),
+    };
+    let _ = events.send(SessionEvent::Zmodem(ZmodemEvent::Finished(text)));
+    ended
+}
+
 /// A terminal session. Dropping it closes the connection (kills a local process).
 pub struct Session {
     term: Arc<Mutex<Term<Listener>>>,
@@ -143,6 +242,8 @@ pub struct Session {
     events: Mutex<Receiver<SessionEvent>>,
     palette: Mutex<Palette>,
     reader: Option<JoinHandle<()>>,
+    zmodem: Arc<Mutex<Option<Arc<Progress>>>>,
+    answers: std::sync::mpsc::Sender<SendAnswer>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> Result<MutexGuard<'_, T>> {
@@ -187,21 +288,50 @@ impl Session {
 
         let reader_term = Arc::clone(&term);
         let reader_transport = Arc::clone(&transport);
+        let zmodem_dir = config.zmodem_dir.clone();
+        let zmodem: Arc<Mutex<Option<Arc<Progress>>>> = Arc::new(Mutex::new(None));
+        let reader_zmodem = Arc::clone(&zmodem);
+        let (answers, answer_rx) = channel::<SendAnswer>();
         let handle = std::thread::Builder::new()
             .name("tessarum-reader".into())
             .spawn(move || {
                 let mut parser: Processor = Processor::new();
                 let mut buf = vec![0u8; 64 * 1024];
+                let mut detector = zmodem_dir.as_ref().map(|_| Detector::new());
                 loop {
                     match reader_transport.read(&mut buf) {
                         Ok(0) | Err(_) => break,
                         Ok(n) => {
+                            let mut shown = n;
+                            let mut found = None;
+                            if let Some(d) = detector.as_mut()
+                                && let Some(f) = d.feed(&buf[..n])
+                            {
+                                shown = f.screen_end.min(n);
+                                found = Some(f);
+                            }
                             let Ok(mut term) = reader_term.lock() else {
                                 break;
                             };
-                            parser.advance(&mut *term, &buf[..n]);
+                            parser.advance(&mut *term, &buf[..shown]);
                             drop(term);
                             let _ = tx.try_send(SessionEvent::Wakeup);
+                            if let (Some(f), Some(dir)) = (found, zmodem_dir.as_ref()) {
+                                let ended = run_zmodem(
+                                    &reader_transport,
+                                    &f,
+                                    dir,
+                                    &reader_zmodem,
+                                    &answer_rx,
+                                    &tx,
+                                );
+                                if let Some(d) = detector.as_mut() {
+                                    *d = Detector::new();
+                                }
+                                if ended {
+                                    break;
+                                }
+                            }
                         }
                     }
                 }
@@ -217,7 +347,27 @@ impl Session {
             events: Mutex::new(events),
             palette: Mutex::new(config.palette.clone()),
             reader: Some(handle),
+            zmodem,
+            answers,
         })
+    }
+
+    /// Progress of the ZMODEM transfer that is running, if any.
+    pub fn zmodem_progress(&self) -> Option<Arc<Progress>> {
+        self.zmodem.lock().ok().and_then(|p| p.clone())
+    }
+
+    /// Answers [`ZmodemEvent::SendWanted`] with the files to send.
+    pub fn zmodem_send(&self, files: Vec<std::path::PathBuf>) {
+        let _ = self.answers.send(SendAnswer::Files(files));
+    }
+
+    /// Stops the transfer that runs, or declines one that waits for files.
+    pub fn zmodem_cancel(&self) {
+        if let Some(p) = self.zmodem_progress() {
+            p.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        let _ = self.answers.send(SendAnswer::Cancel);
     }
 
     /// Sends bytes to the program (keystrokes, pasted text).

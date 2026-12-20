@@ -853,6 +853,10 @@ impl App {
                 }
             }
             Msg::Session(_, SessionEvent::Bell) => {}
+            Msg::Session(_, SessionEvent::Zmodem(term_core::ZmodemEvent::Finished(text))) => {
+                self.notice = Some(text);
+            }
+            Msg::Session(_, SessionEvent::Zmodem(_)) => {}
             Msg::Session(pane, SessionEvent::Exited(code)) => {
                 tracing::info!(pane, ?code, "shell exited");
                 // Remote connections stay on screen so they can be reconnected.

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- ZMODEM engine (`term-zmodem`, pure Rust): detects a transfer in the output of `sz`/`rz`, receives files into a folder (`.part` then rename, never overwrites, names made safe) and sends files; tested sender to receiver, cancel and dropped connection. The session runs it on the reader thread when `SessionConfig::zmodem_dir` is set. It is not switched on in the app yet: no settings key, no send-file picker, no progress bar. Files up to 4 GiB.
 - SFTP uploads resume: the data goes to `name.part` on the server and is renamed when done; an interrupted upload continues from the part file after the end of it is checked against the local file.
 - Vault and the system keychain (`[vault] use_keychain`, Settings, Vault): the passphrase is saved at the next unlock in the macOS Keychain, the Windows Credential Manager or the Secret Service, and later unlocks need no typing. Off by default. The idle lock can now be chosen in Settings, Vault.
 - Settings look: icons in the sidebar, the selected page filled with the accent color, softer +/- buttons, primary buttons in the accent instead of bright blue, and a title with the version on the Application page.
