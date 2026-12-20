@@ -150,7 +150,7 @@ pub fn view<'a>(panel: &'a Panel, fg: Color, chrome: Color, height: f32) -> Elem
             .into(),
         Status::Failed(why) => text(format!("Cannot open files: {why}"))
             .size(13)
-            .color(Color::from_rgb8(0xd9, 0x53, 0x4f))
+            .color(crate::tokens::DANGER)
             .into(),
         Status::Ready => {
             let mut list = Column::new().spacing(1);

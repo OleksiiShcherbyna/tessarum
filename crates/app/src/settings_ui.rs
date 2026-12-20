@@ -638,7 +638,7 @@ pub fn view<'a>(
         content = content.push(
             text(format!("Config problems: {}", problems.join("; ")))
                 .size(12)
-                .color(Color::from_rgb8(0xf0, 0xad, 0x4e)),
+                .color(crate::tokens::WARNING),
         );
     }
     let content = content.push(page).max_width(760);
@@ -1080,14 +1080,14 @@ fn page_for<'a>(
                 col = col.push(
                     text(i.as_str())
                         .size(13)
-                        .color(Color::from_rgb8(0x5c, 0xb8, 0x5c)),
+                        .color(crate::tokens::OK),
                 );
             }
             if let Some(e) = &f.error {
                 col = col.push(
                     text(e.as_str())
                         .size(13)
-                        .color(Color::from_rgb8(0xd9, 0x53, 0x4f)),
+                        .color(crate::tokens::DANGER),
                 );
             }
             col.into()
@@ -1109,7 +1109,7 @@ fn page_for<'a>(
                 col = col.push(
                     text(e.as_str())
                         .size(13)
-                        .color(Color::from_rgb8(0xd9, 0x53, 0x4f)),
+                        .color(crate::tokens::DANGER),
                 );
             }
             col.push(

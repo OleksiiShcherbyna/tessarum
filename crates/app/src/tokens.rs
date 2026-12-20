@@ -103,6 +103,11 @@ pub const DAYLIGHT: Tokens = Tokens {
     focus_ring: hex(0x2a64d0),
 };
 
+/// Status colours that read on any background: confirmations, cautions and failures.
+pub const OK: Color = MIDNIGHT.success;
+pub const WARNING: Color = MIDNIGHT.warning;
+pub const DANGER: Color = MIDNIGHT.danger;
+
 /// Spacing, on a 4 px base.
 #[allow(dead_code)]
 pub mod space {
@@ -263,10 +268,10 @@ mod tests {
                 .sum::<usize>()
         };
         let limits = [
-            ("app.rs", count(include_str!("app.rs")), 14),
-            ("settings_ui.rs", count(include_str!("settings_ui.rs")), 5),
-            ("sftp_panel.rs", count(include_str!("sftp_panel.rs")), 1),
-            ("ports_panel.rs", count(include_str!("ports_panel.rs")), 4),
+            ("app.rs", count(include_str!("app.rs")), 8),
+            ("settings_ui.rs", count(include_str!("settings_ui.rs")), 1),
+            ("sftp_panel.rs", count(include_str!("sftp_panel.rs")), 0),
+            ("ports_panel.rs", count(include_str!("ports_panel.rs")), 0),
             ("palette.rs", count(include_str!("palette.rs")), 0),
         ];
         for (file, found, max) in limits {

@@ -63,9 +63,9 @@ pub fn view<'a>(
     }
     for (i, s) in forwards.iter().enumerate() {
         let dot = if s.error.is_none() {
-            Color::from_rgb8(0x5c, 0xb8, 0x5c)
+            crate::tokens::OK
         } else {
-            Color::from_rgb8(0xd9, 0x53, 0x4f)
+            crate::tokens::DANGER
         };
         let mut item = Column::new().spacing(2).push(
             row![
@@ -90,11 +90,7 @@ pub fn view<'a>(
             .align_y(iced::Center),
         );
         if let Some(e) = &s.error {
-            item = item.push(
-                text(e.clone())
-                    .size(11)
-                    .color(Color::from_rgb8(0xd9, 0x53, 0x4f)),
-            );
+            item = item.push(text(e.clone()).size(11).color(crate::tokens::DANGER));
         }
         list = list.push(item);
     }
@@ -105,11 +101,7 @@ pub fn view<'a>(
             .size(13),
     );
     if let Some(e) = &panel.error {
-        form = form.push(
-            text(e.as_str())
-                .size(11)
-                .color(Color::from_rgb8(0xd9, 0x53, 0x4f)),
-        );
+        form = form.push(text(e.as_str()).size(11).color(crate::tokens::DANGER));
     }
     form = form.push(button(text(crate::i18n::tr("Add")).size(13)).on_press(Msg::Add));
     container(

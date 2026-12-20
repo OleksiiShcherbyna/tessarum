@@ -509,9 +509,9 @@ impl App {
                 background: look.bg,
                 text: fg,
                 primary: crate::tokens::Tokens::for_background(look.bg).accent,
-                success: Color::from_rgb8(0x5c, 0xb8, 0x5c),
-                warning: Color::from_rgb8(0xf0, 0xad, 0x4e),
-                danger: Color::from_rgb8(0xd9, 0x53, 0x4f),
+                success: crate::tokens::OK,
+                warning: crate::tokens::WARNING,
+                danger: crate::tokens::DANGER,
             },
         )
     }
@@ -2896,9 +2896,9 @@ impl App {
             Color::WHITE
         };
         let (dot, state) = if p.ended {
-            (Color::from_rgb8(0xd9, 0x53, 0x4f), "disconnected")
+            (crate::tokens::DANGER, "disconnected")
         } else {
-            (Color::from_rgb8(0x5c, 0xb8, 0x5c), "connected")
+            (crate::tokens::OK, "connected")
         };
         let mut r = Row::new()
             .spacing(8)
@@ -3479,11 +3479,7 @@ fn unlock_dialog(u: &Unlock) -> Element<'_, Msg> {
     .spacing(12)
     .max_width(420);
     if let Some(e) = &u.error {
-        col = col.push(
-            text(e.as_str())
-                .size(13)
-                .color(Color::from_rgb8(0xd9, 0x53, 0x4f)),
-        );
+        col = col.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
     }
     col = col.push(
         row![
