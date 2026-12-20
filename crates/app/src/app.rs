@@ -2613,7 +2613,7 @@ impl App {
             let n = self.workspace.tabs().len() + 1;
             let label = row![
                 text(format!("{n}")).size(12).color(dim).width(18).center(),
-                text("Settings")
+                text(crate::i18n::tr("Settings"))
                     .size(13)
                     .color(if selected { fg } else { Color { a: 0.7, ..fg } })
                     .width(Fill),
@@ -3194,7 +3194,7 @@ impl App {
         };
         let bar = container(
             row![
-                text_input("Find in scrollback", &s.query)
+                text_input(crate::i18n::tr("Find in scrollback"), &s.query)
                     .id(search_id())
                     .on_input(Msg::SearchInput)
                     .on_submit(Msg::SearchNext)
@@ -3337,14 +3337,17 @@ fn dirs_home() -> Option<PathBuf> {
 fn zsend_bar(typed: &str) -> Element<'_, Msg> {
     let bar = container(
         row![
-            text("The other side waits for files (ZMODEM). Paths, separated by ;").size(13),
+            text(crate::i18n::tr(
+                "The other side waits for files (ZMODEM). Paths, separated by ;"
+            ))
+            .size(13),
             text_input("~/file.zip; /tmp/notes.txt", typed)
                 .id(iced::widget::Id::new("zsend"))
                 .on_input(Msg::ZsendInput)
                 .on_submit(Msg::ZsendDone)
                 .width(320),
-            button(text("Send").size(13)).on_press(Msg::ZsendDone),
-            button(text("Cancel").size(13))
+            button(text(crate::i18n::tr("Send")).size(13)).on_press(Msg::ZsendDone),
+            button(text(crate::i18n::tr("Cancel")).size(13))
                 .on_press(Msg::ZsendCancel)
                 .style(button::secondary),
         ]
@@ -3364,13 +3367,16 @@ fn zsend_bar(typed: &str) -> Element<'_, Msg> {
 fn rename_bar(r: &Rename) -> Element<'_, Msg> {
     let bar = container(
         row![
-            text("Tab name").size(13),
-            text_input("empty restores the automatic name", &r.text)
-                .id(iced::widget::Id::new("rename"))
-                .on_input(Msg::RenameInput)
-                .on_submit(Msg::RenameDone)
-                .width(260),
-            button(text("Rename").size(13)).on_press(Msg::RenameDone),
+            text(crate::i18n::tr("Tab name")).size(13),
+            text_input(
+                crate::i18n::tr("empty restores the automatic name"),
+                &r.text
+            )
+            .id(iced::widget::Id::new("rename"))
+            .on_input(Msg::RenameInput)
+            .on_submit(Msg::RenameDone)
+            .width(260),
+            button(text(crate::i18n::tr("Rename")).size(13)).on_press(Msg::RenameDone),
         ]
         .spacing(8)
         .align_y(iced::Center),
@@ -3416,11 +3422,15 @@ fn palette_view(p: &CommandPalette) -> Element<'_, Msg> {
         );
     }
     if shown.is_empty() {
-        list = list.push(text("Nothing matches").size(13).color(MUTED));
+        list = list.push(
+            text(crate::i18n::tr("Nothing matches"))
+                .size(13)
+                .color(MUTED),
+        );
     }
     let panel = container(
         column![
-            text_input("Type a command", &p.query)
+            text_input(crate::i18n::tr("Type a command"), &p.query)
                 .id(iced::widget::Id::new("palette"))
                 .on_input(Msg::PaletteInput)
                 .on_submit(Msg::PaletteRun(None))
@@ -3454,10 +3464,12 @@ fn prepare_paste(text: &str, t: &term_config::Terminal) -> String {
 
 fn unlock_dialog(u: &Unlock) -> Element<'_, Msg> {
     let mut col = column![
-        text("Unlock the vault").size(18),
-        text("Type the vault passphrase. It is checked on this computer and never stored.")
-            .size(13),
-        text_input("Passphrase", &u.pass)
+        text(crate::i18n::tr("Unlock the vault")).size(18),
+        text(crate::i18n::tr(
+            "Type the vault passphrase. It is checked on this computer and never stored."
+        ))
+        .size(13),
+        text_input(crate::i18n::tr("Passphrase"), &u.pass)
             .id(iced::widget::Id::new("unlock"))
             .secure(true)
             .on_input(Msg::UnlockInput)
@@ -3497,7 +3509,7 @@ fn paste_dialog(p: &PendingPaste) -> Element<'_, Msg> {
         .collect();
     let dialog = container(
         column![
-            text("Paste this text?").size(18),
+            text(crate::i18n::tr("Paste this text?")).size(18),
             text(format!("Careful: {}.", reasons.join("; "))),
             container(text(visible(&p.text)).font(Font::MONOSPACE).size(13))
                 .padding(8)

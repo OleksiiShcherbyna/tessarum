@@ -144,7 +144,7 @@ pub fn view<'a>(panel: &'a Panel, fg: Color, chrome: Color, height: f32) -> Elem
     .align_y(iced::Center);
 
     let body: Element<'a, Msg> = match &panel.status {
-        Status::Connecting => text("Opening the file service...")
+        Status::Connecting => text(crate::i18n::tr("Opening the file service..."))
             .size(13)
             .color(muted(fg))
             .into(),
@@ -219,7 +219,11 @@ pub fn view<'a>(panel: &'a Panel, fg: Color, chrome: Color, height: f32) -> Elem
                 list = list.push(line);
             }
             if panel.entries.is_empty() {
-                list = list.push(text("Empty folder").size(12).color(muted(fg)));
+                list = list.push(
+                    text(crate::i18n::tr("Empty folder"))
+                        .size(12)
+                        .color(muted(fg)),
+                );
             }
             scrollable(list).height(Fill).into()
         }
@@ -230,13 +234,13 @@ pub fn view<'a>(panel: &'a Panel, fg: Color, chrome: Color, height: f32) -> Elem
             .size(12)
             .into(),
         (None, Some(m)) => text(m.as_str()).size(12).color(muted(fg)).into(),
-        _ => text("Drop files here to upload")
+        _ => text(crate::i18n::tr("Drop files here to upload"))
             .size(12)
             .color(muted(fg))
             .into(),
     };
     let new_folder = row![
-        text_input("New folder", &panel.new_folder)
+        text_input(crate::i18n::tr("New folder"), &panel.new_folder)
             .size(12)
             .on_input(Msg::NewFolderInput)
             .on_submit(Msg::NewFolder)

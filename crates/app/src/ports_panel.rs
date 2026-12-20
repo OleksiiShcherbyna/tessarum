@@ -44,7 +44,9 @@ pub fn view<'a>(
     height: f32,
 ) -> Element<'a, Msg> {
     let header = row![
-        text("Forwarded ports").size(13).width(Fill),
+        text(crate::i18n::tr("Forwarded ports"))
+            .size(13)
+            .width(Fill),
         button(icon(Icon::Close, 12.0).center())
             .padding([2, 8])
             .style(button::text)
@@ -54,7 +56,7 @@ pub fn view<'a>(
     let mut list = Column::new().spacing(6);
     if forwards.is_empty() {
         list = list.push(
-            text("Nothing is forwarded. Add a port below: a local port that leads to a port on the server's side.")
+            text(crate::i18n::tr("Nothing is forwarded. Add a port below: a local port that leads to a port on the server's side."))
                 .size(12)
                 .color(muted(fg)),
         );
@@ -109,7 +111,7 @@ pub fn view<'a>(
                 .color(Color::from_rgb8(0xd9, 0x53, 0x4f)),
         );
     }
-    form = form.push(button(text("Add").size(13)).on_press(Msg::Add));
+    form = form.push(button(text(crate::i18n::tr("Add")).size(13)).on_press(Msg::Add));
     container(
         column![header, scrollable(list).height(Fill), form]
             .spacing(10)
