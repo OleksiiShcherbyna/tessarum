@@ -578,6 +578,11 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Насколько окно прозрачное: 100% — непрозрачное. Размытие того, что за окном, недоступно.",
         "Наскільки вікно прозоре: 100% — непрозоре. Розмиття того, що за вікном, недоступне.",
     ),
+    (
+        "Up and Down to choose, Enter to open, Esc to close",
+        "Вверх и вниз — выбор, Enter — открыть, Esc — закрыть",
+        "Вгору й вниз — вибір, Enter — відкрити, Esc — закрити",
+    ),
     ("Tab width", "Ширина вкладок", "Ширина вкладок"),
     (
         "fill shares the strip, fixed gives every tab the same width, dynamic fits the title.",

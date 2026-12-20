@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use iced::widget::{Column, Row, button, container, row, scrollable, text, text_input};
+use iced::widget::{Column, Row, button, container, row, text, text_input};
 use iced::{Background, Border, Color, Element, Fill, Length, Theme};
 use term_sftp::{Entry, Progress, SftpClient, human_size};
 
@@ -332,7 +332,7 @@ pub fn view<'a>(panel: &'a Panel, fg: Color, chrome: Color, height: f32) -> Elem
                         .color(muted(fg)),
                 );
             }
-            scrollable(list).height(Fill).into()
+            crate::tokens::vscroll(list).height(Fill).into()
         }
     };
 

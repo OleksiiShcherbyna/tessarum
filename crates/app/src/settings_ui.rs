@@ -4,7 +4,7 @@
 //! steps) are tested without a window. [`view`] draws it.
 
 use iced::widget::{
-    Column, button, column, container, pick_list, row, scrollable, text, text_editor, text_input,
+    Column, button, column, container, pick_list, row, text, text_editor, text_input,
 };
 use iced::{Background, Border, Color, Element, Fill, Font, Length, Theme};
 use term_config::{Config, TabPosition};
@@ -909,7 +909,7 @@ pub fn view<'a>(
     let body: Element<'a, Msg> = if state.section == Section::ConfigFile {
         content.height(Fill).into()
     } else {
-        scrollable(content).width(Fill).into()
+        crate::tokens::vscroll(content).width(Fill).into()
     };
     container(row![sidebar, container(body).width(Fill).height(Fill)])
         .width(Fill)

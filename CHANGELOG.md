@@ -4,6 +4,9 @@
 
 - Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).
+- Scroll areas keep a 10 pt gap between the content and the bar, so nothing runs under it.
+- The profile picker is a rounded card that fades and slides in; sections have small headings, the chosen line is highlighted, Up and Down move it, Enter opens it, and a hint line sits at the bottom.
+- A tab held with the mouse follows the pointer along the strip.
 - Window transparency: `appearance.opacity` (0.2 to 1) and a slider on the Appearance page; the tab strip and pane backgrounds let the desktop show through. Blurring what is behind the window is not offered (the UI toolkit has no such option).
 - Split panes: no frame around the focused pane; the others are simply darker.
 - Tabs: the three dots and the cross show only while the pointer is on the tab; the colour line runs along the whole bottom edge.

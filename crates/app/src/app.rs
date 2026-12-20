@@ -12,7 +12,7 @@ use std::time::Duration;
 use iced::futures::{SinkExt, StreamExt, channel::mpsc};
 use iced::widget::{
     Canvas, Column, Row, button, center, column, container, mouse_area, pin, responsive, row,
-    scrollable, stack, text, text_input,
+    stack, text, text_input,
 };
 use iced::{
     Background, Border, Color, Element, Fill, Font, Length, Point, Size, Subscription, Task, Theme,
@@ -221,6 +221,7 @@ enum Msg {
     NewTabProfile(String),
     PickerInput(String),
     PickerSubmit,
+    PickerMove(i32),
     PickerClearRecent,
     // Dividers
     DividerPress(usize),
@@ -386,6 +387,7 @@ fn shifted(bg: Color, amount: f32) -> Color {
 enum AnimKey {
     Tab(usize),
     Divider(usize),
+    Picker,
 }
 
 /// Width of a tab in the horizontal strip.
@@ -503,6 +505,8 @@ struct App {
     profile_menu: bool,
     /// What is typed in the profile picker.
     picker: String,
+    /// The highlighted line of the picker (counted over the lines it shows).
+    picker_sel: usize,
     /// Profiles opened lately, newest first.
     recent: Vec<String>,
     hover_tab: Option<usize>,
@@ -622,6 +626,7 @@ impl App {
             tab_drag: None,
             profile_menu: false,
             picker: String::new(),
+            picker_sel: 0,
             recent: Vec::new(),
             hover_tab: None,
             anim: crate::anim::Anims::default(),
@@ -1103,6 +1108,13 @@ impl App {
     // ---- update -----------------------------------------------------------------------------
 
     fn update(&mut self, msg: Msg) -> Task<Msg> {
+        let task = self.update_inner(msg);
+        self.anim
+            .aim(AnimKey::Picker, if self.profile_menu { 1.0 } else { 0.0 });
+        task
+    }
+
+    fn update_inner(&mut self, msg: Msg) -> Task<Msg> {
         match msg {
             Msg::Term(pane, m) => return self.on_term(pane, m),
             Msg::Session(pane, SessionEvent::Wakeup) => {
@@ -1445,15 +1457,25 @@ impl App {
                     return iced::widget::operation::focus(iced::widget::Id::new("picker"));
                 }
             }
-            Msg::PickerInput(t) => self.picker = t,
+            Msg::PickerInput(t) => {
+                self.picker = t;
+                self.picker_sel = 0;
+            }
+            Msg::PickerMove(d) => {
+                let n = self.picker_order().len();
+                if n > 0 {
+                    self.picker_sel = (self.picker_sel as i32 + d).rem_euclid(n as i32) as usize;
+                }
+            }
             Msg::PickerClearRecent => {
                 self.recent.clear();
                 self.save_recent();
             }
             Msg::PickerSubmit => {
                 let query = self.picker.trim().to_string();
-                if let Some((name, _, _)) = self.picker_matches(&query).into_iter().next() {
-                    return self.update(Msg::NewTabProfile(name));
+                let order = self.picker_order();
+                if let Some(name) = order.get(self.picker_sel).or(order.first()) {
+                    return self.update(Msg::NewTabProfile(name.clone()));
                 }
                 if let Some(profile) = profile_from_address(&query) {
                     self.settings.config.profiles.insert(query.clone(), profile);
@@ -2765,6 +2787,26 @@ impl App {
     }
 
     fn on_pointer(&mut self, p: Point) {
+        // A tab held and dragged along a horizontal strip follows the pointer: it takes the
+        // place of the tab under it (tabs have one width, so the place is plain arithmetic).
+        if let Some(from) = self.tab_drag
+            && matches!(
+                self.settings.config.window.tab_position,
+                TabPosition::Top | TabPosition::Bottom
+            )
+            && self.settings.config.window.tab_width != "dynamic"
+        {
+            let count = self.workspace.tabs().len();
+            if count > 1 {
+                let slot = ((p.x - TRAFFIC_LIGHTS) / TAB_WIDTH).floor().max(0.0) as usize;
+                let to = slot.min(count - 1);
+                if to != from {
+                    self.workspace.move_tab(from, to);
+                    self.tab_drag = Some(to);
+                }
+            }
+            return;
+        }
         let Some(d) = &self.divider_drag else { return };
         let (ox, oy) = match self.settings.config.window.tab_position {
             TabPosition::Top => (0.0, TAB_BAR),
@@ -3186,7 +3228,7 @@ impl App {
         }
         let body = container(
             row![
-                scrollable(text(lines.join("\n")).size(13)).height(Length::Shrink),
+                crate::tokens::vscroll(text(lines.join("\n")).size(13)).height(Length::Shrink),
                 button(icon(Icon::Close, 11.0).center())
                     .style(button::text)
                     .on_press(Msg::DismissNotice),
@@ -3686,9 +3728,52 @@ impl App {
     }
 
     /// Tabby-style picker: type to filter, or type an address to connect.
+    /// The names the picker lists, in the order it shows them: recent, own profiles by group,
+    /// then hosts from the SSH config.
+    fn picker_order(&self) -> Vec<String> {
+        let query = self.picker.trim();
+        let all = self.picker_matches(query);
+        let mut out: Vec<String> = Vec::new();
+        if query.is_empty() {
+            out.extend(
+                self.recent
+                    .iter()
+                    .filter(|r| all.iter().any(|(n, _, _)| n == *r))
+                    .cloned(),
+            );
+        }
+        let own = |n: &String| self.settings.config.profiles.contains_key(n);
+        let group_of = |n: &String| {
+            self.settings
+                .config
+                .profiles
+                .get(n)
+                .and_then(|p| p.group.clone())
+                .unwrap_or_default()
+        };
+        let mut mine: Vec<&(String, String, String)> =
+            all.iter().filter(|(n, _, _)| own(n)).collect();
+        mine.sort_by_key(|(n, _, _)| group_of(n));
+        out.extend(mine.into_iter().map(|(n, _, _)| n.clone()));
+        out.extend(
+            all.iter()
+                .filter(|(n, _, _)| !own(n))
+                .map(|(n, _, _)| n.clone()),
+        );
+        out
+    }
+
     fn profile_menu_view(&self) -> Element<'_, Msg> {
+        let order = self.picker_order();
+        let chosen = order.get(self.picker_sel).cloned();
+        let fg_c = if luma(self.look().bg) > 0.5 {
+            Color::BLACK
+        } else {
+            Color::WHITE
+        };
         let row_for =
             |name: String, detail: String, kind: String, recent: bool| -> Element<'_, Msg> {
+                let selected = chosen.as_deref() == Some(name.as_str()) && !recent;
                 let glyph = if recent {
                     Icon::Refresh
                 } else if kind == "ssh" {
@@ -3707,14 +3792,31 @@ impl App {
                 )
                 .width(Fill)
                 .padding([8, 12])
-                .style(button::text)
+                .style(move |_: &Theme, status| button::Style {
+                    background: (selected
+                        || matches!(status, button::Status::Hovered | button::Status::Pressed))
+                    .then_some(Background::Color(Color {
+                        a: if selected { 0.12 } else { 0.07 },
+                        ..fg_c
+                    })),
+                    text_color: fg_c,
+                    border: Border {
+                        radius: 8.0.into(),
+                        ..Border::default()
+                    },
+                    ..button::Style::default()
+                })
                 .on_press(Msg::NewTabProfile(name))
                 .into()
             };
         let heading = |t: &'static str| -> Element<'_, Msg> {
-            container(text(crate::i18n::tr(t)).size(15))
-                .padding(iced::Padding::ZERO.top(8).left(12))
-                .into()
+            container(
+                text(crate::i18n::tr(t).to_uppercase())
+                    .size(11)
+                    .color(MUTED),
+            )
+            .padding(iced::Padding::ZERO.top(10).bottom(2).left(12))
+            .into()
         };
         let query = self.picker.trim();
         let all = self.picker_matches(query);
@@ -3770,8 +3872,8 @@ impl App {
             list = list.push(if group.is_empty() {
                 heading("Profiles")
             } else {
-                container(text(group).size(15))
-                    .padding(iced::Padding::ZERO.top(8).left(12))
+                container(text(group.to_uppercase()).size(11).color(MUTED))
+                    .padding(iced::Padding::ZERO.top(10).bottom(2).left(12))
                     .into()
             });
             for (n, d, k) in entries {
@@ -3792,6 +3894,15 @@ impl App {
             };
             list = list.push(container(text(hint).size(13).color(MUTED)).padding(12));
         }
+        let t = self.anim.get(AnimKey::Picker);
+        let footer = container(
+            text(crate::i18n::tr(
+                "Up and Down to choose, Enter to open, Esc to close",
+            ))
+            .size(11)
+            .color(MUTED),
+        )
+        .padding([6, 12]);
         let panel = container(
             column![
                 text_input(
@@ -3803,19 +3914,31 @@ impl App {
                 .on_submit(Msg::PickerSubmit)
                 .size(16)
                 .padding([12, 14]),
-                scrollable(list).height(Length::Shrink),
+                crate::tokens::vscroll(list).height(Length::Shrink),
+                footer,
             ]
             .spacing(8),
         )
-        .padding(8)
+        .padding(10)
         .width(560)
-        .max_height(560)
-        .style(crate::tokens::raised);
+        .max_height(600)
+        .style(move |theme: &Theme| {
+            // Fades in as it slides down.
+            let mut s = crate::tokens::raised(theme);
+            s.border.radius = 16.0.into();
+            s.background = s.background.map(|b| match b {
+                Background::Color(c) => Background::Color(c.scale_alpha(t)),
+                other => other,
+            });
+            s.border.color = s.border.color.scale_alpha(t);
+            s.shadow.color = s.shadow.color.scale_alpha(t);
+            s
+        });
         container(panel)
             .width(Fill)
             .height(Fill)
             .center_x(Fill)
-            .padding(iced::Padding::ZERO.top(TAB_BAR + 8.0))
+            .padding(iced::Padding::ZERO.top(TAB_BAR + 8.0 - 14.0 * (1.0 - t)))
             .into()
     }
 
@@ -4293,6 +4416,19 @@ impl App {
         }
         if self.settings.config.terminal.cursor_blink {
             subs.push(iced::time::every(Duration::from_millis(530)).map(|_| Msg::Blink));
+        }
+        if self.profile_menu {
+            subs.push(iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::ArrowDown),
+                    ..
+                }) => Some(Msg::PickerMove(1)),
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::ArrowUp),
+                    ..
+                }) => Some(Msg::PickerMove(-1)),
+                _ => None,
+            }));
         }
         if self.palette.is_some() {
             subs.push(iced::event::listen_with(|event, _, _| match event {

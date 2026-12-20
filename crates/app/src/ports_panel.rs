@@ -1,7 +1,7 @@
 //! The ports panel of an SSH pane: local ports forwarded through the connection, with a form to
 //! add one while connected.
 
-use iced::widget::{Column, button, column, container, row, scrollable, text, text_input};
+use iced::widget::{Column, button, column, container, row, text, text_input};
 use iced::{Background, Border, Color, Element, Fill, Length, Theme};
 use term_ssh::{Forward, ForwardStatus};
 
@@ -105,7 +105,7 @@ pub fn view<'a>(
     }
     form = form.push(button(text(crate::i18n::tr("Add")).size(13)).on_press(Msg::Add));
     container(
-        column![header, scrollable(list).height(Fill), form]
+        column![header, crate::tokens::vscroll(list).height(Fill), form]
             .spacing(10)
             .height(Fill),
     )

@@ -29,7 +29,8 @@ impl<K: Hash + Eq + Copy> Anims<K> {
     /// Sets where `key` should end up (0 or 1 for on and off).
     pub fn aim(&mut self, key: K, target: f32) {
         let target = target.clamp(0.0, 1.0);
-        let entry = self.values.entry(key).or_insert((target, target));
+        // A thing seen for the first time glides in from 0.
+        let entry = self.values.entry(key).or_insert((0.0, target));
         entry.1 = target;
     }
 
@@ -69,7 +70,12 @@ mod tests {
     fn values_glide_to_the_target_and_then_the_clock_stops() {
         let mut a: Anims<u8> = Anims::default();
         a.aim(1, 1.0);
-        assert_eq!(a.get(1), 1.0, "a new value starts where it should be");
+        assert_eq!(a.get(1), 0.0, "a new value starts from nothing");
+        assert!(a.active());
+        for _ in 0..200 {
+            a.step(Duration::from_millis(16));
+        }
+        assert_eq!(a.get(1), 1.0);
         a.aim(1, 0.0);
         assert!(a.active());
         let mut last = a.get(1);
