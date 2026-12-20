@@ -673,6 +673,11 @@ impl App {
             rows,
             scrollback: self.settings.config.terminal.scrollback,
             palette: palette_of(scheme, self.settings.config.appearance.min_contrast),
+            zmodem_dir: if self.settings.config.terminal.zmodem {
+                dirs::download_dir()
+            } else {
+                None
+            },
             ..SessionConfig::default()
         };
         let session = Session::with_transport(transport, &config).map_err(|e| e.to_string())?;
@@ -855,6 +860,15 @@ impl App {
             Msg::Session(_, SessionEvent::Bell) => {}
             Msg::Session(_, SessionEvent::Zmodem(term_core::ZmodemEvent::Finished(text))) => {
                 self.notice = Some(text);
+            }
+            Msg::Session(pane, SessionEvent::Zmodem(term_core::ZmodemEvent::SendWanted)) => {
+                // There is no file picker yet: decline at once so the terminal does not wait.
+                if let Some(p) = self.panes.get(&pane) {
+                    p.session.zmodem_cancel();
+                }
+                self.notice = Some(
+                    "The other side waits for a file (ZMODEM); sending is not available yet".into(),
+                );
             }
             Msg::Session(_, SessionEvent::Zmodem(_)) => {}
             Msg::Session(pane, SessionEvent::Exited(code)) => {

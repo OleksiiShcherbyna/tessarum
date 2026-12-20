@@ -157,6 +157,9 @@ pub struct Terminal {
     pub trim_paste: bool,
     /// Turn line breaks in pasted text into spaces.
     pub paste_newlines_as_spaces: bool,
+    /// Receive files that a program on the far side sends with ZMODEM (`sz`) into the Downloads
+    /// folder.
+    pub zmodem: bool,
 }
 
 impl Default for Terminal {
@@ -171,6 +174,7 @@ impl Default for Terminal {
             word_separators: " ()[]{}'\"".into(),
             trim_paste: true,
             paste_newlines_as_spaces: false,
+            zmodem: true,
         }
     }
 }
