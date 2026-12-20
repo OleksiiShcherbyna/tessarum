@@ -1371,3 +1371,103 @@ mod search_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod picture_tests {
+    use super::*;
+
+    fn render(section: Section, dark: bool) -> iced_test::simulator::Snapshot {
+        use std::borrow::Cow;
+        let t = if dark {
+            crate::tokens::MIDNIGHT
+        } else {
+            crate::tokens::DAYLIGHT
+        };
+        let mut state = State::new("");
+        state.section = section;
+        let config = Config::default();
+        let schemes: Vec<String> = ["dark", "light", "nord"].map(String::from).to_vec();
+        let ansi = [t.text_primary; 16];
+        let colors = Colors {
+            chrome: t.surface_1,
+            bg: t.surface_0,
+            fg: t.text_primary,
+            preview: Preview {
+                fg: t.text_primary,
+                bg: t.surface_0,
+                cursor: t.accent,
+                selection: t.selection,
+                ansi,
+            },
+        };
+        let extras = Extras::default();
+        let element = view(
+            &state,
+            &config,
+            &schemes,
+            &[],
+            &VaultInfo::Missing,
+            colors,
+            &extras,
+        );
+        let font = include_bytes!("../assets/fonts/SourceSans3-Variable.ttf").as_slice();
+        let symbols = include_bytes!("../assets/fonts/SymbolsNerdFontMono-Regular.ttf").as_slice();
+        let settings = iced::Settings {
+            fonts: vec![Cow::Borrowed(font), Cow::Borrowed(symbols)],
+            default_font: iced::Font::with_name("Source Sans 3"),
+            ..iced::Settings::default()
+        };
+        let mut ui = iced_test::Simulator::with_size(
+            settings,
+            iced::Size::new(1000.0, 760.0),
+            element.map(|_| ()),
+        );
+        let theme = Theme::custom(
+            "t".to_string(),
+            iced::theme::Palette {
+                background: t.surface_0,
+                text: t.text_primary,
+                primary: t.accent,
+                success: t.success,
+                warning: t.warning,
+                danger: t.danger,
+            },
+        );
+        ui.snapshot(&theme).expect("draw")
+    }
+
+    /// The settings pages keep their look; see the gallery test for how records are kept.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_settings_pages_look_the_same_as_before() {
+        for (section, name, dark) in [
+            (Section::Appearance, "settings-appearance-dark", true),
+            (Section::Terminal, "settings-terminal-dark", true),
+            (Section::Appearance, "settings-appearance-light", false),
+        ] {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/golden")
+                .join(name);
+            assert!(
+                render(section, dark).matches_hash(path).expect("compare"),
+                "{name} changed: delete crates/app/tests/golden/{name}-*.sha256 to accept"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "writes files; run by hand"]
+    fn pictures_of_the_settings() {
+        let Some(out) = std::env::var_os("GALLERY_OUT") else {
+            return;
+        };
+        for (section, name) in [
+            (Section::Appearance, "settings-appearance"),
+            (Section::Terminal, "settings-terminal"),
+            (Section::Window, "settings-window"),
+        ] {
+            let path = std::path::Path::new(&out).join(name);
+            assert!(render(section, true).matches_image(path).expect("write"));
+        }
+    }
+}
