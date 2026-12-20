@@ -5,6 +5,7 @@ mod app;
 mod icons;
 mod palette;
 mod persist;
+mod ports_panel;
 mod settings_ui;
 mod sftp_panel;
 

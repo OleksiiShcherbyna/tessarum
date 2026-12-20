@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Tab menu (right click on a tab): rename, duplicate, pin, color, open the SFTP panel, split, new terminal, close, close others / to the right / to the left, copy the folder path.
+- The strip above an SSH pane has Ports and Pin buttons. Ports opens a panel listing the connection's forwarded ports with a form to add one and a button to remove one while connected; Pin pins the tab (also on serial and Telnet panes).
 - `term-update`: the trust checks for automatic updates (Ed25519 signature on the manifest, newer version only so an old signed manifest cannot downgrade, SHA-256 of the downloaded file). Downloading and installing are not built yet, so the app does not update itself.
 - `cargo xtask deb` builds a Debian package (amd64 or arm64, assembled in Rust; `dpkg-deb` reads it). The `Build GUI` and `Release` workflows add the .deb on Linux.
 - Vault backup: Settings, Vault can export a copy under its own passphrase and import such a copy (existing entries are kept).

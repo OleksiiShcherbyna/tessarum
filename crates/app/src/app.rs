@@ -30,6 +30,7 @@ use term_ui::{Bindings, CellMetrics, Message as TermMessage, Selection, Terminal
 use crate::icons::{Icon, icon};
 use crate::palette;
 use crate::persist::Saved;
+use crate::ports_panel;
 use crate::settings_ui;
 use crate::sftp_panel;
 use zeroize::Zeroizing;
@@ -85,6 +86,10 @@ enum Msg {
     TabHover(usize),
     TabLeave,
     DragWindow,
+    PortsToggle(PaneId),
+    Ports(PaneId, ports_panel::Msg),
+    PortsDone(PaneId, Result<(), String>),
+    TogglePinPane(PaneId),
     PaletteInput(String),
     PaletteMove(i32),
     PaletteRun(Option<usize>),
@@ -376,6 +381,7 @@ struct App {
     vault: Option<term_vault::Vault>,
     unlock: Option<Unlock>,
     sftp: HashMap<PaneId, sftp_panel::Panel>,
+    ports: HashMap<PaneId, ports_panel::Panel>,
     /// Recently closed tabs, newest last.
     closed: Vec<ClosedTab>,
     /// The settings tab is the one shown.
@@ -452,6 +458,7 @@ impl App {
             vault: None,
             unlock: None,
             sftp: HashMap::new(),
+            ports: HashMap::new(),
             closed: Vec::new(),
             settings_active: false,
             zoom: 0.0,
@@ -755,6 +762,7 @@ impl App {
         let result = self.workspace.close_pane(pane);
         self.panes.remove(&pane);
         self.sftp.remove(&pane);
+        self.ports.remove(&pane);
         self.dirty.remove(&pane);
         if self.search.as_ref().is_some_and(|s| s.pane == pane) {
             self.search = None;
@@ -940,6 +948,34 @@ impl App {
             Msg::UnlockCancel => self.unlock = None,
             Msg::UnlockSubmit => return self.try_unlock(),
             Msg::SftpToggle(pane) => return self.sftp_toggle(pane),
+            Msg::PortsToggle(pane) => {
+                if self.ports.remove(&pane).is_none() {
+                    self.ports.insert(pane, ports_panel::Panel::default());
+                }
+            }
+            Msg::TogglePinPane(pane) => {
+                if let Some(i) = self
+                    .workspace
+                    .tabs()
+                    .iter()
+                    .position(|t| t.root.panes().contains(&pane))
+                {
+                    self.workspace.toggle_pin(i);
+                    self.save();
+                }
+            }
+            Msg::Ports(pane, m) => return self.on_ports(pane, m),
+            Msg::PortsDone(pane, result) => {
+                if let Some(panel) = self.ports.get_mut(&pane) {
+                    match result {
+                        Ok(()) => {
+                            panel.input.clear();
+                            panel.error = None;
+                        }
+                        Err(e) => panel.error = Some(e),
+                    }
+                }
+            }
             Msg::Sftp(pane, m) => return self.on_sftp(pane, m),
             Msg::SftpReady(pane, result) => {
                 if let Some(panel) = self.sftp.get_mut(&pane) {
@@ -1208,6 +1244,65 @@ impl App {
 
     fn sftp_client(&self, pane: PaneId) -> Option<Arc<term_sftp::SftpClient>> {
         self.sftp.get(&pane)?.client.clone()
+    }
+
+    fn ssh_transport(&self, pane: PaneId) -> Option<Arc<dyn term_api::Transport>> {
+        let t = self.panes.get(&pane)?.session.transport();
+        t.as_any()?.downcast_ref::<term_ssh::SshTransport>()?;
+        Some(t)
+    }
+
+    fn on_ports(&mut self, pane: PaneId, m: ports_panel::Msg) -> Task<Msg> {
+        match m {
+            ports_panel::Msg::Close => {
+                self.ports.remove(&pane);
+            }
+            ports_panel::Msg::Input(t) => {
+                if let Some(p) = self.ports.get_mut(&pane) {
+                    p.input = t;
+                    p.error = None;
+                }
+            }
+            ports_panel::Msg::Remove(i) => {
+                if let Some(t) = self.ssh_transport(pane)
+                    && let Some(ssh) = t
+                        .as_any()
+                        .and_then(|a| a.downcast_ref::<term_ssh::SshTransport>())
+                {
+                    let _ = ssh.remove_forward(i);
+                }
+            }
+            ports_panel::Msg::Add => {
+                let Some(panel) = self.ports.get_mut(&pane) else {
+                    return Task::none();
+                };
+                let forward = match ports_panel::parse(&panel.input) {
+                    Ok(f) => f,
+                    Err(e) => {
+                        panel.error = Some(e);
+                        return Task::none();
+                    }
+                };
+                let Some(transport) = self.ssh_transport(pane) else {
+                    return Task::none();
+                };
+                return Task::perform(
+                    async move {
+                        tokio::task::spawn_blocking(move || {
+                            transport
+                                .as_any()
+                                .and_then(|a| a.downcast_ref::<term_ssh::SshTransport>())
+                                .ok_or_else(|| "this connection cannot forward ports".to_string())?
+                                .add_forward(forward)
+                        })
+                        .await
+                        .unwrap_or_else(|e| Err(e.to_string()))
+                    },
+                    move |r| Msg::PortsDone(pane, r),
+                );
+            }
+        }
+        Task::none()
     }
 
     fn sftp_toggle(&mut self, pane: PaneId) -> Task<Msg> {
@@ -2585,6 +2680,43 @@ impl App {
                 .on_press(Msg::SftpToggle(id)),
             );
         }
+        if p.kind == "ssh" && !p.ended {
+            let open = self.ports.contains_key(&id);
+            r = r.push(
+                button(
+                    row![icon(Icon::Plug, 11.0), text("Ports").size(12)]
+                        .spacing(6)
+                        .align_y(iced::Center),
+                )
+                .padding([3, 8])
+                .style(move |t: &Theme, s| {
+                    let mut st = flat(fg)(t, s);
+                    if open {
+                        st.background = Some(Background::Color(Color { a: 0.16, ..fg }));
+                    }
+                    st
+                })
+                .on_press(Msg::PortsToggle(id)),
+            );
+        }
+        let pinned = self
+            .workspace
+            .tabs()
+            .iter()
+            .any(|t| t.pinned && t.root.panes().contains(&id));
+        r = r.push(
+            button(
+                row![
+                    icon(Icon::Pin, 11.0),
+                    text(if pinned { "Unpin" } else { "Pin" }).size(12)
+                ]
+                .spacing(6)
+                .align_y(iced::Center),
+            )
+            .padding([3, 8])
+            .style(flat(fg))
+            .on_press(Msg::TogglePinPane(id)),
+        );
         if p.ended {
             r = r.push(
                 button(
@@ -2644,6 +2776,32 @@ impl App {
                 layers.push(
                     pin(sftp_panel::view(panel, fg, look.chrome, r.h)
                         .map(move |m| Msg::Sftp(id, m)))
+                    .x(r.x + r.w - w)
+                    .y(r.y)
+                    .into(),
+                );
+                Rect::new(r.x, r.y, (r.w - w).max(1.0), r.h)
+            } else {
+                r
+            };
+            let r = if let Some(panel) = self.ports.get(&id) {
+                let w = ports_panel::WIDTH.min(r.w * 0.5);
+                let fg = if luma(look.bg) > 0.5 {
+                    Color::BLACK
+                } else {
+                    Color::WHITE
+                };
+                let forwards = self
+                    .ssh_transport(id)
+                    .and_then(|t| {
+                        t.as_any()
+                            .and_then(|a| a.downcast_ref::<term_ssh::SshTransport>())
+                            .map(term_ssh::SshTransport::forwards)
+                    })
+                    .unwrap_or_default();
+                layers.push(
+                    pin(ports_panel::view(panel, forwards, fg, look.chrome, r.h)
+                        .map(move |m| Msg::Ports(id, m)))
                     .x(r.x + r.w - w)
                     .y(r.y)
                     .into(),

@@ -23,6 +23,7 @@ pub enum Icon {
     Link,
     Download,
     Trash,
+    Plug,
 }
 
 impl Icon {
@@ -43,6 +44,7 @@ impl Icon {
             Icon::Link => '\u{f0c1}',
             Icon::Download => '\u{f019}',
             Icon::Trash => '\u{f1f8}',
+            Icon::Plug => '\u{f1e6}',
         }
     }
 }
@@ -73,6 +75,7 @@ mod tests {
             Icon::Link,
             Icon::Download,
             Icon::Trash,
+            Icon::Plug,
         ];
         let mut seen = std::collections::HashSet::new();
         for i in all {
