@@ -384,6 +384,11 @@ impl Session {
         Ok(found)
     }
 
+    /// The connection under this session.
+    pub fn transport(&self) -> Arc<dyn Transport> {
+        Arc::clone(&self.transport)
+    }
+
     /// Brings `line` (0 = top of the live screen, history negative) into view: history lines are
     /// centred, as far as the history allows; live lines mean "scroll to the bottom".
     pub fn scroll_to_line(&self, line: i32) -> Result<()> {

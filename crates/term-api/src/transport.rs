@@ -29,4 +29,10 @@ pub trait Transport: Send + Sync {
     fn cwd(&self) -> Option<PathBuf> {
         None
     }
+
+    /// The concrete transport, for features only some kinds have (SFTP on SSH). Kinds that have
+    /// such features return `Some(self)`.
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        None
+    }
 }

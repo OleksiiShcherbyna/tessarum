@@ -30,6 +30,7 @@ use term_ui::{Bindings, CellMetrics, Message as TermMessage, Selection, Terminal
 use crate::icons::{Icon, icon};
 use crate::persist::Saved;
 use crate::settings_ui;
+use crate::sftp_panel;
 
 const INITIAL_SIZE: Size = Size::new(960.0, 600.0);
 const TAB_BAR: f32 = 38.0;
@@ -82,6 +83,15 @@ enum Msg {
     TabLeave,
     DragWindow,
     Reconnect(PaneId),
+    SftpToggle(PaneId),
+    Sftp(PaneId, sftp_panel::Msg),
+    SftpReady(
+        PaneId,
+        Result<(SftpHandle, String, Vec<term_sftp::Entry>), String>,
+    ),
+    SftpListed(PaneId, String, Result<Vec<term_sftp::Entry>, String>),
+    SftpDone(PaneId, Result<String, String>),
+    Dropped(PathBuf),
     OpenSettings,
     SettingsTabPress,
     CloseSettings,
@@ -111,6 +121,16 @@ enum Msg {
     DismissNotice,
     Autosave,
     CloseRequested,
+}
+
+/// An SFTP client that can ride in messages.
+#[derive(Clone)]
+struct SftpHandle(Arc<term_sftp::SftpClient>);
+
+impl std::fmt::Debug for SftpHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SftpHandle")
+    }
 }
 
 struct Pane {
@@ -288,6 +308,7 @@ struct App {
     /// The settings page, when open as a tab.
     settings_page: Option<settings_ui::State>,
     rename: Option<Rename>,
+    sftp: HashMap<PaneId, sftp_panel::Panel>,
     /// Recently closed tabs, newest last.
     closed: Vec<ClosedTab>,
     /// The settings tab is the one shown.
@@ -353,6 +374,7 @@ impl App {
             hover_tab: None,
             settings_page: None,
             rename: None,
+            sftp: HashMap::new(),
             closed: Vec::new(),
             settings_active: false,
             zoom: 0.0,
@@ -632,6 +654,7 @@ impl App {
         }
         let result = self.workspace.close_pane(pane);
         self.panes.remove(&pane);
+        self.sftp.remove(&pane);
         self.dirty.remove(&pane);
         if self.search.as_ref().is_some_and(|s| s.pane == pane) {
             self.search = None;
@@ -799,6 +822,50 @@ impl App {
                     self.notice = Some(format!("Cannot reconnect `{profile}`: {e}"));
                 }
             }
+            Msg::SftpToggle(pane) => return self.sftp_toggle(pane),
+            Msg::Sftp(pane, m) => return self.on_sftp(pane, m),
+            Msg::SftpReady(pane, result) => {
+                if let Some(panel) = self.sftp.get_mut(&pane) {
+                    match result {
+                        Ok((client, path, entries)) => {
+                            panel.client = Some(client.0);
+                            panel.path = path;
+                            panel.entries = entries;
+                            panel.status = sftp_panel::Status::Ready;
+                        }
+                        Err(why) => panel.status = sftp_panel::Status::Failed(why),
+                    }
+                }
+            }
+            Msg::SftpListed(pane, path, result) => {
+                if let Some(panel) = self.sftp.get_mut(&pane) {
+                    match result {
+                        Ok(entries) => {
+                            panel.path = path;
+                            panel.entries = entries;
+                            panel.confirm_delete = None;
+                        }
+                        Err(why) => panel.message = Some(why),
+                    }
+                }
+            }
+            Msg::SftpDone(pane, result) => {
+                let mut refresh = None;
+                if let Some(panel) = self.sftp.get_mut(&pane) {
+                    panel.transfer = None;
+                    match result {
+                        Ok(m) => {
+                            panel.message = Some(m);
+                            refresh = Some(panel.path.clone());
+                        }
+                        Err(why) => panel.message = Some(why),
+                    }
+                }
+                if let Some(path) = refresh {
+                    return self.sftp_list(pane, path);
+                }
+            }
+            Msg::Dropped(path) => return self.sftp_upload(path),
             Msg::OpenSettings => self.open_settings(),
             Msg::SettingsTabPress => self.settings_active = true,
             Msg::CloseSettings => {
@@ -1011,6 +1078,205 @@ impl App {
             let loaded = load(&paths, Some(&self.settings));
             self.apply_settings(loaded);
         }
+    }
+
+    fn sftp_client(&self, pane: PaneId) -> Option<Arc<term_sftp::SftpClient>> {
+        self.sftp.get(&pane)?.client.clone()
+    }
+
+    fn sftp_toggle(&mut self, pane: PaneId) -> Task<Msg> {
+        if self.sftp.remove(&pane).is_some() {
+            return Task::none();
+        }
+        let Some(p) = self.panes.get(&pane) else {
+            return Task::none();
+        };
+        let transport = p.session.transport();
+        self.sftp.insert(pane, sftp_panel::Panel::connecting());
+        Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || -> Result<_, String> {
+                    let ssh = transport
+                        .as_any()
+                        .and_then(|a| a.downcast_ref::<term_ssh::SshTransport>())
+                        .ok_or("this connection has no file service")?;
+                    let stream = ssh.sftp_stream()?;
+                    let client = term_sftp::SftpClient::start(stream).map_err(|e| e.to_string())?;
+                    let path = client.resolve(".").map_err(|e| e.to_string())?;
+                    let entries = client.list(&path).map_err(|e| e.to_string())?;
+                    Ok((SftpHandle(Arc::new(client)), path, entries))
+                })
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()))
+            },
+            move |r| Msg::SftpReady(pane, r),
+        )
+    }
+
+    fn sftp_list(&self, pane: PaneId, path: String) -> Task<Msg> {
+        let Some(client) = self.sftp_client(pane) else {
+            return Task::none();
+        };
+        Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    let target = client.resolve(&path).map_err(|e| e.to_string())?;
+                    let entries = client.list(&target).map_err(|e| e.to_string())?;
+                    Ok::<_, String>((target, entries))
+                })
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()))
+            },
+            move |r| match r {
+                Ok((path, entries)) => Msg::SftpListed(pane, path, Ok(entries)),
+                Err(e) => Msg::SftpListed(pane, String::new(), Err(e)),
+            },
+        )
+    }
+
+    /// Runs a transfer or file operation on a worker thread and reports the outcome.
+    fn sftp_job<F>(&mut self, pane: PaneId, label: String, job: F) -> Task<Msg>
+    where
+        F: FnOnce(Arc<term_sftp::SftpClient>, Arc<term_sftp::Progress>) -> Result<String, String>
+            + Send
+            + 'static,
+    {
+        let Some(panel) = self.sftp.get_mut(&pane) else {
+            return Task::none();
+        };
+        let Some(client) = panel.client.clone() else {
+            return Task::none();
+        };
+        let progress = term_sftp::Progress::new();
+        panel.transfer = Some(sftp_panel::Transfer {
+            label,
+            progress: Arc::clone(&progress),
+        });
+        panel.message = None;
+        Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || job(client, progress))
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()))
+            },
+            move |r| Msg::SftpDone(pane, r),
+        )
+    }
+
+    fn sftp_upload(&mut self, local: PathBuf) -> Task<Msg> {
+        let Some(pane) = self.workspace.active_pane() else {
+            return Task::none();
+        };
+        let Some(panel) = self.sftp.get(&pane) else {
+            return Task::none();
+        };
+        let Some(name) = local
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(str::to_string)
+        else {
+            return Task::none();
+        };
+        if !local.is_file() {
+            if let Some(p) = self.sftp.get_mut(&pane) {
+                p.message = Some(format!(
+                    "`{name}` is not a file; folders cannot be dropped yet"
+                ));
+            }
+            return Task::none();
+        }
+        let remote = panel.remote(&name);
+        self.sftp_job(
+            pane,
+            format!("Uploading {name}"),
+            move |client, progress| {
+                client
+                    .upload(&local, &remote, &progress)
+                    .map(|n| format!("Uploaded {name} ({})", term_sftp::human_size(n)))
+                    .map_err(|e| e.to_string())
+            },
+        )
+    }
+
+    fn on_sftp(&mut self, pane: PaneId, m: sftp_panel::Msg) -> Task<Msg> {
+        use sftp_panel::Msg as P;
+        let Some(panel) = self.sftp.get_mut(&pane) else {
+            return Task::none();
+        };
+        match m {
+            P::Close => {
+                self.sftp.remove(&pane);
+            }
+            P::Open(name) => {
+                let path = panel.remote(&name);
+                return self.sftp_list(pane, path);
+            }
+            P::Up => {
+                let path = term_sftp::parent(&panel.path);
+                return self.sftp_list(pane, path);
+            }
+            P::Refresh => {
+                let path = panel.path.clone();
+                return self.sftp_list(pane, path);
+            }
+            P::AskDelete(name) => panel.confirm_delete = Some(name),
+            P::CancelDelete => panel.confirm_delete = None,
+            P::ConfirmDelete(name) => {
+                panel.confirm_delete = None;
+                let is_dir = panel.entries.iter().any(|e| e.name == name && e.is_dir);
+                let remote = panel.remote(&name);
+                return self.sftp_job(pane, format!("Deleting {name}"), move |client, _| {
+                    client
+                        .remove(&remote, is_dir)
+                        .map(|()| format!("Deleted {name}"))
+                        .map_err(|e| e.to_string())
+                });
+            }
+            P::NewFolderInput(t) => panel.new_folder = t,
+            P::NewFolder => {
+                let name = std::mem::take(&mut panel.new_folder);
+                let name = name.trim().to_string();
+                if name.is_empty() {
+                    return Task::none();
+                }
+                if term_sftp::safe_name(&name).is_err() {
+                    panel.message = Some(format!("`{name}` is not a valid folder name"));
+                    return Task::none();
+                }
+                let remote = panel.remote(&name);
+                return self.sftp_job(pane, format!("Creating {name}"), move |client, _| {
+                    client
+                        .mkdir(&remote)
+                        .map(|()| format!("Created {name}"))
+                        .map_err(|e| e.to_string())
+                });
+            }
+            P::Download(name) => {
+                let Some(dir) = dirs::download_dir().or_else(dirs::home_dir) else {
+                    panel.message = Some("No Downloads folder found".into());
+                    return Task::none();
+                };
+                if let Err(e) = term_sftp::safe_name(&name) {
+                    panel.message = Some(e.to_string());
+                    return Task::none();
+                }
+                let remote = panel.remote(&name);
+                let dest = sftp_panel::unique_path(&dir, &name);
+                return self.sftp_job(
+                    pane,
+                    format!("Downloading {name}"),
+                    move |client, progress| {
+                        client
+                            .download(&remote, &dest, &progress)
+                            .map(|n| {
+                                format!("Saved {} ({})", dest.display(), term_sftp::human_size(n))
+                            })
+                            .map_err(|e| e.to_string())
+                    },
+                );
+            }
+        }
+        Task::none()
     }
 
     /// Notes tab `index` so that it can be reopened.
@@ -1670,6 +1936,25 @@ impl App {
             )
             .push(text(p.label.clone().unwrap_or_default()).size(13))
             .push(text(state).size(12).color(Color { a: 0.5, ..fg }));
+        if p.kind == "ssh" && !p.ended {
+            let open = self.sftp.contains_key(&id);
+            r = r.push(
+                button(
+                    row![icon(Icon::Folder, 11.0), text("SFTP").size(12)]
+                        .spacing(6)
+                        .align_y(iced::Center),
+                )
+                .padding([3, 8])
+                .style(move |t: &Theme, s| {
+                    let mut st = flat(fg)(t, s);
+                    if open {
+                        st.background = Some(Background::Color(Color { a: 0.16, ..fg }));
+                    }
+                    st
+                })
+                .on_press(Msg::SftpToggle(id)),
+            );
+        }
         if p.ended {
             r = r.push(
                 button(
@@ -1716,6 +2001,24 @@ impl App {
                         .into(),
                 );
                 Rect::new(r.x, r.y + CONN_BAR, r.w, (r.h - CONN_BAR).max(1.0))
+            } else {
+                r
+            };
+            let r = if let Some(panel) = self.sftp.get(&id) {
+                let w = sftp_panel::WIDTH.min(r.w * 0.5);
+                let fg = if luma(look.bg) > 0.5 {
+                    Color::BLACK
+                } else {
+                    Color::WHITE
+                };
+                layers.push(
+                    pin(sftp_panel::view(panel, fg, look.chrome, r.h)
+                        .map(move |m| Msg::Sftp(id, m)))
+                    .x(r.x + r.w - w)
+                    .y(r.y)
+                    .into(),
+                );
+                Rect::new(r.x, r.y, (r.w - w).max(1.0), r.h)
             } else {
                 r
             };
@@ -1889,6 +2192,10 @@ impl App {
                 _ => None,
             }),
         ];
+        subs.push(iced::event::listen_with(|event, _, _| match event {
+            iced::Event::Window(window::Event::FileDropped(p)) => Some(Msg::Dropped(p)),
+            _ => None,
+        }));
         if let Some(paths) = &self.paths {
             subs.push(Subscription::run_with(
                 ConfigWatch(paths.clone()),

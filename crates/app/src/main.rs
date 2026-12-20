@@ -1,9 +1,11 @@
-//! Tessarum: a terminal window with one shell session (milestone M1).
+//! Tessarum: tabs, split panes, SSH, serial and SFTP in one window.
+#![cfg_attr(test, allow(clippy::expect_used))]
 
 mod app;
 mod icons;
 mod persist;
 mod settings_ui;
+mod sftp_panel;
 
 fn main() -> iced::Result {
     tracing_subscriber::fmt()

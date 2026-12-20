@@ -509,4 +509,8 @@ impl Transport for SshTransport {
     fn exit_code(&self) -> Option<u32> {
         self.exit.lock().ok().and_then(|e| *e)
     }
+
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
+    }
 }

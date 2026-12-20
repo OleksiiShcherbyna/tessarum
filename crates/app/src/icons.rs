@@ -18,6 +18,11 @@ pub enum Icon {
     ArrowUp,
     ArrowDown,
     Refresh,
+    Folder,
+    File,
+    Link,
+    Download,
+    Trash,
 }
 
 impl Icon {
@@ -33,6 +38,11 @@ impl Icon {
             Icon::ArrowUp => '\u{f062}',
             Icon::ArrowDown => '\u{f063}',
             Icon::Refresh => '\u{f021}',
+            Icon::Folder => '\u{f07b}',
+            Icon::File => '\u{f016}',
+            Icon::Link => '\u{f0c1}',
+            Icon::Download => '\u{f019}',
+            Icon::Trash => '\u{f1f8}',
         }
     }
 }
@@ -58,6 +68,11 @@ mod tests {
             Icon::ArrowUp,
             Icon::ArrowDown,
             Icon::Refresh,
+            Icon::Folder,
+            Icon::File,
+            Icon::Link,
+            Icon::Download,
+            Icon::Trash,
         ];
         let mut seen = std::collections::HashSet::new();
         for i in all {

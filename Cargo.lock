@@ -4254,6 +4254,7 @@ dependencies = [
 name = "tessarum"
 version = "0.0.1"
 dependencies = [
+ "dirs",
  "iced",
  "serde",
  "tempfile",
@@ -4261,9 +4262,11 @@ dependencies = [
  "term-config",
  "term-core",
  "term-serial",
+ "term-sftp",
  "term-ssh",
  "term-ui",
  "thiserror 2.0.21",
+ "tokio",
  "toml",
  "tracing",
  "tracing-subscriber",

@@ -72,7 +72,7 @@ identity = ["~/.ssh/id_ed25519"]
 forwards = ["8080:localhost:80"]   # local port 8080 reaches port 80 on the server
 ```
 
-The first connection shows the server's fingerprint and asks; a changed key is refused. Passwords and passphrases are typed into the terminal and never stored. Jump hosts, SFTP and more toolbar buttons are next.
+The first connection shows the server's fingerprint and asks; a changed key is refused. Passwords and passphrases are typed into the terminal and never stored. The SFTP button above an SSH pane opens a file panel: browse, download, drop files to upload, make folders, delete. Jump hosts and a Ports panel are next.
 
 ## Serial ports
 
