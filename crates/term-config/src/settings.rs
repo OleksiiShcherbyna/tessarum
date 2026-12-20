@@ -78,6 +78,8 @@ pub struct Settings {
     /// Hosts read from `~/.ssh/config`, by name. Not part of the settings file and never written
     /// to it.
     pub ssh_hosts: BTreeMap<String, Profile>,
+    /// The system is in light mode (set by the app, never written to the file).
+    pub system_light: bool,
 }
 
 impl Default for Settings {
@@ -86,6 +88,7 @@ impl Default for Settings {
             config: Config::default(),
             schemes: builtin_schemes(),
             ssh_hosts: BTreeMap::new(),
+            system_light: false,
         }
     }
 }
@@ -119,7 +122,13 @@ impl Settings {
             .profile(profile)
             .and_then(|p| p.scheme.as_deref())
             .and_then(|n| self.scheme(n));
-        own.or_else(|| self.scheme(&self.config.appearance.scheme))
+        let light = self
+            .system_light
+            .then_some(self.config.appearance.scheme_light.as_deref())
+            .flatten()
+            .and_then(|n| self.scheme(n));
+        own.or(light)
+            .or_else(|| self.scheme(&self.config.appearance.scheme))
             .unwrap_or(&self.schemes[0])
     }
 }
@@ -211,6 +220,7 @@ pub fn load(paths: &Paths, previous: Option<&Settings>) -> Loaded {
             config,
             schemes,
             ssh_hosts: previous.map(|p| p.ssh_hosts.clone()).unwrap_or_default(),
+            system_light: previous.is_some_and(|p| p.system_light),
         },
         problems,
     }
@@ -331,6 +341,23 @@ mod tests {
         write_private(&paths.config(), "[appearance]\nscheme = \"mine\"\n").expect("write");
         let again = load(&paths, None);
         assert!(again.problems.len() == 1 && again.settings.config.appearance.scheme == "mine");
+    }
+
+    #[test]
+    fn the_light_scheme_is_used_only_while_the_system_is_light() {
+        let mut s = Settings::default();
+        s.config.appearance.scheme_light = Some("light".into());
+        assert_eq!(s.scheme_for("shell").name, "dark");
+        s.system_light = true;
+        assert_eq!(s.scheme_for("shell").name, "light");
+        s.config.appearance.scheme_light = None;
+        assert_eq!(s.scheme_for("shell").name, "dark");
+        let bad = Config::parse(
+            "[appearance]\nscheme_light = \"nope\"\n",
+            "config.toml",
+            &["dark", "light"],
+        );
+        assert!(bad.is_err());
     }
 
     #[test]

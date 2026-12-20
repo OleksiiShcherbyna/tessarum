@@ -13,7 +13,8 @@
         "ligatures": true,
         "min_contrast": 1.0,
         "reduced_motion": false,
-        "scheme": "dark"
+        "scheme": "dark",
+        "scheme_light": null
       }
     },
     "default_profile": {
@@ -146,6 +147,14 @@
           "description": "Name of the color scheme.",
           "type": "string",
           "default": "dark"
+        },
+        "scheme_light": {
+          "description": "Scheme to use while the system is in light mode. Empty: always use `scheme`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         }
       },
       "additionalProperties": false

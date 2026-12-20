@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Light theme that follows the system: `[appearance] scheme_light = "light"` (Settings, Appearance, Scheme in light mode) is used while the system is in light mode, and switches live when it changes. A profile's own scheme still wins.
 - Config versioning: `version = 1` in `config.toml` (optional; missing means current). A file with a newer version is refused with a clear message instead of being half understood; the place for upgrades of older files is in place for the first format change.
 - JSON Schema of `config.toml` in `schema/tessarum.schema.json` (`tessarum --schema` prints it; a test keeps the file current). Point an editor's TOML support at it to get completion and checks.
 - ZMODEM engine (`term-zmodem`, pure Rust): detects a transfer in the output of `sz`/`rz`, receives files into a folder (`.part` then rename, never overwrites, names made safe) and sends files; tested sender to receiver, cancel and dropped connection. The session runs it on the reader thread when `SessionConfig::zmodem_dir` is set. Receiving is on in the app (`[terminal] zmodem = true`, files go to the Downloads folder, the result shows as a notice); sending (`rz` on the far side) has no file picker yet, so it is declined, and there is no progress bar. Files up to 4 GiB.

@@ -110,6 +110,8 @@ fn local() -> String {
 pub struct Appearance {
     /// Name of the color scheme.
     pub scheme: String,
+    /// Scheme to use while the system is in light mode. Empty: always use `scheme`.
+    pub scheme_light: Option<String>,
     /// Font family; empty means the system monospace font.
     pub font_family: String,
     /// Font size in points.
@@ -126,6 +128,7 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             scheme: "dark".into(),
+            scheme_light: None,
             font_family: String::new(),
             font_size: 14.0,
             min_contrast: 1.0,
@@ -404,6 +407,17 @@ impl Config {
                 format!(
                     "no color scheme `{}`; available: {}",
                     a.scheme,
+                    known_schemes.join(", ")
+                ),
+            );
+        }
+        if let Some(l) = &a.scheme_light
+            && !known_schemes.contains(&l.as_str())
+        {
+            bad(
+                "appearance.scheme_light",
+                format!(
+                    "no color scheme `{l}`; available: {}",
                     known_schemes.join(", ")
                 ),
             );

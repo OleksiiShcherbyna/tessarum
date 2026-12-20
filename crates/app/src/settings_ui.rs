@@ -103,6 +103,7 @@ pub enum Msg {
     VaultKind(String),
     VaultValue(String),
     VaultAdd,
+    SchemeLight(String),
     VaultKeychain(bool),
     VaultAutolock(String),
     VaultFile(String),
@@ -172,6 +173,9 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
     let before = config.clone();
     match msg {
         Msg::Scheme(s) => config.appearance.scheme = s.clone(),
+        Msg::SchemeLight(s) => {
+            config.appearance.scheme_light = (s != FOLLOW_OFF).then(|| s.clone());
+        }
         Msg::FontFamily(f) => config.appearance.font_family = f.trim().to_string(),
         Msg::FontSize(delta) => {
             config.appearance.font_size =
@@ -229,6 +233,9 @@ fn muted(fg: Color) -> Color {
 }
 
 /// One setting: title and description on the left, the control on the right.
+/// The entry that turns the light-mode scheme off.
+const FOLLOW_OFF: &str = "same as above";
+
 /// The choices for the vault's idle lock, as shown.
 const AUTOLOCK_CHOICES: [&str; 5] = [
     "never",
@@ -374,6 +381,23 @@ pub fn view<'a>(
                 "Color scheme",
                 "Built-in and your own from the schemes folder.",
                 pick_list(schemes.to_vec(), Some(a.scheme.clone()), Msg::Scheme).width(220),
+            ),
+            setting(
+                fg,
+                "Scheme in light mode",
+                "Used while the system is in light mode; \"same as above\" keeps one scheme.",
+                pick_list(
+                    std::iter::once(FOLLOW_OFF.to_string())
+                        .chain(schemes.iter().cloned())
+                        .collect::<Vec<_>>(),
+                    Some(
+                        a.scheme_light
+                            .clone()
+                            .unwrap_or_else(|| FOLLOW_OFF.to_string()),
+                    ),
+                    Msg::SchemeLight,
+                )
+                .width(220),
             ),
             setting(
                 fg,

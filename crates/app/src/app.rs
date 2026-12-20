@@ -76,6 +76,7 @@ enum Msg {
     Term(PaneId, TermMessage),
     Session(PaneId, SessionEvent),
     Frame,
+    SystemTheme(iced::theme::Mode),
     Blink,
     Resized(Size),
     Pasted(Option<String>),
@@ -478,7 +479,7 @@ impl App {
             let profile = app.settings.config.default_profile.clone();
             app.new_tab(&profile, None);
         }
-        (app, Task::none())
+        (app, iced::system::theme().map(Msg::SystemTheme))
     }
 
     fn theme(&self) -> Theme {
@@ -855,6 +856,13 @@ impl App {
                     if self.workspace.active_pane() == Some(pane) {
                         self.title = t;
                     }
+                }
+            }
+            Msg::SystemTheme(mode) => {
+                let light = matches!(mode, iced::theme::Mode::Light);
+                if self.settings.system_light != light {
+                    self.settings.system_light = light;
+                    self.reload();
                 }
             }
             Msg::Session(_, SessionEvent::Bell) => {}
@@ -3019,6 +3027,7 @@ impl App {
 
     fn subscription(&self) -> Subscription<Msg> {
         let mut subs = vec![
+            iced::system::theme_changes().map(Msg::SystemTheme),
             window::frames().map(|_| Msg::Frame),
             window::resize_events().map(|(_, size)| Msg::Resized(size)),
             window::close_requests().map(|_| Msg::CloseRequested),
