@@ -21,6 +21,14 @@ cargo xtask mac                # dist/Tessarum.app and dist/Tessarum-<version>-m
 
 The window targets Windows, Linux and macOS on x86_64 and arm64: GitHub → Actions → **Build GUI** builds all six.
 
+Update and install in one line (clone into `~/Downloads/tessarum` once):
+
+```sh
+cd ~/Downloads/tessarum && git pull && cargo xtask install-mac
+```
+
+It pulls, builds, quits the running Tessarum, replaces `/Applications/Tessarum.app` and opens it.
+
 Without a Mac: GitHub → Actions → **macOS app** → Run workflow; the `.dmg` appears under the run's Artifacts. The app is ad-hoc signed, so on first start use right click → Open.
 
 ## Layout

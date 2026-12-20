@@ -1,5 +1,6 @@
 #![cfg_attr(not(unix), allow(unused))]
-//! Build helpers: `cargo xtask mac` builds Tessarum.app and a .dmg (run it on a Mac).
+//! Build helpers (run on a Mac): `cargo xtask mac` builds Tessarum.app and a .dmg;
+//! `cargo xtask install-mac` pulls the latest source, builds, and replaces /Applications/Tessarum.app.
 
 use std::error::Error;
 use std::fs;
@@ -17,7 +18,8 @@ fn main() {
         .as_slice()
     {
         ["mac"] => mac(),
-        _ => Err("usage: cargo xtask mac".into()),
+        ["install-mac"] => install_mac(),
+        _ => Err("usage: cargo xtask mac | install-mac".into()),
     };
     if let Err(e) = result {
         eprintln!("error: {e}");
@@ -206,4 +208,29 @@ fn mac() -> Result<()> {
     let _ = fs::remove_dir_all(&stage);
     println!("Ready: {}\nReady: {}", app.display(), dmg.display());
     Ok(())
+}
+
+/// Pulls the latest source, builds the app and replaces the one in /Applications.
+#[cfg(unix)]
+fn install_mac() -> Result<()> {
+    let root = root()?;
+    run(&root, "git", &["pull", "--ff-only"])?;
+    mac()?;
+    // Close the running copy first, then replace it.
+    let _ = Command::new("osascript")
+        .args(["-e", "tell application \"Tessarum\" to quit"])
+        .output();
+    let _ = Command::new("pkill").args(["-x", "tessarum"]).output();
+    let _ = fs::remove_dir_all("/Applications/Tessarum.app");
+    run(&root, "cp", &["-R", "dist/Tessarum.app", "/Applications/"])?;
+    let _ = Command::new("xattr")
+        .args(["-dr", "com.apple.quarantine", "/Applications/Tessarum.app"])
+        .output();
+    println!("Installed Tessarum {} in /Applications", version(&root)?);
+    run(&root, "open", &["/Applications/Tessarum.app"])
+}
+
+#[cfg(not(unix))]
+fn install_mac() -> Result<()> {
+    Err("Run this on a Mac.".into())
 }
