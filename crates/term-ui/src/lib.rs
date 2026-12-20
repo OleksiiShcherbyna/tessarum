@@ -7,6 +7,7 @@ mod metrics;
 pub mod paste_guard;
 pub mod selection;
 mod view;
+pub mod workspace;
 
 pub use metrics::CellMetrics;
 pub use selection::Selection;

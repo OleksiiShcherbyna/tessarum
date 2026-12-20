@@ -2,7 +2,7 @@
 
 A fast, safe, good-looking terminal written in Rust. Tabs, panes, profiles, SSH, SFTP, serial, an encrypted vault, themes and WASM plugins, with no Electron, no Node.js and no WebView.
 
-**Status: M1 in progress.** `term-core` (PTY, emulator, snapshots) and the iced window with input, selection, scrollback and paste protection are in; vttest/vim/htop/tmux checks on a real screen are still to do. Feature parity with Tabby is tracked in [docs/PARITY.md](docs/PARITY.md). See [docs/SPEC.md](docs/SPEC.md) for the plan, the stack, the security rules and the performance targets (cold start < 150 ms, < 80 MB with one tab, input latency < 16 ms).
+**Status: M1 in progress.** `term-core` (PTY, emulator, snapshots) and the iced window with input, selection, scrollback and paste protection are in; vttest/vim/htop/tmux checks on a real screen are still to do. The feature checklist is in [docs/FEATURES.md](docs/FEATURES.md). See [docs/SPEC.md](docs/SPEC.md) for the plan, the stack, the security rules and the performance targets (cold start < 150 ms, < 80 MB with one tab, input latency < 16 ms).
 
 ## Build
 
