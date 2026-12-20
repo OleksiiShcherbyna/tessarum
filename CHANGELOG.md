@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Notices that report something done (a received file, a sent file) go away by themselves after about 5 to 10 seconds; failures stay until clicked.
 - Interface languages: English, Russian and Ukrainian (`[appearance] language = "auto" | "en" | "ru" | "uk"`, Settings, Appearance, Language). Auto follows the system. Settings pages with their hints, the sidebar, search, the tab menu and the connection strip are translated; other text shows in English until later steps cover it.
 - Status bar (Settings, Window, off by default; `[window] status_bar`): profile and connection on the left, grid size and state on the right.
 - Settings sit on cards (soft lift, hairline edge, radius 8) with more air between them.

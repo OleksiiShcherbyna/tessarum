@@ -382,6 +382,8 @@ struct App {
     rename: Option<Rename>,
     /// A ZMODEM send waits for file paths: the pane and what is typed.
     zsend: Option<(PaneId, String)>,
+    /// The notice on screen and since when, for hiding it.
+    notice_seen: Option<(String, std::time::Instant)>,
     /// Panes with a ZMODEM transfer running, for the progress line.
     transfers: std::collections::HashSet<PaneId>,
     palette: Option<CommandPalette>,
@@ -464,6 +466,7 @@ impl App {
             settings_page: None,
             rename: None,
             zsend: None,
+            notice_seen: None,
             transfers: std::collections::HashSet::new(),
             palette: None,
             tab_menu: None,
@@ -846,6 +849,24 @@ impl App {
         }
     }
 
+    /// Notices that report something done go away by themselves after a few seconds; those that
+    /// say something failed stay until clicked.
+    fn expire_notice(&mut self) {
+        let Some(text) = self.notice.clone() else {
+            self.notice_seen = None;
+            return;
+        };
+        match &self.notice_seen {
+            Some((seen, at)) if *seen == text => {
+                if at.elapsed() >= Duration::from_secs(5) && !notice_is_error(&text) {
+                    self.notice = None;
+                    self.notice_seen = None;
+                }
+            }
+            _ => self.notice_seen = Some((text, std::time::Instant::now())),
+        }
+    }
+
     /// Declines a ZMODEM send that waits for files.
     fn cancel_zsend(&mut self) {
         if let Some((pane, _)) = self.zsend.take()
@@ -1203,6 +1224,7 @@ impl App {
             }
             Msg::Autosave => {
                 self.save();
+                self.expire_notice();
                 let minutes = self.settings.config.vault.autolock_minutes;
                 if self.vault.is_some()
                     && minutes > 0
@@ -3245,6 +3267,16 @@ impl App {
     }
 }
 
+/// Whether a notice reports a failure (it then stays until clicked).
+fn notice_is_error(text: &str) -> bool {
+    let t = text.to_lowercase();
+    [
+        "cannot", "can't", "failed", "error", "refused", "stopped", "no ",
+    ]
+    .iter()
+    .any(|w| t.contains(w))
+}
+
 fn expand_home(path: &str) -> PathBuf {
     match path
         .strip_prefix("~/")
@@ -3539,7 +3571,14 @@ fn config_events(w: &ConfigWatch) -> impl iced::futures::Stream<Item = Msg> + us
 
 #[cfg(test)]
 mod tests {
-    use super::prepare_paste;
+    #[test]
+    fn failures_stay_on_screen_and_confirmations_go() {
+        assert!(notice_is_error("Cannot save settings: disk full"));
+        assert!(notice_is_error("Transfer stopped: cancelled"));
+        assert!(!notice_is_error("Received /home/a/x.txt"));
+    }
+
+    use super::{notice_is_error, prepare_paste};
 
     #[test]
     fn paste_settings_apply() {
