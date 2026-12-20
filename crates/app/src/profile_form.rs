@@ -26,6 +26,11 @@ pub enum Key {
     Color,
     Env,
     Forwards,
+    VaultPassphrase,
+    DataBits,
+    Parity,
+    StopBits,
+    Flow,
 }
 
 /// What is typed in the editor. Every value is text, as typed.
@@ -55,6 +60,13 @@ pub struct ProfileForm {
     pub forwards: String,
     /// SSH: ask the agent for keys first.
     pub agent: bool,
+    pub vault_passphrase: String,
+    pub data_bits: String,
+    pub parity: String,
+    pub stop_bits: String,
+    pub flow: String,
+    /// The Advanced tab is showing.
+    pub advanced: bool,
     pub error: Option<String>,
 }
 
@@ -96,6 +108,12 @@ impl ProfileForm {
                 .join(", "),
             forwards: p.forwards.join(", "),
             agent: p.agent.unwrap_or(true),
+            vault_passphrase: p.vault_passphrase.clone().unwrap_or_default(),
+            data_bits: p.data_bits.map(|v| v.to_string()).unwrap_or_default(),
+            parity: p.parity.clone().unwrap_or_default(),
+            stop_bits: p.stop_bits.map(|v| v.to_string()).unwrap_or_default(),
+            flow: p.flow.clone().unwrap_or_default(),
+            advanced: false,
             error: None,
         }
     }
@@ -120,35 +138,56 @@ impl ProfileForm {
             Key::Color => &mut self.color,
             Key::Env => &mut self.env,
             Key::Forwards => &mut self.forwards,
+            Key::VaultPassphrase => &mut self.vault_passphrase,
+            Key::DataBits => &mut self.data_bits,
+            Key::Parity => &mut self.parity,
+            Key::StopBits => &mut self.stop_bits,
+            Key::Flow => &mut self.flow,
         }
     }
 
-    /// The fields this kind of profile asks for, in order, with their labels.
-    pub fn keys(&self) -> Vec<(Key, &'static str)> {
+    /// The everyday fields of this kind of profile, in order, with their labels.
+    pub fn general_keys(&self) -> Vec<(Key, &'static str)> {
         let mut k = vec![(Key::Name, "Name")];
         match self.kind.as_str() {
             "ssh" => k.extend([
                 (Key::Host, "Host"),
                 (Key::Port, "Port"),
                 (Key::User, "User"),
-                (Key::Identity, "Key files"),
-                (Key::VaultPassword, "Vault entry for the password"),
-                (Key::Jump, "Jump host"),
-                (Key::Forwards, "Port forwards"),
-                (Key::Cwd, "Starting directory"),
-                (Key::Env, "Environment"),
             ]),
             "telnet" => k.extend([(Key::Host, "Host"), (Key::Port, "Port")]),
             "serial" => k.extend([(Key::Device, "Device"), (Key::Baud, "Baud rate")]),
-            _ => k.extend([
-                (Key::Program, "Program"),
-                (Key::Args, "Arguments"),
-                (Key::Cwd, "Starting directory"),
-                (Key::Env, "Environment"),
-            ]),
+            _ => k.extend([(Key::Program, "Program"), (Key::Args, "Arguments")]),
         }
         k.push((Key::Group, "Group"));
         k.push((Key::Color, "Tab colour"));
+        k
+    }
+
+    /// The fields for the Advanced tab.
+    pub fn advanced_keys(&self) -> Vec<(Key, &'static str)> {
+        let mut k = Vec::new();
+        match self.kind.as_str() {
+            "ssh" => k.extend([
+                (Key::Identity, "Key files"),
+                (Key::VaultPassword, "Vault entry for the password"),
+                (Key::VaultPassphrase, "Vault entry for the key passphrase"),
+                (Key::Jump, "Jump host"),
+                (Key::Forwards, "Port forwards"),
+                (Key::Cwd, "Starting directory"),
+            ]),
+            "telnet" => {}
+            "serial" => k.extend([
+                (Key::DataBits, "Data bits"),
+                (Key::Parity, "Parity"),
+                (Key::StopBits, "Stop bits"),
+                (Key::Flow, "Flow control"),
+            ]),
+            _ => k.extend([(Key::Cwd, "Starting directory"), (Key::Env, "Environment")]),
+        }
+        if self.kind == "ssh" {
+            k.push((Key::Env, "Environment"));
+        }
         k.push((Key::Scheme, "Color scheme"));
         k
     }
@@ -223,6 +262,7 @@ impl ProfileForm {
                         .map(String::from)
                         .collect();
                     p.vault_password = opt(&self.vault_password);
+                    p.vault_passphrase = opt(&self.vault_passphrase);
                     p.jump = opt(&self.jump);
                     p.agent = (!self.agent).then_some(false);
                     p.forwards = self
@@ -238,6 +278,18 @@ impl ProfileForm {
             "serial" => {
                 p.device = Some(opt(&self.device).ok_or("The device is empty.")?);
                 p.baud = num(&self.baud, "The baud rate")?;
+                p.data_bits = match num(&self.data_bits, "Data bits")? {
+                    None => None,
+                    Some(v @ 5..=8) => Some(v as u8),
+                    Some(_) => return Err("Data bits are 5 to 8.".into()),
+                };
+                p.stop_bits = match num(&self.stop_bits, "Stop bits")? {
+                    None => None,
+                    Some(v @ 1..=2) => Some(v as u8),
+                    Some(_) => return Err("Stop bits are 1 or 2.".into()),
+                };
+                p.parity = opt(&self.parity);
+                p.flow = opt(&self.flow);
             }
             _ => {
                 p.program = opt(&self.program);
@@ -307,6 +359,31 @@ mod tests {
     }
 
     #[test]
+    fn serial_line_settings_are_checked_and_kept() {
+        let mut f = ProfileForm::new("serial");
+        f.name = "router".into();
+        f.device = "/dev/ttyUSB0".into();
+        f.data_bits = "7".into();
+        f.stop_bits = "2".into();
+        f.parity = "even".into();
+        f.flow = "hardware".into();
+        let (_, p) = f.build(&[]).expect("valid");
+        assert_eq!((p.data_bits, p.stop_bits), (Some(7), Some(2)));
+        assert_eq!(
+            ProfileForm::from_profile("router", &p)
+                .build(&[])
+                .expect("again")
+                .1,
+            p
+        );
+        f.data_bits = "9".into();
+        assert!(f.build(&[]).expect_err("bits").contains("5 to 8"));
+        f.data_bits.clear();
+        f.stop_bits = "3".into();
+        assert!(f.build(&[]).expect_err("stop").contains("1 or 2"));
+    }
+
+    #[test]
     fn group_colour_and_environment_are_kept_and_checked() {
         let mut f = ProfileForm::new("local");
         f.name = "dev".into();
@@ -333,7 +410,7 @@ mod tests {
         s.device = "/dev/ttyUSB0".into();
         s.baud = "9600".into();
         assert_eq!(s.build(&[]).expect("ok").1.baud, Some(9600));
-        let keys = ProfileForm::new("telnet").keys();
+        let keys = ProfileForm::new("telnet").general_keys();
         assert!(keys.iter().any(|(k, _)| *k == Key::Host));
         assert!(!keys.iter().any(|(k, _)| *k == Key::Program));
     }

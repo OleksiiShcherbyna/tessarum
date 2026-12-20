@@ -40,6 +40,7 @@ pub enum Icon {
     Grip,
     Dots,
     Bulb,
+    Layout,
 }
 
 impl Icon {
@@ -77,6 +78,7 @@ impl Icon {
             Icon::Grip => '\u{f142}',
             Icon::Dots => '\u{f141}',
             Icon::Bulb => '\u{f0eb}',
+            Icon::Layout => '\u{f009}',
         }
     }
 }

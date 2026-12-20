@@ -4,6 +4,9 @@
 
 - Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).
+- Profiles: the editor has General and Advanced tabs. Advanced holds key files, vault entries for the password and the key passphrase, jump host, forwards, agent, starting directory, environment, colour scheme, and for serial profiles data bits, parity, stop bits and flow control (checked on save).
+- Smooth transitions: a small animation clock (`anim.rs`) glides tab hover and divider highlights; it ticks only while something is moving, so an idle window stays idle.
+- Settings rows light up softly under the pointer.
 - Workspaces: save the open tabs and splits (profiles and folders) under a name, list, open (replaces the current tabs) and delete them on a new Settings page; files live in `workspaces/` in the config folder, mode 0600, names limited to plain characters.
 - Speed: an idle window no longer redraws 60 times a second (frames tick only while a pane has output to draw); the progress and ZMODEM scanners no longer copy or window-scan every chunk of output.
 - Tabs are 200 pt wide and show the whole title; the three dots and the cross appear over its right end on hover, as in a browser. The tab menu gained "Save output to a file" and "Type into all panes".

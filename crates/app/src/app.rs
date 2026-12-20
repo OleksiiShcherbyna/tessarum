@@ -165,7 +165,7 @@ pub fn run() -> iced::Result {
 enum Msg {
     Term(PaneId, TermMessage),
     Session(PaneId, SessionEvent),
-    Frame,
+    Frame(std::time::Instant),
     SystemTheme(iced::theme::Mode),
     Blink,
     Resized(Size),
@@ -362,6 +362,15 @@ fn darken(bg: Color, amount: f32) -> Color {
 }
 
 /// A color a little darker (dark schemes) or lighter (light schemes) than `bg`, for the chrome.
+fn mix_colour(a: Color, b: Color, t: f32) -> Color {
+    Color {
+        r: crate::anim::mix(a.r, b.r, t),
+        g: crate::anim::mix(a.g, b.g, t),
+        b: crate::anim::mix(a.b, b.b, t),
+        a: crate::anim::mix(a.a, b.a, t),
+    }
+}
+
 fn shifted(bg: Color, amount: f32) -> Color {
     let target = if luma(bg) > 0.5 { 0.0 } else { 1.0 };
     let m = |c: f32| c + (target - c) * amount;
@@ -369,6 +378,13 @@ fn shifted(bg: Color, amount: f32) -> Color {
 }
 
 /// A button without chrome: transparent, with a soft highlight on hover. Used in the tab strip.
+/// Things that fade in and out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum AnimKey {
+    Tab(usize),
+    Divider(usize),
+}
+
 /// Width of a tab in the horizontal strip.
 const TAB_WIDTH: f32 = 200.0;
 
@@ -487,6 +503,9 @@ struct App {
     /// Profiles opened lately, newest first.
     recent: Vec<String>,
     hover_tab: Option<usize>,
+    /// Smooth hover transitions for tabs and dividers.
+    anim: crate::anim::Anims<AnimKey>,
+    last_frame: Option<std::time::Instant>,
     /// The settings page, when open as a tab.
     settings_page: Option<settings_ui::State>,
     rename: Option<Rename>,
@@ -602,6 +621,8 @@ impl App {
             picker: String::new(),
             recent: Vec::new(),
             hover_tab: None,
+            anim: crate::anim::Anims::default(),
+            last_frame: None,
             settings_page: None,
             rename: None,
             zsend: None,
@@ -1145,7 +1166,15 @@ impl App {
             }
             Msg::Blink => self.blink_on = !self.blink_on,
             Msg::Tick => {}
-            Msg::Frame => {
+            Msg::Frame(now) => {
+                let dt = self
+                    .last_frame
+                    .map_or(Duration::from_millis(16), |t| now - t);
+                self.last_frame = Some(now);
+                self.anim.step(dt);
+                if !self.anim.active() {
+                    self.last_frame = None;
+                }
                 let dirty: Vec<PaneId> = self.dirty.iter().copied().collect();
                 for pane in dirty {
                     self.refresh(pane);
@@ -1187,7 +1216,12 @@ impl App {
                 self.profile_menu = false;
                 self.sync_title();
             }
-            Msg::TabLeave => self.hover_tab = None,
+            Msg::TabLeave => {
+                if let Some(h) = self.hover_tab.take() {
+                    self.anim.aim(AnimKey::Tab(h), 0.0);
+                }
+            }
+
             Msg::RenameInput(t) => {
                 if let Some(r) = &mut self.rename {
                     r.text = t;
@@ -1329,7 +1363,15 @@ impl App {
             Msg::DragWindow => return window::oldest().and_then(window::drag),
             Msg::TabMenu(i) => self.tab_menu = Some(i),
             Msg::CloseTabMenu => self.tab_menu = None,
-            Msg::DividerHover(h) => self.divider_hover = h,
+            Msg::DividerHover(h) => {
+                if let Some(old) = self.divider_hover {
+                    self.anim.aim(AnimKey::Divider(old), 0.0);
+                }
+                if let Some(new) = h {
+                    self.anim.aim(AnimKey::Divider(new), 1.0);
+                }
+                self.divider_hover = h;
+            }
             Msg::Fullscreen => {
                 let pane = self.workspace.active_tab().map(|t| t.active);
                 if let Some(pane) = pane {
@@ -1358,6 +1400,10 @@ impl App {
                 return self.tab_action(i, action);
             }
             Msg::TabHover(j) => {
+                if let Some(old) = self.hover_tab {
+                    self.anim.aim(AnimKey::Tab(old), 0.0);
+                }
+                self.anim.aim(AnimKey::Tab(j), 1.0);
                 self.hover_tab = Some(j);
                 if let Some(i) = self.tab_drag
                     && i != j
@@ -1575,6 +1621,13 @@ impl App {
                 if let Some(f) = &mut page.profile_form {
                     *f.field_mut(*key) = v.clone();
                     f.error = None;
+                }
+                return;
+            }
+            S::Noop => return,
+            S::ProfileTab(advanced) => {
+                if let Some(f) = &mut page.profile_form {
+                    f.advanced = *advanced;
                 }
                 return;
             }
@@ -3145,10 +3198,12 @@ impl App {
             // runs under the buttons; they take their own room and show on hover.
             let tab_bg = if selected {
                 bg
-            } else if hovered {
-                shifted(chrome, 0.05)
             } else {
-                chrome
+                mix_colour(
+                    chrome,
+                    shifted(chrome, 0.06),
+                    self.anim.get(AnimKey::Tab(i)),
+                )
             };
             let fade =
                 container(text(""))
@@ -4067,8 +4122,7 @@ impl App {
             };
             // The gap is the hit area; a thin rounded line sits in its middle and lights up in the
             // accent colour under the pointer or while dragging.
-            let lit = self.divider_hover == Some(i);
-            let colour = if lit { accent } else { divider };
+            let colour = mix_colour(divider, accent, self.anim.get(AnimKey::Divider(i)));
             let vertical_line = matches!(d.split, Split::Columns);
             let line = container(text(""))
                 .width(if vertical_line {
@@ -4187,8 +4241,8 @@ impl App {
         ];
         // Frames tick only while some pane has output waiting to be drawn; an idle window
         // does no work at all.
-        if !self.dirty.is_empty() {
-            subs.push(window::frames().map(|_| Msg::Frame));
+        if !self.dirty.is_empty() || self.anim.active() {
+            subs.push(window::frames().map(Msg::Frame));
         }
         subs.push(iced::event::listen_with(|event, _, _| match event {
             iced::Event::Window(window::Event::FileDropped(p)) => Some(Msg::Dropped(p)),

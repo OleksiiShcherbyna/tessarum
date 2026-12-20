@@ -78,7 +78,7 @@ impl Section {
             Section::ColorScheme => Icon::Palette,
             Section::Highlight => Icon::Highlighter,
             Section::QuickCommands => Icon::Bulb,
-            Section::Workspaces => Icon::Grip,
+            Section::Workspaces => Icon::Layout,
             Section::Window => Icon::Window,
             Section::Hotkeys => Icon::Keyboard,
             Section::Profiles => Icon::Profiles,
@@ -137,6 +137,9 @@ pub enum Msg {
     ProfileField(crate::profile_form::Key, String),
     ProfileSave,
     ProfileAgent(bool),
+    ProfileTab(bool),
+    /// Does nothing; lets a row react to the pointer.
+    Noop,
     ProfileDelete,
     ProfileCancel,
     HighlightPattern(String),
@@ -304,6 +307,8 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         | Msg::ProfileField(..)
         | Msg::ProfileSave
         | Msg::ProfileAgent(_)
+        | Msg::ProfileTab(_)
+        | Msg::Noop
         | Msg::ProfileDelete
         | Msg::ProfileCancel
         | Msg::HighlightPattern(_)
@@ -597,7 +602,8 @@ fn setting<'a>(
 ) -> Element<'a, Msg> {
     // Flat rows on the page, like the reference: title and hint on the left, the control on the
     // right, space between rows instead of boxes.
-    container(
+    // The whole row lights up softly under the pointer, so it is clear what a control belongs to.
+    button(
         row![
             column![text(title).size(15), text(hint).size(12).color(muted(fg))]
                 .spacing(3)
@@ -607,8 +613,19 @@ fn setting<'a>(
         .spacing(24)
         .align_y(iced::Center),
     )
-    .padding([14, 0])
+    .padding([12, 12])
     .width(Fill)
+    .style(move |_: &Theme, status| button::Style {
+        background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+            .then_some(Background::Color(Color { a: 0.05, ..fg })),
+        text_color: fg,
+        border: Border {
+            radius: crate::tokens::radius::MD.into(),
+            ..Border::default()
+        },
+        ..button::Style::default()
+    })
+    .on_press(Msg::Noop)
     .into()
 }
 
@@ -914,7 +931,29 @@ fn profile_editor<'a>(
         ))
         .size(18),
     );
-    for (key, label) in form.keys() {
+    // Two tabs: the everyday fields, and the rest.
+    let tab = |label: &'static str, advanced: bool| {
+        let on = form.advanced == advanced;
+        button(text(crate::i18n::tr(label)).size(13))
+            .padding([5, 14])
+            .style(move |theme: &Theme, status| {
+                if on {
+                    button::primary(theme, status)
+                } else {
+                    button::secondary(theme, status)
+                }
+            })
+            .on_press(Msg::ProfileTab(advanced))
+    };
+    col = col.push(
+        container(row![tab("General", false), tab("Advanced", true)].spacing(6)).padding([8, 0]),
+    );
+    let shown = if form.advanced {
+        form.advanced_keys()
+    } else {
+        form.general_keys()
+    };
+    for (key, label) in shown {
         let value: &str = match key {
             Key::Name => &form.name,
             Key::Program => &form.program,
@@ -933,8 +972,26 @@ fn profile_editor<'a>(
             Key::Color => &form.color,
             Key::Env => &form.env,
             Key::Forwards => &form.forwards,
+            Key::VaultPassphrase => &form.vault_passphrase,
+            Key::DataBits => &form.data_bits,
+            Key::Parity => &form.parity,
+            Key::StopBits => &form.stop_bits,
+            Key::Flow => &form.flow,
         };
-        let control: Element<'a, Msg> = if key == Key::Scheme {
+        let control: Element<'a, Msg> = if matches!(key, Key::Parity | Key::Flow) {
+            let options: Vec<String> = if key == Key::Parity {
+                ["", "none", "even", "odd"].map(String::from).to_vec()
+            } else {
+                ["", "none", "software", "hardware"]
+                    .map(String::from)
+                    .to_vec()
+            };
+            pick_list(options, Some(value.to_string()), move |v| {
+                Msg::ProfileField(key, v)
+            })
+            .width(260)
+            .into()
+        } else if key == Key::Scheme {
             pick_list(
                 std::iter::once(String::new())
                     .chain(schemes.iter().cloned())
@@ -953,7 +1010,7 @@ fn profile_editor<'a>(
         };
         col = col.push(setting(fg, crate::i18n::tr(label), "", control));
     }
-    if form.kind == "ssh" {
+    if form.kind == "ssh" && form.advanced {
         col = col.push(setting(
             fg,
             crate::i18n::tr("Use the SSH agent"),
