@@ -104,6 +104,8 @@ pub enum Msg {
     VaultValue(String),
     VaultAdd,
     SchemeLight(String),
+    Search(String),
+    Open(Section),
     VaultKeychain(bool),
     VaultAutolock(String),
     VaultFile(String),
@@ -120,6 +122,8 @@ pub struct State {
     /// Why the raw text was not saved.
     pub raw_error: Option<String>,
     pub vault: VaultForm,
+    /// What is typed in the search box.
+    pub search: String,
 }
 
 /// What is typed on the Vault page. Wiped when dropped.
@@ -151,6 +155,7 @@ impl State {
     pub fn new(config_text: &str) -> Self {
         Self {
             section: Section::Appearance,
+            search: String::new(),
             raw: text_editor::Content::with_text(config_text),
             raw_error: None,
             vault: VaultForm {
@@ -173,6 +178,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
     let before = config.clone();
     match msg {
         Msg::Scheme(s) => config.appearance.scheme = s.clone(),
+        Msg::Search(_) | Msg::Open(_) => {}
         Msg::SchemeLight(s) => {
             config.appearance.scheme_light = (s != FOLLOW_OFF).then(|| s.clone());
         }
@@ -233,6 +239,99 @@ fn muted(fg: Color) -> Color {
 }
 
 /// One setting: title and description on the left, the control on the right.
+/// Every setting on the pages, for the search box: section, title, extra words (config keys and
+/// synonyms).
+pub const INDEX: &[(Section, &str, &str)] = &[
+    (
+        Section::Application,
+        "Restore tabs on start",
+        "restore session window",
+    ),
+    (
+        Section::Application,
+        "Reduce motion",
+        "animations accessibility reduced_motion",
+    ),
+    (Section::Appearance, "Color scheme", "theme colors scheme"),
+    (
+        Section::Appearance,
+        "Scheme in light mode",
+        "light dark system scheme_light",
+    ),
+    (Section::Appearance, "Font", "font_family typeface"),
+    (Section::Appearance, "Font size", "font_size zoom"),
+    (
+        Section::Appearance,
+        "Minimum contrast",
+        "min_contrast readable",
+    ),
+    (Section::Appearance, "Ligatures", "ligatures arrows"),
+    (Section::Terminal, "Scrollback", "history lines buffer"),
+    (
+        Section::Terminal,
+        "Copy on select",
+        "copy_on_select clipboard",
+    ),
+    (
+        Section::Terminal,
+        "Right click pastes",
+        "right_click_paste mouse",
+    ),
+    (
+        Section::Terminal,
+        "Warn before risky paste",
+        "paste_warnings bracketed",
+    ),
+    (
+        Section::Terminal,
+        "Trim pasted text",
+        "trim_paste whitespace",
+    ),
+    (
+        Section::Terminal,
+        "Line breaks in paste become spaces",
+        "paste_newlines_as_spaces",
+    ),
+    (
+        Section::Terminal,
+        "Cursor shape",
+        "cursor block beam underline",
+    ),
+    (Section::Terminal, "Blinking cursor", "cursor_blink"),
+    (
+        Section::Terminal,
+        "Word separators",
+        "word_separators double click",
+    ),
+    (
+        Section::Window,
+        "Tab bar position",
+        "tabs top bottom left right",
+    ),
+    (Section::Vault, "Lock after", "autolock_minutes idle"),
+    (
+        Section::Vault,
+        "Use the system keychain",
+        "use_keychain passphrase",
+    ),
+];
+
+/// The entries that match every word typed (case ignored), in page order.
+pub fn search(query: &str) -> Vec<(Section, &'static str)> {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    INDEX
+        .iter()
+        .filter(|(s, title, extra)| {
+            let hay = format!("{} {title} {extra}", s.title()).to_lowercase();
+            words.iter().all(|w| hay.contains(w))
+        })
+        .map(|(s, t, _)| (*s, *t))
+        .collect()
+}
+
 /// The entry that turns the light-mode scheme off.
 const FOLLOW_OFF: &str = "same as above";
 
@@ -308,6 +407,13 @@ pub fn view<'a>(
 ) -> Element<'a, Msg> {
     let Colors { chrome, bg, fg } = colors;
     let mut nav = Column::new().spacing(2).padding([20, 10]).width(222);
+    nav = nav.push(
+        text_input("Search settings", &state.search)
+            .on_input(Msg::Search)
+            .size(13)
+            .padding([6, 10]),
+    );
+    nav = nav.push(container(text("")).height(8));
     for s in Section::ALL {
         let selected = s == state.section;
         nav = nav.push(
@@ -345,9 +451,74 @@ pub fn view<'a>(
             background: Some(Background::Color(chrome)),
             ..container::Style::default()
         });
+    let found = search(&state.search);
+    let page: Element<'a, Msg> = if state.search.trim().is_empty() {
+        page_for(state, config, schemes, vault, fg)
+    } else {
+        let mut col = Column::new().spacing(6);
+        if found.is_empty() {
+            col = col.push(
+                text("Nothing matches. Try a shorter word, or edit by key in Config file.")
+                    .size(13)
+                    .color(muted(fg)),
+            );
+        }
+        for (section, title) in found {
+            col = col.push(
+                button(
+                    row![
+                        text(title).size(14).width(Fill),
+                        text(section.title()).size(12),
+                    ]
+                    .spacing(12),
+                )
+                .width(Fill)
+                .padding([8, 12])
+                .style(button::secondary)
+                .on_press(Msg::Open(section)),
+            );
+        }
+        col.into()
+    };
+    let mut content = Column::new()
+        .spacing(24)
+        .padding([24, 36])
+        .push(text(state.section.title()).size(26));
+    if !problems.is_empty() && state.section != Section::ConfigFile {
+        content = content.push(
+            text(format!("Config problems: {}", problems.join("; ")))
+                .size(12)
+                .color(Color::from_rgb8(0xf0, 0xad, 0x4e)),
+        );
+    }
+    let content = content.push(page).max_width(760);
+    let body: Element<'a, Msg> = if state.section == Section::ConfigFile {
+        content.height(Fill).into()
+    } else {
+        scrollable(content).width(Fill).into()
+    };
+    container(row![sidebar, container(body).width(Fill).height(Fill)])
+        .width(Fill)
+        .height(Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(bg)),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// The controls of the page `state.section` is on.
+fn page_for<'a>(
+    state: &'a State,
+    config: &'a Config,
+    schemes: &[String],
+    vault: &VaultInfo,
+    fg: Color,
+) -> Element<'a, Msg> {
     let a = &config.appearance;
     let t = &config.terminal;
-    let page: Element<'a, Msg> = match state.section {
+    match state.section {
+
         Section::Application => column![
             column![
                 text("Tessarum").size(34),
@@ -729,32 +900,7 @@ pub fn view<'a>(
             )
             .into()
         }
-    };
-    let mut content = Column::new()
-        .spacing(24)
-        .padding([24, 36])
-        .push(text(state.section.title()).size(26));
-    if !problems.is_empty() && state.section != Section::ConfigFile {
-        content = content.push(
-            text(format!("Config problems: {}", problems.join("; ")))
-                .size(12)
-                .color(Color::from_rgb8(0xf0, 0xad, 0x4e)),
-        );
     }
-    let content = content.push(page).max_width(760);
-    let body: Element<'a, Msg> = if state.section == Section::ConfigFile {
-        content.height(Fill).into()
-    } else {
-        scrollable(content).width(Fill).into()
-    };
-    container(row![sidebar, container(body).width(Fill).height(Fill)])
-        .width(Fill)
-        .height(Fill)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(bg)),
-            ..container::Style::default()
-        })
-        .into()
 }
 
 #[cfg(test)]
@@ -838,6 +984,42 @@ mod tests {
             let mut c = Config::default();
             change(&mut c, &Msg::Scrollback(n));
             assert!(c.validate(&["dark"]).is_empty(), "{n}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+
+    #[test]
+    fn search_finds_by_title_key_section_and_every_word() {
+        assert_eq!(
+            search("scrollback"),
+            vec![(Section::Terminal, "Scrollback")]
+        );
+        assert_eq!(search("USE_KEYCHAIN")[0].1, "Use the system keychain");
+        assert!(search("cursor").len() >= 2);
+        assert!(
+            search("cursor blink")
+                .iter()
+                .all(|(_, t)| t.contains("cursor") || t.contains("Cursor"))
+        );
+        assert_eq!(
+            search("vault").len(),
+            2,
+            "a section name matches its settings"
+        );
+        assert!(search("   ").is_empty());
+        assert!(search("zzzz").is_empty());
+    }
+
+    #[test]
+    fn every_index_title_is_a_real_setting_on_its_page() {
+        let source = include_str!("settings_ui.rs");
+        for (_, title, _) in INDEX {
+            let quoted = format!("\"{title}\",\n");
+            assert!(source.contains(&quoted), "{title} is not on a page");
         }
     }
 }

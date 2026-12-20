@@ -1236,7 +1236,17 @@ impl App {
             return;
         };
         match &m {
+            S::Search(t) => {
+                page.search = t.clone();
+                return;
+            }
+            S::Open(s) => {
+                page.search.clear();
+                page.section = *s;
+                return;
+            }
             S::Section(s) => {
+                page.search.clear();
                 page.section = *s;
                 if *s == settings_ui::Section::ConfigFile {
                     let text = self.config_text();
