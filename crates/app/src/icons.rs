@@ -31,6 +31,8 @@ pub enum Icon {
     Profiles,
     Key,
     Code,
+    Puzzle,
+    Server,
 }
 
 impl Icon {
@@ -59,6 +61,8 @@ impl Icon {
             Icon::Profiles => '\u{f0c5}',
             Icon::Key => '\u{f084}',
             Icon::Code => '\u{f121}',
+            Icon::Puzzle => '\u{f12e}',
+            Icon::Server => '\u{f233}',
         }
     }
 }
@@ -97,6 +101,8 @@ mod tests {
             Icon::Profiles,
             Icon::Key,
             Icon::Code,
+            Icon::Puzzle,
+            Icon::Server,
         ];
         let mut seen = std::collections::HashSet::new();
         for i in all {

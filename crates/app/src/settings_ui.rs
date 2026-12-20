@@ -24,11 +24,13 @@ pub enum Section {
     Hotkeys,
     Profiles,
     Vault,
+    Plugins,
+    Ssh,
     ConfigFile,
 }
 
 impl Section {
-    pub const ALL: [Section; 8] = [
+    pub const ALL: [Section; 10] = [
         Section::Application,
         Section::Appearance,
         Section::Terminal,
@@ -36,6 +38,8 @@ impl Section {
         Section::Hotkeys,
         Section::Profiles,
         Section::Vault,
+        Section::Plugins,
+        Section::Ssh,
         Section::ConfigFile,
     ];
 
@@ -48,6 +52,8 @@ impl Section {
             Section::Hotkeys => "Hotkeys",
             Section::Profiles => "Profiles",
             Section::Vault => "Vault",
+            Section::Plugins => "Plugins",
+            Section::Ssh => "SSH",
             Section::ConfigFile => "Config file",
         })
     }
@@ -62,6 +68,8 @@ impl Section {
             Section::Hotkeys => Icon::Keyboard,
             Section::Profiles => Icon::Profiles,
             Section::Vault => Icon::Key,
+            Section::Plugins => Icon::Puzzle,
+            Section::Ssh => Icon::Server,
             Section::ConfigFile => Icon::Code,
         }
     }
@@ -423,6 +431,17 @@ pub struct Colors {
     pub preview: Preview,
 }
 
+/// Facts for the Plugins and SSH pages, gathered by the app.
+#[derive(Default, Clone)]
+pub struct Extras {
+    /// Name, version, what it asks for, what is granted.
+    pub plugins: Vec<(String, String, Vec<String>, Vec<String>)>,
+    /// Hosts offered from the OpenSSH config.
+    pub ssh_hosts: Vec<String>,
+    /// SSH profiles in the settings file.
+    pub ssh_profiles: Vec<String>,
+}
+
 /// What the colour scheme preview draws.
 #[derive(Clone, Copy)]
 pub struct Preview {
@@ -527,6 +546,7 @@ pub fn view<'a>(
     problems: &'a [String],
     vault: &VaultInfo,
     colors: Colors,
+    extras: &Extras,
 ) -> Element<'a, Msg> {
     let Colors {
         chrome,
@@ -581,7 +601,7 @@ pub fn view<'a>(
         });
     let found = search(&state.search);
     let page: Element<'a, Msg> = if state.search.trim().is_empty() {
-        page_for(state, config, schemes, vault, fg, preview)
+        page_for(state, config, schemes, vault, fg, preview, extras)
     } else {
         let mut col = Column::new().spacing(6);
         if found.is_empty() {
@@ -645,6 +665,7 @@ fn page_for<'a>(
     vault: &VaultInfo,
     fg: Color,
     preview: Preview,
+    extras: &Extras,
 ) -> Element<'a, Msg> {
     let a = &config.appearance;
     let t = &config.terminal;
@@ -849,6 +870,52 @@ fn page_for<'a>(
         )]
         .spacing(12)
         .into(),
+        Section::Plugins => {
+            let mut col = Column::new().spacing(8).push(
+                text(crate::i18n::tr(
+                    "Plugins are folders with a manifest and a .wasm file in the plugins folder. They can do nothing until you allow it under [plugins.<id>] in the config file.",
+                ))
+                .size(12)
+                .color(muted(fg)),
+            );
+            if extras.plugins.is_empty() {
+                col = col.push(text(crate::i18n::tr("No plugins installed.")).size(13));
+            }
+            for (name, version, asked, granted) in &extras.plugins {
+                let mut line = format!("{name} {version}");
+                if !asked.is_empty() {
+                    line.push_str(&format!("   asks: {}", asked.join(", ")));
+                }
+                line.push_str(&format!(
+                    "   allowed: {}",
+                    if granted.is_empty() {
+                        "nothing".to_string()
+                    } else {
+                        granted.join(", ")
+                    }
+                ));
+                col = col.push(setting(fg, "Plugin", "", text(line).size(12)));
+            }
+            col.into()
+        }
+        Section::Ssh => {
+            let mut col = Column::new().spacing(8).push(
+                text(crate::i18n::tr(
+                    "Connections are profiles with kind = \"ssh\" in the config file. Hosts from your OpenSSH config are added automatically.",
+                ))
+                .size(12)
+                .color(muted(fg)),
+            );
+            col = col.push(text(format!("Profiles in the config: {}", extras.ssh_profiles.len())).size(13));
+            for n in &extras.ssh_profiles {
+                col = col.push(text(n.clone()).size(12));
+            }
+            col = col.push(text(format!("Hosts from ~/.ssh/config: {}", extras.ssh_hosts.len())).size(13));
+            for n in &extras.ssh_hosts {
+                col = col.push(text(n.clone()).size(12));
+            }
+            col.into()
+        }
         Section::Hotkeys => {
             let mut col = Column::new().spacing(6).push(
                 text("Change a shortcut in the [keys] table of the config file, e.g. \"split.columns\" = \"ctrl+shift+d\". Use \"none\" to turn one off.")

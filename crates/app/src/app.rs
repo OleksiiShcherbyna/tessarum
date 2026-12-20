@@ -1621,6 +1621,34 @@ impl App {
         Task::none()
     }
 
+    /// What the Plugins and SSH pages list.
+    fn settings_extras(&self) -> settings_ui::Extras {
+        settings_ui::Extras {
+            plugins: self
+                .plugins
+                .iter()
+                .map(|p| {
+                    let m = p.manifest();
+                    (
+                        m.name.clone(),
+                        m.version.clone(),
+                        m.permissions.clone(),
+                        p.granted().iter().map(|s| s.to_string()).collect(),
+                    )
+                })
+                .collect(),
+            ssh_hosts: self.settings.ssh_hosts.keys().cloned().collect(),
+            ssh_profiles: self
+                .settings
+                .config
+                .profiles
+                .iter()
+                .filter(|(_, p)| p.kind == "ssh")
+                .map(|(n, _)| n.clone())
+                .collect(),
+        }
+    }
+
     fn load_plugins(&mut self) {
         let Some(paths) = &self.paths else { return };
         let rights = self.settings.config.plugins.clone();
@@ -2328,6 +2356,7 @@ impl App {
                             }
                         },
                     },
+                    &self.settings_extras(),
                 )
                 .map(Msg::Settings)
             }

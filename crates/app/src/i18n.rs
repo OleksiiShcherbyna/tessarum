@@ -265,6 +265,24 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Полоса внизу с профилем, подключением и размером сетки.",
         "Смуга внизу з профілем, підключенням і розміром сітки.",
     ),
+    ("Plugins", "Плагины", "Плагіни"),
+    ("SSH", "SSH", "SSH"),
+    ("Plugin", "Плагин", "Плагін"),
+    (
+        "No plugins installed.",
+        "Плагины не установлены.",
+        "Плагінів не встановлено.",
+    ),
+    (
+        "Plugins are folders with a manifest and a .wasm file in the plugins folder. They can do nothing until you allow it under [plugins.<id>] in the config file.",
+        "Плагины — это папки с манифестом и файлом .wasm в папке плагинов. Они ничего не могут, пока вы не разрешите это в [plugins.<id>] файла настроек.",
+        "Плагіни — це теки з маніфестом і файлом .wasm у теці плагінів. Вони нічого не можуть, доки ви не дозволите це в [plugins.<id>] файлу налаштувань.",
+    ),
+    (
+        "Connections are profiles with kind = \"ssh\" in the config file. Hosts from your OpenSSH config are added automatically.",
+        "Подключения — это профили с kind = \"ssh\" в файле настроек. Хосты из вашего конфига OpenSSH добавляются автоматически.",
+        "Підключення — це профілі з kind = \"ssh\" у файлі налаштувань. Хости з вашого конфігу OpenSSH додаються автоматично.",
+    ),
     ("Save", "Сохранить", "Зберегти"),
     (
         "Reload from disk",
@@ -325,7 +343,7 @@ mod tests {
     fn translations_are_written_in_the_right_script() {
         let cyr = |s: &str| s.chars().any(|c| ('\u{400}'..='\u{4ff}').contains(&c));
         for (en, ru, uk) in TABLE {
-            if !matches!(*en, "SFTP" | "Font") {
+            if !matches!(*en, "SFTP" | "Font" | "SSH") {
                 assert!(cyr(ru) && cyr(uk), "{en}");
             }
         }
