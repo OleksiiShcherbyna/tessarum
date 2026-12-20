@@ -251,4 +251,29 @@ mod tests {
             assert_eq!(v % 4.0, 0.0);
         }
     }
+
+    /// A ratchet toward "no colours outside this module": the number of literal colours in the
+    /// screens may only go down. Lower the numbers when colours move into tokens.
+    #[test]
+    fn literal_colours_outside_tokens_do_not_grow() {
+        let count = |src: &str| {
+            ["Color::from_rgb(", "Color::from_rgba(", "Color::from_rgb8("]
+                .iter()
+                .map(|p| src.matches(p).count())
+                .sum::<usize>()
+        };
+        let limits = [
+            ("app.rs", count(include_str!("app.rs")), 14),
+            ("settings_ui.rs", count(include_str!("settings_ui.rs")), 5),
+            ("sftp_panel.rs", count(include_str!("sftp_panel.rs")), 1),
+            ("ports_panel.rs", count(include_str!("ports_panel.rs")), 4),
+            ("palette.rs", count(include_str!("palette.rs")), 0),
+        ];
+        for (file, found, max) in limits {
+            assert!(
+                found <= max,
+                "{file} has {found} literal colours, limit {max}"
+            );
+        }
+    }
 }
