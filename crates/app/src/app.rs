@@ -44,7 +44,6 @@ const CONN_BAR: f32 = 30.0;
 /// Space the macOS traffic lights take at the left of the merged title bar.
 const TRAFFIC_LIGHTS: f32 = if cfg!(target_os = "macos") { 78.0 } else { 0.0 };
 const UI_FONT: Font = Font::with_name("Source Sans 3");
-const ACCENT: Color = Color::from_rgb(0.506, 0.635, 0.745);
 const MUTED: Color = Color::from_rgb(0.55, 0.57, 0.6);
 
 /// The program icon for the window and the task bar. A broken picture only means no icon.
@@ -141,6 +140,7 @@ pub fn run() -> iced::Result {
         .title(App::title)
         .subscription(App::subscription)
         .theme(App::theme)
+        .style(App::style)
         .font(include_bytes!("../assets/fonts/SourceSans3-Variable.ttf").as_slice())
         .font(include_bytes!("../assets/fonts/SymbolsNerdFontMono-Regular.ttf").as_slice())
         .default_font(UI_FONT)
@@ -148,6 +148,7 @@ pub fn run() -> iced::Result {
             size: INITIAL_SIZE,
             min_size: Some(Size::new(480.0, 280.0)),
             exit_on_close_request: false,
+            transparent: true,
             icon: window_icon(),
             #[cfg(target_os = "macos")]
             platform_specific: window::settings::PlatformSpecific {
@@ -665,6 +666,14 @@ impl App {
         (app, iced::system::theme().map(Msg::SystemTheme))
     }
 
+    /// The window itself is clear; every surface paints its own background (with its opacity).
+    fn style(&self, theme: &Theme) -> iced::theme::Style {
+        iced::theme::Style {
+            background_color: Color::TRANSPARENT,
+            text_color: theme.palette().text,
+        }
+    }
+
     fn theme(&self) -> Theme {
         let look = self.look();
         let fg = if luma(look.bg) > 0.5 {
@@ -695,7 +704,7 @@ impl App {
             .scheme_for(&self.settings.config.default_profile)
             .background);
         let t = crate::tokens::Tokens::for_background(bg);
-        if t.matches(bg) {
+        let look = if t.matches(bg) {
             Look {
                 bg,
                 chrome: t.surface_1,
@@ -707,6 +716,13 @@ impl App {
                 chrome: darken(bg, 0.3),
                 divider: shifted(bg, 0.12),
             }
+        };
+        // A see-through window: the strip and the pane backgrounds let the desktop show.
+        let a = self.settings.config.appearance.opacity;
+        Look {
+            bg: Color { a, ..look.bg },
+            chrome: Color { a, ..look.chrome },
+            ..look
         }
     }
 
@@ -3027,8 +3043,11 @@ impl App {
                     &self.problems,
                     &vault_info,
                     settings_ui::Colors {
-                        chrome: look.chrome,
-                        bg: look.bg,
+                        chrome: Color {
+                            a: 1.0,
+                            ..look.chrome
+                        },
+                        bg: Color { a: 1.0, ..look.bg },
                         fg,
                         preview: {
                             let s = self
@@ -3276,7 +3295,7 @@ impl App {
                     .into()
             };
             let mut layers: Vec<Element<'_, Msg>> = vec![title_text.into()];
-            if hovered || selected {
+            if hovered {
                 let mut controls = Row::new()
                     .spacing(2)
                     .push(tiny(Icon::Dots, Msg::TabMenu(i)));
@@ -3314,20 +3333,15 @@ impl App {
                 },
             ));
             let accent: Option<Color> = tab.color.as_deref().and_then(parse_hex);
-            // A short rounded line under the title, inset from the tab's edges.
+            // A line along the whole bottom edge of the tab.
             let bar = |c: Color| {
-                container(container(text("")).height(2.0).width(Fill).style(move |_| {
+                container(container(text("")).height(3.0).width(Fill).style(move |_| {
                     container::Style {
                         background: Some(Background::Color(c)),
-                        border: Border {
-                            radius: 1.0.into(),
-                            ..Border::default()
-                        },
                         ..container::Style::default()
                     }
                 }))
-                .padding([0, 12])
-                .height(if vertical { 0.0 } else { 4.0 })
+                .height(if vertical { 0.0 } else { 3.0 })
                 .width(Fill)
             };
             let activity = self.activity.contains(&tab.id) && !selected;
@@ -3341,13 +3355,7 @@ impl App {
                 .height(if vertical { Length::Shrink } else { Fill })
                 .align_y(iced::Center)
                 .style(move |_| container::Style {
-                    background: Some(Background::Color(if selected {
-                        bg
-                    } else if hovered {
-                        shifted(chrome, 0.05)
-                    } else {
-                        chrome
-                    })),
+                    background: Some(Background::Color(tab_bg)),
                     border: Border {
                         radius: iced::border::top(8),
                         ..Border::default()
@@ -4066,6 +4074,7 @@ impl App {
             };
             let scheme = self.settings.scheme_for(&p.profile);
             let view = TerminalView {
+                opacity: self.settings.config.appearance.opacity,
                 snapshot: &p.snapshot,
                 metrics: self.metrics,
                 selection: p.selection,
@@ -4095,7 +4104,10 @@ impl App {
             };
             // The pane's own background fills the whole rectangle; the text sits inside the padding.
             let pad = (t.padding as f32).min(r.w / 4.0).min(r.h / 4.0);
-            let pane_bg = rgb(scheme.background);
+            let pane_bg = Color {
+                a: self.settings.config.appearance.opacity,
+                ..rgb(scheme.background)
+            };
             layers.push(
                 pin(container(text(""))
                     .width(Length::Fixed(r.w))
@@ -4119,31 +4131,14 @@ impl App {
                     .into(),
             );
             if many && id != tab.active {
-                let veil = Color { a: 0.25, ..look.bg };
+                // The other panes sit back: darker, with no frame anywhere.
+                let veil = Color::BLACK.scale_alpha(if luma(look.bg) > 0.5 { 0.14 } else { 0.32 });
                 layers.push(
                     pin(container(text(""))
                         .width(Length::Fixed(r.w))
                         .height(Length::Fixed(r.h))
                         .style(move |_| container::Style {
                             background: Some(Background::Color(veil)),
-                            ..container::Style::default()
-                        }))
-                    .x(r.x)
-                    .y(r.y)
-                    .into(),
-                );
-            }
-            if many && id == tab.active {
-                layers.push(
-                    pin(container(text(""))
-                        .width(Length::Fixed(r.w))
-                        .height(Length::Fixed(r.h))
-                        .style(|_| container::Style {
-                            border: Border {
-                                color: Color { a: 0.5, ..ACCENT },
-                                width: 1.0,
-                                radius: 0.0.into(),
-                            },
                             ..container::Style::default()
                         }))
                     .x(r.x)

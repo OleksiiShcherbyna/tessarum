@@ -138,6 +138,8 @@ pub enum Msg {
     ProfileSave,
     ProfileAgent(bool),
     ProfileTab(bool),
+    /// Window opacity, in percent.
+    Opacity(f32),
     /// Does nothing; lets a row react to the pointer.
     Noop,
     ProfileDelete,
@@ -350,6 +352,9 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
             config.appearance.min_contrast =
                 round1((config.appearance.min_contrast + delta).clamp(1.0, 21.0));
         }
+        Msg::Opacity(percent) => {
+            config.appearance.opacity = (percent / 100.0).clamp(0.2, 1.0);
+        }
         Msg::Ligatures(v) => config.appearance.ligatures = *v,
         Msg::ReducedMotion(v) => config.appearance.reduced_motion = *v,
         Msg::TabPosition(p) => {
@@ -412,6 +417,11 @@ pub const INDEX: &[(Section, &str, &str)] = &[
         "animations accessibility reduced_motion",
     ),
     (Section::Appearance, "Color scheme", "theme colors scheme"),
+    (
+        Section::Appearance,
+        "Window transparency",
+        "opacity transparent see-through blur",
+    ),
     (
         Section::Workspaces,
         "Workspaces",
@@ -1121,6 +1131,22 @@ fn page_for<'a>(
                     Msg::FontSize(-1.0),
                     Msg::FontSize(1.0)
                 ),
+            ),
+            setting(
+                fg,
+                "Window transparency",
+                "How see-through the window is: 100% is solid. Blurring what is behind the window is not available.",
+                row![
+                    iced::widget::slider(20.0..=100.0, a.opacity * 100.0, Msg::Opacity)
+                        .step(5.0_f32)
+                        .width(180),
+                    text(format!("{:.0}%", a.opacity * 100.0))
+                        .size(14)
+                        .width(44)
+                        .center(),
+                ]
+                .spacing(10)
+                .align_y(iced::Center),
             ),
             setting(
                 fg,

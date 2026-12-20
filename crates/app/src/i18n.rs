@@ -568,6 +568,16 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Сохранено как профиль `{}`.",
         "Збережено як профіль `{}`.",
     ),
+    (
+        "Window transparency",
+        "Прозрачность окна",
+        "Прозорість вікна",
+    ),
+    (
+        "How see-through the window is: 100% is solid. Blurring what is behind the window is not available.",
+        "Насколько окно прозрачное: 100% — непрозрачное. Размытие того, что за окном, недоступно.",
+        "Наскільки вікно прозоре: 100% — непрозоре. Розмиття того, що за вікном, недоступне.",
+    ),
     ("Tab width", "Ширина вкладок", "Ширина вкладок"),
     (
         "fill shares the strip, fixed gives every tab the same width, dynamic fits the title.",

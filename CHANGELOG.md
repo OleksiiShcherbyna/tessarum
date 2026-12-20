@@ -4,6 +4,9 @@
 
 - Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).
+- Window transparency: `appearance.opacity` (0.2 to 1) and a slider on the Appearance page; the tab strip and pane backgrounds let the desktop show through. Blurring what is behind the window is not offered (the UI toolkit has no such option).
+- Split panes: no frame around the focused pane; the others are simply darker.
+- Tabs: the three dots and the cross show only while the pointer is on the tab; the colour line runs along the whole bottom edge.
 - Tab menu: "Save as profile" (the pane's profile, with its current folder for local ones, as a new profile) and "New with profile" (opens the profile picker).
 - Profiles: the editor has General and Advanced tabs. Advanced holds key files, vault entries for the password and the key passphrase, jump host, forwards, agent, starting directory, environment, colour scheme, and for serial profiles data bits, parity, stop bits and flow control (checked on save).
 - Smooth transitions: a small animation clock (`anim.rs`) glides tab hover and divider highlights; it ticks only while something is moving, so an idle window stays idle.

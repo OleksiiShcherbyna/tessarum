@@ -139,6 +139,8 @@ pub struct Appearance {
     pub font_weight: String,
     /// Weight of bold text: `semibold`, `bold`, `extrabold` or `black`.
     pub bold_weight: String,
+    /// How opaque the window is, 0.2 (see-through) to 1 (solid).
+    pub opacity: f32,
 }
 
 impl Default for Appearance {
@@ -156,6 +158,7 @@ impl Default for Appearance {
             line_padding: 0.0,
             font_weight: "normal".into(),
             bold_weight: "bold".into(),
+            opacity: 1.0,
         }
     }
 }
@@ -484,6 +487,12 @@ impl Config {
             bad(
                 "appearance.font_size",
                 format!("{} is out of range; use 6 to 72", a.font_size),
+            );
+        }
+        if !(0.2..=1.0).contains(&a.opacity) {
+            bad(
+                "appearance.opacity",
+                format!("{} is out of range; use 0.2 to 1", a.opacity),
             );
         }
         if !(1.0..=21.0).contains(&a.min_contrast) {

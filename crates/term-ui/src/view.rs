@@ -39,6 +39,8 @@ pub enum Message {
 
 /// Draws a snapshot. Build one per frame from the application state.
 pub struct TerminalView<'a> {
+    /// How opaque the screen's own background is (1 is solid).
+    pub opacity: f32,
     /// The screen to draw.
     pub snapshot: &'a Snapshot,
     /// Cell size.
@@ -351,7 +353,14 @@ impl Program<Message> for TerminalView<'_> {
         let mut frame = Frame::new(renderer, bounds.size());
         let snap = self.snapshot;
         let m = self.metrics;
-        frame.fill_rectangle(Point::ORIGIN, bounds.size(), color(snap.background));
+        frame.fill_rectangle(
+            Point::ORIGIN,
+            bounds.size(),
+            Color {
+                a: self.opacity,
+                ..color(snap.background)
+            },
+        );
 
         // Backgrounds: one rectangle per run of equal color.
         for row in 0..snap.rows {

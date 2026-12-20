@@ -16,6 +16,7 @@
         "ligatures": true,
         "line_padding": 0.0,
         "min_contrast": 1.0,
+        "opacity": 1.0,
         "reduced_motion": false,
         "scheme": "dark",
         "scheme_light": null,
@@ -181,6 +182,12 @@
         },
         "min_contrast": {
           "description": "Minimum contrast between text and its background (1 turns it off, 4.5 is the WCAG AA level).",
+          "type": "number",
+          "format": "float",
+          "default": 1.0
+        },
+        "opacity": {
+          "description": "How opaque the window is, 0.2 (see-through) to 1 (solid).",
           "type": "number",
           "format": "float",
           "default": 1.0
