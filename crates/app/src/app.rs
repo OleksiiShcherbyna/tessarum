@@ -1276,6 +1276,14 @@ impl App {
             return;
         };
         match &m {
+            S::ResetSection => {
+                let mut config = self.settings.config.clone();
+                if settings_ui::reset_section(&mut config, page.section) {
+                    self.settings.config = config;
+                    self.save_config();
+                }
+                return;
+            }
             S::Search(t) => {
                 page.search = t.clone();
                 return;

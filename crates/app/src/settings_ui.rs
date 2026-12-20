@@ -115,6 +115,7 @@ pub enum Msg {
     Search(String),
     StatusBar(bool),
     Padding(String),
+    ResetSection,
     LinePadding(String),
     Language(String),
     Open(Section),
@@ -184,6 +185,19 @@ fn round1(v: f32) -> f32 {
     (v * 10.0).round() / 10.0
 }
 
+/// Puts the settings of one page back to their defaults. Returns true when something changed.
+pub fn reset_section(config: &mut Config, section: Section) -> bool {
+    let before = config.clone();
+    let d = Config::default();
+    match section {
+        Section::Appearance => config.appearance = d.appearance,
+        Section::Terminal => config.terminal = d.terminal,
+        Section::Window => config.window = d.window,
+        _ => {}
+    }
+    *config != before
+}
+
 /// Applies a settings message to the config. Returns true when the config changed.
 /// Messages about the page itself (sections, the raw editor) do nothing here.
 pub fn change(config: &mut Config, msg: &Msg) -> bool {
@@ -194,6 +208,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         Msg::LinePadding(v) => {
             config.appearance.line_padding = v.parse().unwrap_or(0.0_f32).clamp(0.0, 12.0);
         }
+        Msg::ResetSection => {}
         Msg::Padding(v) => config.terminal.padding = v.parse().unwrap_or(8).min(48),
         Msg::Language(l) => config.appearance.language = l.clone(),
         Msg::Search(_) | Msg::Open(_) => {}
@@ -646,10 +661,24 @@ pub fn view<'a>(
         }
         col.into()
     };
-    let mut content = Column::new()
-        .spacing(24)
-        .padding([24, 36])
-        .push(text(state.section.title()).size(26));
+    let mut content = Column::new().spacing(24).padding([24, 36]).push(
+        row![
+            text(state.section.title()).size(26).width(Fill),
+            if matches!(
+                state.section,
+                Section::Appearance | Section::Terminal | Section::Window
+            ) {
+                Element::from(
+                    button(text(crate::i18n::tr("Reset to defaults")).size(13))
+                        .style(button::secondary)
+                        .on_press(Msg::ResetSection),
+                )
+            } else {
+                Element::from(container(text("")))
+            },
+        ]
+        .align_y(iced::Center),
+    );
     if !problems.is_empty() && state.section != Section::ConfigFile {
         content = content.push(
             text(format!("Config problems: {}", problems.join("; ")))
@@ -1252,6 +1281,21 @@ mod tests {
 #[cfg(test)]
 mod search_tests {
     use super::*;
+
+    #[test]
+    fn a_page_can_be_put_back_to_its_defaults() {
+        let mut c = Config::default();
+        c.appearance.font_size = 20.0;
+        c.terminal.padding = 0;
+        c.vault.autolock_minutes = 1;
+        assert!(reset_section(&mut c, Section::Appearance));
+        assert_eq!(c.appearance, Config::default().appearance);
+        assert_eq!(c.terminal.padding, 0, "other pages are left alone");
+        assert!(reset_section(&mut c, Section::Terminal));
+        assert_eq!(c.terminal.padding, 8);
+        assert!(!reset_section(&mut c, Section::Vault));
+        assert_eq!(c.vault.autolock_minutes, 1, "the vault page is not reset");
+    }
 
     #[test]
     fn search_finds_by_title_key_section_and_every_word() {
