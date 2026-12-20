@@ -83,6 +83,8 @@ enum Msg {
     SettingsTabPress,
     CloseSettings,
     Settings(settings_ui::Msg),
+    RenameInput(String),
+    RenameDone,
     TabPin(usize),
     CloseTab(usize),
     NewTab,
@@ -130,6 +132,20 @@ struct Search {
     pane: PaneId,
     matches: Vec<Match>,
     current: Option<usize>,
+}
+
+/// What is needed to bring a closed tab back.
+struct ClosedTab {
+    profile: String,
+    cwd: Option<PathBuf>,
+    name: Option<String>,
+    pinned: bool,
+    color: Option<String>,
+}
+
+struct Rename {
+    index: usize,
+    text: String,
 }
 
 struct DividerDrag {
@@ -262,6 +278,9 @@ struct App {
     hover_tab: Option<usize>,
     /// The settings page, when open as a tab.
     settings_page: Option<settings_ui::State>,
+    rename: Option<Rename>,
+    /// Recently closed tabs, newest last.
+    closed: Vec<ClosedTab>,
     /// The settings tab is the one shown.
     settings_active: bool,
     /// Text size change from zooming, in points.
@@ -316,6 +335,8 @@ impl App {
             profile_menu: false,
             hover_tab: None,
             settings_page: None,
+            rename: None,
+            closed: Vec::new(),
             settings_active: false,
             zoom: 0.0,
             activity: HashSet::new(),
@@ -521,6 +542,14 @@ impl App {
 
     /// Removes a pane (and its tab when it was the last one). True when the window should close.
     fn close_pane(&mut self, pane: PaneId) -> bool {
+        if let Some(i) = self
+            .workspace
+            .tabs()
+            .iter()
+            .position(|t| t.root.panes() == [pane])
+        {
+            self.remember_tab(i);
+        }
         let result = self.workspace.close_pane(pane);
         self.panes.remove(&pane);
         self.dirty.remove(&pane);
@@ -579,7 +608,10 @@ impl App {
     }
 
     fn overlay_open(&self) -> bool {
-        self.pending_paste.is_some() || self.search.is_some() || self.settings_active
+        self.pending_paste.is_some()
+            || self.search.is_some()
+            || self.rename.is_some()
+            || self.settings_active
     }
 
     // ---- update -----------------------------------------------------------------------------
@@ -658,6 +690,18 @@ impl App {
                 self.sync_title();
             }
             Msg::TabLeave => self.hover_tab = None,
+            Msg::RenameInput(t) => {
+                if let Some(r) = &mut self.rename {
+                    r.text = t;
+                }
+            }
+            Msg::RenameDone => {
+                if let Some(r) = self.rename.take() {
+                    self.workspace.rename_tab(r.index, Some(r.text));
+                    self.sync_title();
+                    self.save();
+                }
+            }
             Msg::OpenSettings => self.open_settings(),
             Msg::SettingsTabPress => self.settings_active = true,
             Msg::CloseSettings => {
@@ -677,6 +721,7 @@ impl App {
                 }
             }
             Msg::CloseTab(i) => {
+                self.remember_tab(i);
                 for pane in self.workspace.close_tab(i) {
                     self.panes.remove(&pane);
                     self.dirty.remove(&pane);
@@ -750,6 +795,7 @@ impl App {
             Msg::Escape => {
                 if self.pending_paste.take().is_none() {
                     self.search = None;
+                    self.rename = None;
                     self.profile_menu = false;
                 }
             }
@@ -870,6 +916,39 @@ impl App {
         }
     }
 
+    /// Notes tab `index` so that it can be reopened.
+    fn remember_tab(&mut self, index: usize) {
+        let Some(tab) = self.workspace.tabs().get(index) else {
+            return;
+        };
+        let pane = tab.active;
+        let Some(p) = self.panes.get(&pane) else {
+            return;
+        };
+        let entry = ClosedTab {
+            profile: p.profile.clone(),
+            cwd: p.session.cwd(),
+            name: tab.custom_title.clone(),
+            pinned: tab.pinned,
+            color: tab.color.clone(),
+        };
+        self.closed.push(entry);
+        if self.closed.len() > 20 {
+            self.closed.remove(0);
+        }
+    }
+
+    fn reopen_tab(&mut self) {
+        let Some(c) = self.closed.pop() else { return };
+        self.new_tab(&c.profile, c.cwd);
+        let i = self.workspace.active_index();
+        self.workspace.rename_tab(i, c.name);
+        self.workspace.set_tab_color(i, c.color);
+        if c.pinned {
+            self.workspace.toggle_pin(i);
+        }
+    }
+
     fn quit(&mut self) -> Task<Msg> {
         self.save();
         iced::exit()
@@ -879,7 +958,7 @@ impl App {
         self.title = self
             .workspace
             .active_tab()
-            .map(|t| t.title.clone())
+            .map(|t| t.shown_title().to_string())
             .filter(|t| !self.settings.config.profiles.contains_key(t))
             .unwrap_or_else(|| "Tessarum".into());
     }
@@ -1058,6 +1137,20 @@ impl App {
             }
             Command::Clear => self.send(pane, b"\x0c"),
             Command::Settings => self.open_settings(),
+            Command::ReopenTab => {
+                self.reopen_tab();
+                self.save();
+            }
+            Command::RenameTab => {
+                let index = self.workspace.active_index();
+                if let Some(t) = self.workspace.tabs().get(index) {
+                    self.rename = Some(Rename {
+                        index,
+                        text: t.shown_title().to_string(),
+                    });
+                    return iced::widget::operation::focus(iced::widget::Id::new("rename"));
+                }
+            }
             Command::ScrollBottom => {
                 if let Some(p) = self.panes.get(&pane) {
                     let _ = p.session.scroll_to_bottom();
@@ -1145,6 +1238,9 @@ impl App {
         if let Some(search) = &self.search {
             layers.push(self.search_bar(search));
         }
+        if let Some(r) = &self.rename {
+            layers.push(rename_bar(r));
+        }
         if let Some(p) = &self.pending_paste {
             layers.push(paste_dialog(p));
         }
@@ -1201,7 +1297,7 @@ impl App {
         for (i, tab) in self.workspace.tabs().iter().enumerate() {
             let selected = i == active && !self.settings_active;
             let hovered = self.hover_tab == Some(i);
-            let title: String = tab.title.chars().take(40).collect();
+            let title: String = tab.shown_title().chars().take(40).collect();
             let mut label = Row::new().spacing(8).align_y(iced::Center);
             label = label.push(
                 text(format!("{}", i + 1))
@@ -1669,6 +1765,30 @@ fn dirs_home() -> Option<PathBuf> {
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)
+}
+
+fn rename_bar(r: &Rename) -> Element<'_, Msg> {
+    let bar = container(
+        row![
+            text("Tab name").size(13),
+            text_input("empty restores the automatic name", &r.text)
+                .id(iced::widget::Id::new("rename"))
+                .on_input(Msg::RenameInput)
+                .on_submit(Msg::RenameDone)
+                .width(260),
+            button(text("Rename").size(13)).on_press(Msg::RenameDone),
+        ]
+        .spacing(8)
+        .align_y(iced::Center),
+    )
+    .padding(8)
+    .style(container::rounded_box);
+    container(bar)
+        .width(Fill)
+        .padding([TAB_BAR + 8.0, 12.0])
+        .center_x(Fill)
+        .align_top(Fill)
+        .into()
 }
 
 fn paste_dialog(p: &PendingPaste) -> Element<'_, Msg> {

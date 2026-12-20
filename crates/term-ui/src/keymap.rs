@@ -51,6 +51,10 @@ pub enum Command {
     ZoomOut,
     /// Back to the configured text size.
     ZoomReset,
+    /// Rename the current tab.
+    RenameTab,
+    /// Open the tab that was closed last.
+    ReopenTab,
     /// Open the settings page.
     Settings,
     /// Clear the screen (the shell redraws its prompt).
@@ -136,6 +140,8 @@ fn mac_binding(key: &Key, m: Modifiers) -> Option<Command> {
         ("-", false) => Some(Command::ZoomOut),
         ("0", false) => Some(Command::ZoomReset),
         ("k", false) => Some(Command::Clear),
+        ("r", false) => Some(Command::RenameTab),
+        ("t", true) => Some(Command::ReopenTab),
         (",", false) => Some(Command::Settings),
         ("]" | "}", true) => Some(Command::NextTab),
         ("[" | "{", true) => Some(Command::PrevTab),
@@ -176,6 +182,8 @@ fn other_binding(key: &Key, m: Modifiers) -> Option<Command> {
         "-" | "_" => Some(Command::ZoomOut),
         "0" | ")" => Some(Command::ZoomReset),
         "k" => Some(Command::Clear),
+        "r" => Some(Command::RenameTab),
+        "z" => Some(Command::ReopenTab),
         "," | "<" => Some(Command::Settings),
         _ => None,
     }
@@ -210,6 +218,8 @@ impl Command {
             ("zoom.reset", Command::ZoomReset),
             ("clear", Command::Clear),
             ("settings", Command::Settings),
+            ("tab.rename", Command::RenameTab),
+            ("tab.reopen", Command::ReopenTab),
         ];
         const SELECT: [&str; 9] = [
             "tab.select_1",

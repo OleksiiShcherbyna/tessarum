@@ -290,12 +290,22 @@ pub struct Tab {
     pub root: Node,
     /// The pane that has focus.
     pub active: PaneId,
+    /// A name the user gave; programs no longer change the title.
+    #[serde(default)]
+    pub custom_title: Option<String>,
     /// Pinned tabs have no close button and stay at the left.
     #[serde(default)]
     pub pinned: bool,
     /// Accent colour as `#rrggbb`, drawn as a bar under the tab.
     #[serde(default)]
     pub color: Option<String>,
+}
+
+impl Tab {
+    /// The title to show: the user's name, else the program's.
+    pub fn shown_title(&self) -> &str {
+        self.custom_title.as_deref().unwrap_or(&self.title)
+    }
 }
 
 /// What closing a pane did.
@@ -377,6 +387,7 @@ impl Workspace {
                 active: pane,
                 pinned: false,
                 color: None,
+                custom_title: None,
             },
         );
         self.active = at;
@@ -545,6 +556,13 @@ impl Workspace {
             .find(|t| t.active == pane && t.root.contains(pane))
         {
             t.title = title.into();
+        }
+    }
+
+    /// Gives tab `index` a name of the user's choosing; empty text or `None` removes it.
+    pub fn rename_tab(&mut self, index: usize, name: Option<String>) {
+        if let Some(t) = self.tabs.get_mut(index) {
+            t.custom_title = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
         }
     }
 
@@ -769,5 +787,21 @@ mod tests {
         assert_eq!(ws.tabs()[1].color.as_deref(), Some("#44aa44"));
         let back = Workspace::from_toml(&ws.to_toml().expect("toml")).expect("round trip");
         assert_eq!(back, ws);
+    }
+
+    #[test]
+    fn a_name_given_by_the_user_wins_over_the_program_title() {
+        let mut ws = Workspace::new();
+        let (_, pane) = ws.open_tab("shell");
+        ws.set_title(pane, "vim");
+        assert_eq!(ws.tabs()[0].shown_title(), "vim");
+        ws.rename_tab(0, Some("  build box ".into()));
+        ws.set_title(pane, "htop");
+        assert_eq!(ws.tabs()[0].shown_title(), "build box");
+        ws.rename_tab(0, Some("   ".into()));
+        assert_eq!(ws.tabs()[0].shown_title(), "htop");
+        ws.rename_tab(0, Some("x".into()));
+        let back = Workspace::from_toml(&ws.to_toml().expect("toml")).expect("round trip");
+        assert_eq!(back.tabs()[0].shown_title(), "x");
     }
 }
