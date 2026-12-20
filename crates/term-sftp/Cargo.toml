@@ -1,0 +1,10 @@
+[package]
+name = "term-sftp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Tessarum: term-sftp"
+
+[lints]
+workspace = true

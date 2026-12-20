@@ -1,0 +1,13 @@
+[package]
+name = "tessarum"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "tessarum"
+path = "src/main.rs"
+
+[lints]
+workspace = true

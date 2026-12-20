@@ -1,0 +1,10 @@
+[package]
+name = "term-vault"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Tessarum: term-vault"
+
+[lints]
+workspace = true

@@ -1,0 +1,198 @@
+//! Build helpers: `cargo xtask mac` builds Tessarum.app and a .dmg (run it on a Mac).
+
+use std::error::Error;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = match args
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        ["mac"] => mac(),
+        _ => Err("usage: cargo xtask mac".into()),
+    };
+    if let Err(e) = result {
+        eprintln!("error: {e}");
+        std::process::exit(1);
+    }
+}
+
+fn root() -> Result<PathBuf> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    Ok(dir
+        .parent()
+        .and_then(Path::parent)
+        .ok_or("cannot find the workspace root")?
+        .to_path_buf())
+}
+
+fn run(dir: &Path, program: &str, args: &[&str]) -> Result<()> {
+    let status = Command::new(program).args(args).current_dir(dir).status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("`{program} {}` failed", args.join(" ")).into())
+    }
+}
+
+fn have(program: &str) -> bool {
+    Command::new(program).arg("--version").output().is_ok()
+}
+
+fn version(root: &Path) -> Result<String> {
+    let toml = fs::read_to_string(root.join("Cargo.toml"))?;
+    toml.lines()
+        .find_map(|l| {
+            l.strip_prefix("version = \"")?
+                .strip_suffix('"')
+                .map(String::from)
+        })
+        .ok_or_else(|| "no version in Cargo.toml".into())
+}
+
+fn plist(version: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Tessarum</string>
+  <key>CFBundleIdentifier</key><string>io.github.tessarum.app</string>
+  <key>CFBundleExecutable</key><string>tessarum</string>
+  <key>CFBundleIconFile</key><string>Tessarum</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>{version}</string>
+  <key>CFBundleVersion</key><string>{version}</string>
+</dict>
+</plist>
+"#
+    )
+}
+
+/// Tessarum.app and its disk image, built on a Mac.
+fn mac() -> Result<()> {
+    if !cfg!(target_os = "macos") {
+        return Err("Run this on a Mac.".into());
+    }
+    if !have("cargo") {
+        return Err(
+            "Install Rust first: https://rustup.rs (then open a new Terminal window)".into(),
+        );
+    }
+    if !have("cc") {
+        return Err("Install Xcode command line tools first: xcode-select --install".into());
+    }
+    let root = root()?;
+    let version = version(&root)?;
+    run(
+        &root,
+        "cargo",
+        &["build", "--release", "--locked", "-p", "tessarum"],
+    )?;
+    let target = std::env::var("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| root.join("target"));
+
+    let app = root.join("dist/Tessarum.app");
+    let _ = fs::remove_dir_all(&app);
+    fs::create_dir_all(app.join("Contents/MacOS"))?;
+    fs::create_dir_all(app.join("Contents/Resources"))?;
+    let exe = app.join("Contents/MacOS/tessarum");
+    fs::copy(target.join("release/tessarum"), &exe)?;
+    fs::set_permissions(&exe, fs::Permissions::from_mode(0o755))?;
+
+    // The icon: one 1024 px picture scaled to every size macOS asks for. Optional until one exists.
+    let icon = root.join("packaging/macos/icon/icon-1024.png");
+    if icon.exists() {
+        let set = std::env::temp_dir().join(format!(
+            "tessarum-icon-{}/Tessarum.iconset",
+            std::process::id()
+        ));
+        fs::create_dir_all(&set)?;
+        for size in [16u32, 32, 128, 256, 512] {
+            for (scale, suffix) in [(1, ""), (2, "@2x")] {
+                let px = (size * scale).to_string();
+                let out = set.join(format!("icon_{size}x{size}{suffix}.png"));
+                run(
+                    &root,
+                    "sips",
+                    &[
+                        "-z",
+                        &px,
+                        &px,
+                        &icon.to_string_lossy(),
+                        "--out",
+                        &out.to_string_lossy(),
+                    ],
+                )?;
+            }
+        }
+        let icns = app.join("Contents/Resources/Tessarum.icns");
+        run(
+            &root,
+            "iconutil",
+            &[
+                "-c",
+                "icns",
+                &set.to_string_lossy(),
+                "-o",
+                &icns.to_string_lossy(),
+            ],
+        )?;
+        let _ = fs::remove_dir_all(set.parent().unwrap_or(&set));
+    } else {
+        println!("No packaging/macos/icon/icon-1024.png yet: building without an icon.");
+    }
+    fs::write(app.join("Contents/Info.plist"), plist(&version))?;
+    // Apple Silicon runs only signed code; an ad-hoc signature is enough for your own Mac.
+    run(
+        &root,
+        "codesign",
+        &["--force", "--deep", "--sign", "-", &app.to_string_lossy()],
+    )?;
+
+    let arch = if std::env::consts::ARCH == "aarch64" {
+        "arm64"
+    } else {
+        "x86_64"
+    };
+    let dmg = root.join(format!("dist/Tessarum-{version}-macos-{arch}.dmg"));
+    let stage = std::env::temp_dir().join(format!("tessarum-dmg-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&stage);
+    fs::create_dir_all(&stage)?;
+    run(
+        &root,
+        "cp",
+        &["-R", &app.to_string_lossy(), &stage.to_string_lossy()],
+    )?;
+    std::os::unix::fs::symlink("/Applications", stage.join("Applications"))?;
+    let _ = fs::remove_file(&dmg);
+    run(
+        &root,
+        "hdiutil",
+        &[
+            "create",
+            "-volname",
+            "Tessarum",
+            "-srcfolder",
+            &stage.to_string_lossy(),
+            "-ov",
+            "-format",
+            "UDZO",
+            &dmg.to_string_lossy(),
+        ],
+    )?;
+    let _ = fs::remove_dir_all(&stage);
+    println!("Ready: {}\nReady: {}", app.display(), dmg.display());
+    Ok(())
+}
