@@ -4,6 +4,7 @@
 
 - Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).
+- Terminal text padding defaults to 12 points (was 8); SSH pane bars have a grip and the actions on the right.
 - SFTP is a dock along the bottom of the pane: header with Refresh, Filter and Create directory, path row, and rows with size, date and permissions.
 - Profiles page: default profile for new tabs, a New menu (local, ssh, telnet, serial), click a profile to edit it (form with checks), save, rename, delete.
 - Profile picker (the window button next to +): type to filter, recent profiles, groups, Enter connects; typing `[user@]host[:port]` and pressing Enter makes an SSH profile and connects.

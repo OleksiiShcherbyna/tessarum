@@ -196,7 +196,7 @@ impl Default for Terminal {
             trim_paste: true,
             paste_newlines_as_spaces: false,
             zmodem: true,
-            padding: 8,
+            padding: 12,
         }
     }
 }

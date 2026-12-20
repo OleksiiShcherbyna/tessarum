@@ -1888,7 +1888,7 @@ mod search_tests {
         assert_eq!(c.appearance, Config::default().appearance);
         assert_eq!(c.terminal.padding, 0, "other pages are left alone");
         assert!(reset_section(&mut c, Section::Terminal));
-        assert_eq!(c.terminal.padding, 8);
+        assert_eq!(c.terminal.padding, 12);
         assert!(!reset_section(&mut c, Section::Vault));
         assert_eq!(c.vault.autolock_minutes, 1, "the vault page is not reset");
     }

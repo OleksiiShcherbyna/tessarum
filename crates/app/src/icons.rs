@@ -37,6 +37,7 @@ pub enum Icon {
     Check,
     Highlighter,
     Filter,
+    Grip,
 }
 
 impl Icon {
@@ -71,6 +72,7 @@ impl Icon {
             Icon::Check => '\u{f00c}',
             Icon::Highlighter => '\u{f040}',
             Icon::Filter => '\u{f0b0}',
+            Icon::Grip => '\u{f142}',
         }
     }
 }

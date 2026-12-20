@@ -3408,6 +3408,7 @@ impl App {
         let mut r = Row::new()
             .spacing(8)
             .align_y(iced::Center)
+            .push(icon(Icon::Grip, 13.0).color(Color { a: 0.4, ..fg }))
             .push(
                 container(text(""))
                     .width(8)
@@ -3423,6 +3424,22 @@ impl App {
             )
             .push(text(p.label.clone().unwrap_or_default()).size(13))
             .push(text(state).size(12).color(Color { a: 0.5, ..fg }));
+        r = r.push(container(text("")).width(Fill));
+        if p.ended {
+            r = r.push(
+                button(
+                    row![
+                        icon(Icon::Refresh, 11.0),
+                        text(crate::i18n::tr("Reconnect")).size(12)
+                    ]
+                    .spacing(6)
+                    .align_y(iced::Center),
+                )
+                .padding([3, 8])
+                .style(flat(fg))
+                .on_press(Msg::Reconnect(id)),
+            );
+        }
         if p.kind == "ssh" && !p.ended {
             let open = self.sftp.contains_key(&id);
             r = r.push(
@@ -3485,21 +3502,6 @@ impl App {
             .style(flat(fg))
             .on_press(Msg::TogglePinPane(id)),
         );
-        if p.ended {
-            r = r.push(
-                button(
-                    row![
-                        icon(Icon::Refresh, 11.0),
-                        text(crate::i18n::tr("Reconnect")).size(12)
-                    ]
-                    .spacing(6)
-                    .align_y(iced::Center),
-                )
-                .padding([3, 8])
-                .style(flat(fg))
-                .on_press(Msg::Reconnect(id)),
-            );
-        }
         container(r)
             .width(Length::Fixed(width))
             .height(Length::Fixed(CONN_BAR))
