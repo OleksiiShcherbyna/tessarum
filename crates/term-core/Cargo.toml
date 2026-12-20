@@ -2,9 +2,16 @@
 name = "term-core"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish = false
 description = "Tessarum: term-core"
 
 [lints]
 workspace = true
+
+[dependencies]
+alacritty_terminal.workspace = true
+portable-pty.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

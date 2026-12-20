@@ -1,1 +1,14 @@
 //! Sessions, PTY, terminal emulation, scrollback and search. Knows nothing about the UI.
+//!
+//! A [`Session`] starts a program on a pseudo-terminal, feeds its output to the
+//! `alacritty_terminal` emulator and hands out [`Snapshot`]s of the screen to draw.
+
+mod error;
+mod palette;
+mod session;
+mod snapshot;
+
+pub use error::{Error, Result};
+pub use palette::{Palette, Rgb};
+pub use session::{Session, SessionConfig, SessionEvent};
+pub use snapshot::{Attrs, Cell, Cursor, CursorShape, Modes, Snapshot};

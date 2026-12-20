@@ -1,0 +1,144 @@
+#![cfg(unix)]
+//! Runs real programs on a PTY and checks what ends up on screen.
+
+use std::time::{Duration, Instant};
+
+use term_core::{Rgb, Session, SessionConfig, SessionEvent, Snapshot};
+
+fn sh(script: &str) -> Session {
+    Session::spawn(SessionConfig {
+        program: Some("/bin/sh".into()),
+        args: vec!["-c".into(), script.into()],
+        cols: 40,
+        rows: 6,
+        ..SessionConfig::default()
+    })
+    .expect("spawn")
+}
+
+/// Waits for the program to end and returns the final screen and exit code.
+fn finish(s: &Session) -> (Snapshot, Option<u32>) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        if let Some(SessionEvent::Exited(code)) = s.wait_event(Duration::from_millis(100)) {
+            return (s.snapshot().expect("snapshot"), code);
+        }
+    }
+    panic!("program did not finish");
+}
+
+#[test]
+fn echo_reaches_the_screen() {
+    let s = sh("printf 'hello\\nworld'");
+    let (snap, code) = finish(&s);
+    assert_eq!(code, Some(0));
+    assert_eq!(snap.row_text(0), "hello");
+    assert_eq!(snap.row_text(1), "world");
+}
+
+#[test]
+fn exit_code_is_reported() {
+    let (_, code) = finish(&sh("exit 3"));
+    assert_eq!(code, Some(3));
+}
+
+#[test]
+fn colors_16_256_and_truecolor() {
+    let s = sh("printf '\\033[31ma\\033[38;5;196mb\\033[38;2;1;2;3mc\\033[0m'");
+    let (snap, _) = finish(&s);
+    let fg = |c| snap.cell(0, c).expect("cell").fg;
+    assert_eq!(fg(0), term_core::Palette::default().ansi[1]);
+    assert_eq!(fg(1), Rgb::hex(0xff0000));
+    assert_eq!(fg(2), Rgb { r: 1, g: 2, b: 3 });
+}
+
+#[test]
+fn inverse_swaps_colors() {
+    let s = sh("printf '\\033[7mx'");
+    let (snap, _) = finish(&s);
+    let cell = snap.cell(0, 0).expect("cell");
+    let p = term_core::Palette::default();
+    assert_eq!((cell.fg, cell.bg), (p.background, p.foreground));
+}
+
+#[test]
+fn wide_characters_take_two_cells() {
+    let s = sh("printf '日本'");
+    let (snap, _) = finish(&s);
+    assert!(snap.cell(0, 0).expect("cell").attrs.wide);
+    assert!(snap.cell(0, 1).expect("cell").attrs.spacer);
+    assert_eq!(snap.row_text(0), "日本");
+}
+
+#[test]
+fn alt_screen_and_bracketed_paste_modes() {
+    // Enter the alternate screen, turn on bracketed paste, then wait.
+    let s = sh("printf '\\033[?1049h\\033[?2004hx'; sleep 5");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let snap = s.snapshot().expect("snapshot");
+        if snap.modes.alt_screen && snap.modes.bracketed_paste {
+            break;
+        }
+        assert!(Instant::now() < deadline, "modes were not set");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn input_goes_to_the_program_and_resize_works() {
+    let s = Session::spawn(SessionConfig {
+        program: Some("/bin/sh".into()),
+        args: vec!["-c".into(), "read x; stty size; echo got:$x".into()],
+        cols: 40,
+        rows: 6,
+        ..SessionConfig::default()
+    })
+    .expect("spawn");
+    s.resize(50, 10).expect("resize");
+    s.write(b"abc\n").expect("write");
+    let (snap, _) = finish(&s);
+    assert!(snap.text().contains("got:abc"), "{}", snap.text());
+    assert!(snap.text().contains("10 50"), "{}", snap.text());
+    assert_eq!((snap.cols, snap.rows), (50, 10));
+}
+
+#[test]
+fn scrollback_keeps_history_and_scrolls() {
+    let s = sh("seq 1 30");
+    let (snap, _) = finish(&s);
+    assert!(snap.history >= 24, "history {}", snap.history);
+    s.scroll(5).expect("scroll");
+    let back = s.snapshot().expect("snapshot");
+    assert_eq!(back.display_offset, 5);
+    assert!(back.cursor.is_none(), "cursor hidden while scrolled back");
+    s.scroll_to_bottom().expect("bottom");
+    assert_eq!(s.snapshot().expect("snapshot").display_offset, 0);
+}
+
+#[test]
+fn untrusted_output_cannot_change_the_clipboard_or_inject_into_the_title() {
+    // OSC 52 (clipboard) is ignored; a title with control characters is cleaned.
+    let s = sh("printf '\\033]52;c;aGk=\\007\\033]0;ti\\001tle\\007ok'");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut title = None;
+    while Instant::now() < deadline {
+        match s.wait_event(Duration::from_millis(100)) {
+            Some(SessionEvent::Title(t)) => title = Some(t),
+            Some(SessionEvent::Exited(_)) => break,
+            _ => {}
+        }
+    }
+    assert_eq!(title.as_deref(), Some("title"));
+}
+
+#[test]
+fn missing_program_is_a_typed_error() {
+    let err = Session::spawn(SessionConfig {
+        program: Some("/nonexistent/shell".into()),
+        ..SessionConfig::default()
+    })
+    .err()
+    .expect("must fail");
+    assert!(matches!(err, term_core::Error::Spawn { .. }), "{err}");
+}

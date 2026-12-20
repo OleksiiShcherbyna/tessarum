@@ -3,7 +3,8 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-edition = "2021"
+edition = "2024"
+rust-version = "1.100"
 license = "MIT"
 version = "0.0.1"
 
@@ -17,3 +18,9 @@ expect_used = "warn"
 [profile.release]
 strip = true
 lto = "thin"
+
+[workspace.dependencies]
+alacritty_terminal = "0.26"
+portable-pty = "0.9"
+thiserror = "2"
+tracing = "0.1"
