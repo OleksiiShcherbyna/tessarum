@@ -34,6 +34,11 @@ tracing-subscriber.workspace = true
 sys-locale = "0.3.2"
 png = "0.18"
 
+# Blur behind a see-through window. It wraps the system calls (NSVisualEffectView on macOS, the
+# window composition API on Windows) that the UI toolkit does not expose; there is no pure Rust way.
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+window-vibrancy = "0.8"
+
 [dev-dependencies]
 iced_test = "0.14"
 tempfile.workspace = true

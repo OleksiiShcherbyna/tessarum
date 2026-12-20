@@ -574,14 +574,24 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Прозорість вікна",
     ),
     (
-        "How see-through the window is: 100% is solid. Blurring what is behind the window is not available.",
-        "Насколько окно прозрачное: 100% — непрозрачное. Размытие того, что за окном, недоступно.",
-        "Наскільки вікно прозоре: 100% — непрозоре. Розмиття того, що за вікном, недоступне.",
+        "How see-through the window is: 100% is solid.",
+        "Насколько окно прозрачное: 100% — непрозрачное.",
+        "Наскільки вікно прозоре: 100% — непрозоре.",
     ),
     (
         "Up and Down to choose, Enter to open, Esc to close",
         "Вверх и вниз — выбор, Enter — открыть, Esc — закрыть",
         "Вгору й вниз — вибір, Enter — відкрити, Esc — закрити",
+    ),
+    (
+        "Blur behind the window",
+        "Размытие за окном",
+        "Розмиття за вікном",
+    ),
+    (
+        "Blurs the desktop showing through a see-through window. Works on macOS and Windows; on other systems it does nothing.",
+        "Размывает рабочий стол, видимый сквозь прозрачное окно. Работает на macOS и Windows; в других системах ничего не делает.",
+        "Розмиває робочий стіл, видимий крізь прозоре вікно. Працює на macOS і Windows; в інших системах нічого не робить.",
     ),
     ("Tab width", "Ширина вкладок", "Ширина вкладок"),
     (

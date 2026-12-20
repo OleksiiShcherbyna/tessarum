@@ -141,6 +141,8 @@ pub struct Appearance {
     pub bold_weight: String,
     /// How opaque the window is, 0.2 (see-through) to 1 (solid).
     pub opacity: f32,
+    /// Blur what is behind a see-through window (macOS and Windows; ignored elsewhere).
+    pub blur: bool,
 }
 
 impl Default for Appearance {
@@ -159,6 +161,7 @@ impl Default for Appearance {
             font_weight: "normal".into(),
             bold_weight: "bold".into(),
             opacity: 1.0,
+            blur: false,
         }
     }
 }

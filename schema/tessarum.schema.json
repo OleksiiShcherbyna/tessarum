@@ -8,6 +8,7 @@
       "description": "Look and fonts.",
       "$ref": "#/$defs/Appearance",
       "default": {
+        "blur": false,
         "bold_weight": "bold",
         "font_family": "",
         "font_size": 14.0,
@@ -143,6 +144,11 @@
       "description": "Look and fonts.",
       "type": "object",
       "properties": {
+        "blur": {
+          "description": "Blur what is behind a see-through window (macOS and Windows; ignored elsewhere).",
+          "type": "boolean",
+          "default": false
+        },
         "bold_weight": {
           "description": "Weight of bold text: `semibold`, `bold`, `extrabold` or `black`.",
           "type": "string",

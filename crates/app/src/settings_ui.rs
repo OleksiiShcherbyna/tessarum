@@ -140,6 +140,7 @@ pub enum Msg {
     ProfileTab(bool),
     /// Window opacity, in percent.
     Opacity(f32),
+    Blur(bool),
     /// Does nothing; lets a row react to the pointer.
     Noop,
     ProfileDelete,
@@ -352,6 +353,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
             config.appearance.min_contrast =
                 round1((config.appearance.min_contrast + delta).clamp(1.0, 21.0));
         }
+        Msg::Blur(v) => config.appearance.blur = *v,
         Msg::Opacity(percent) => {
             config.appearance.opacity = (percent / 100.0).clamp(0.2, 1.0);
         }
@@ -1135,7 +1137,7 @@ fn page_for<'a>(
             setting(
                 fg,
                 "Window transparency",
-                "How see-through the window is: 100% is solid. Blurring what is behind the window is not available.",
+                "How see-through the window is: 100% is solid.",
                 row![
                     iced::widget::slider(20.0..=100.0, a.opacity * 100.0, Msg::Opacity)
                         .step(5.0_f32)
@@ -1147,6 +1149,12 @@ fn page_for<'a>(
                 ]
                 .spacing(10)
                 .align_y(iced::Center),
+            ),
+            setting(
+                fg,
+                "Blur behind the window",
+                "Blurs the desktop showing through a see-through window. Works on macOS and Windows; on other systems it does nothing.",
+                iced::widget::toggler(a.blur).on_toggle(Msg::Blur),
             ),
             setting(
                 fg,

@@ -382,6 +382,44 @@ fn shifted(bg: Color, amount: f32) -> Color {
 }
 
 /// A button without chrome: transparent, with a soft highlight on hover. Used in the tab strip.
+/// Blurs (or stops blurring) the desktop behind the window. Only macOS and Windows have a system
+/// call for it; elsewhere nothing happens.
+fn blur_task(on: bool) -> Task<Msg> {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        window::oldest().and_then(move |id| {
+            window::run(id, move |w| {
+                #[cfg(target_os = "macos")]
+                let result = if on {
+                    window_vibrancy::apply_vibrancy(
+                        w,
+                        window_vibrancy::NSVisualEffectMaterial::HudWindow,
+                        None,
+                        None,
+                    )
+                } else {
+                    window_vibrancy::clear_vibrancy(w).map(|_| ())
+                };
+                #[cfg(target_os = "windows")]
+                let result = if on {
+                    window_vibrancy::apply_blur(w, Some((0, 0, 0, 20)))
+                } else {
+                    window_vibrancy::clear_blur(w)
+                };
+                if let Err(e) = result {
+                    tracing::debug!(%e, "window blur is not available");
+                }
+            })
+            .discard()
+        })
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let _ = on;
+        Task::none()
+    }
+}
+
 /// Things that fade in and out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum AnimKey {
@@ -507,6 +545,8 @@ struct App {
     picker: String,
     /// The highlighted line of the picker (counted over the lines it shows).
     picker_sel: usize,
+    /// What the window's blur was last set to.
+    blur_applied: bool,
     /// Profiles opened lately, newest first.
     recent: Vec<String>,
     hover_tab: Option<usize>,
@@ -627,6 +667,7 @@ impl App {
             profile_menu: false,
             picker: String::new(),
             picker_sel: 0,
+            blur_applied: false,
             recent: Vec::new(),
             hover_tab: None,
             anim: crate::anim::Anims::default(),
@@ -668,7 +709,12 @@ impl App {
             let profile = app.settings.config.default_profile.clone();
             app.new_tab(&profile, None);
         }
-        (app, iced::system::theme().map(Msg::SystemTheme))
+        let blur = app.settings.config.appearance.blur;
+        let first = if blur { blur_task(true) } else { Task::none() };
+        (
+            app,
+            Task::batch([iced::system::theme().map(Msg::SystemTheme), first]),
+        )
     }
 
     /// The window itself is clear; every surface paints its own background (with its opacity).
@@ -1111,6 +1157,11 @@ impl App {
         let task = self.update_inner(msg);
         self.anim
             .aim(AnimKey::Picker, if self.profile_menu { 1.0 } else { 0.0 });
+        let blur = self.settings.config.appearance.blur;
+        if blur != self.blur_applied {
+            self.blur_applied = blur;
+            return Task::batch([task, blur_task(blur)]);
+        }
         task
     }
 
