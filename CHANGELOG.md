@@ -4,6 +4,7 @@
 
 - Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).
+- Settings rows are flat (title and hint left, control right, no boxes), closer to the reference.
 - Screenshot tests: the gallery and three settings pages are drawn without a window (software renderer) and compared with a recorded picture on Linux; `GALLERY_OUT=dir cargo test -p tessarum pictures -- --ignored` writes PNGs to look at.
 - Component gallery: `tessarum --gallery` opens one page with the colours, buttons, fields, type scale and a setting row in both themes, with three accents and three corner styles to compare.
 - Text weight: `[appearance] font_weight` (light, normal, medium, semibold) and `bold_weight` (semibold, bold, extrabold, black).

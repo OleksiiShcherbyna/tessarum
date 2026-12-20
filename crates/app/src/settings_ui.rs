@@ -420,28 +420,20 @@ fn setting<'a>(
     hint: &'a str,
     control: impl Into<Element<'a, Msg>>,
 ) -> Element<'a, Msg> {
-    // Each setting sits on a card: a faint lift from the page, a hairline edge, soft corners.
+    // Flat rows on the page, like the reference: title and hint on the left, the control on the
+    // right, space between rows instead of boxes.
     container(
         row![
             column![text(title).size(15), text(hint).size(12).color(muted(fg))]
-                .spacing(2)
+                .spacing(3)
                 .width(Fill),
             container(control.into()).align_right(Length::Shrink),
         ]
-        .spacing(20)
+        .spacing(24)
         .align_y(iced::Center),
     )
-    .padding(16)
+    .padding([14, 0])
     .width(Fill)
-    .style(move |_| container::Style {
-        background: Some(Background::Color(Color { a: 0.05, ..fg })),
-        border: Border {
-            color: Color { a: 0.10, ..fg },
-            width: 1.0,
-            radius: crate::tokens::radius::MD.into(),
-        },
-        ..container::Style::default()
-    })
     .into()
 }
 
@@ -673,7 +665,7 @@ pub fn view<'a>(
         }
         col.into()
     };
-    let mut content = Column::new().spacing(24).padding([24, 36]).push(
+    let mut content = Column::new().spacing(12).padding([24, 36]).push(
         row![
             text(state.section.title()).size(26).width(Fill),
             if matches!(
