@@ -1489,6 +1489,81 @@ impl App {
                 }
                 return;
             }
+            S::ProfileNew(kind) => {
+                page.profile_form = Some(crate::profile_form::ProfileForm::new(kind));
+                return;
+            }
+            S::ProfileEdit(name) => {
+                if let Some(p) = self.settings.config.profiles.get(name) {
+                    page.profile_form =
+                        Some(crate::profile_form::ProfileForm::from_profile(name, p));
+                }
+                return;
+            }
+            S::ProfileField(key, v) => {
+                if let Some(f) = &mut page.profile_form {
+                    *f.field_mut(*key) = v.clone();
+                    f.error = None;
+                }
+                return;
+            }
+            S::ProfileCancel => {
+                page.profile_form = None;
+                return;
+            }
+            S::ProfileSave => {
+                let Some(form) = page.profile_form.clone() else {
+                    return;
+                };
+                let taken: Vec<String> = self
+                    .settings
+                    .config
+                    .profiles
+                    .keys()
+                    .chain(self.settings.ssh_hosts.keys())
+                    .cloned()
+                    .collect();
+                match form.build(&taken) {
+                    Err(e) => {
+                        if let Some(f) = &mut page.profile_form {
+                            f.error = Some(e);
+                        }
+                    }
+                    Ok((name, profile)) => {
+                        page.profile_form = None;
+                        let cfg = &mut self.settings.config;
+                        if let Some(old) = &form.original
+                            && *old != name
+                        {
+                            cfg.profiles.remove(old);
+                            if cfg.default_profile == *old {
+                                cfg.default_profile = name.clone();
+                            }
+                        }
+                        cfg.profiles.insert(name, profile);
+                        self.save_config();
+                    }
+                }
+                return;
+            }
+            S::ProfileDelete => {
+                let original = page.profile_form.as_ref().and_then(|f| f.original.clone());
+                page.profile_form = None;
+                if let Some(name) = original {
+                    if self.settings.config.default_profile == name {
+                        self.notice = Some(
+                            crate::i18n::tr(
+                                "The default profile cannot be deleted. Pick another default first.",
+                            )
+                            .to_string(),
+                        );
+                    } else {
+                        self.settings.config.profiles.remove(&name);
+                        self.save_config();
+                    }
+                }
+                return;
+            }
             S::HighlightPattern(t) => {
                 page.hl_pattern = t.clone();
                 return;

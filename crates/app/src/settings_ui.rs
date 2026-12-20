@@ -123,6 +123,13 @@ pub enum Msg {
     ProfileFilter(String),
     SchemeFilter(String),
     ShowDefaults,
+    DefaultProfile(String),
+    ProfileNew(String),
+    ProfileEdit(String),
+    ProfileField(crate::profile_form::Key, String),
+    ProfileSave,
+    ProfileDelete,
+    ProfileCancel,
     HighlightPattern(String),
     HighlightColor(String),
     HighlightBold(bool),
@@ -170,6 +177,8 @@ pub struct State {
     pub hl_bold: bool,
     /// Why the rule was not added.
     pub hl_error: Option<String>,
+    /// The profile being edited or created.
+    pub profile_form: Option<crate::profile_form::ProfileForm>,
 }
 
 /// What is typed on the Vault page. Wiped when dropped.
@@ -209,6 +218,7 @@ impl State {
             hl_color: "#ff5555".into(),
             hl_bold: false,
             hl_error: None,
+            profile_form: None,
             raw: text_editor::Content::with_text(config_text),
             raw_error: None,
             vault: VaultForm {
@@ -258,6 +268,12 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         | Msg::ProfileFilter(_)
         | Msg::SchemeFilter(_)
         | Msg::ShowDefaults
+        | Msg::ProfileNew(_)
+        | Msg::ProfileEdit(_)
+        | Msg::ProfileField(..)
+        | Msg::ProfileSave
+        | Msg::ProfileDelete
+        | Msg::ProfileCancel
         | Msg::HighlightPattern(_)
         | Msg::HighlightColor(_)
         | Msg::HighlightBold(_)
@@ -266,6 +282,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         | Msg::SchemeTab(_)
         | Msg::Open(_) => {}
         Msg::ThemeMode(m) => config.appearance.theme_mode = m.clone(),
+        Msg::DefaultProfile(n) => config.default_profile = n.clone(),
         Msg::HighlightRemove(i) => {
             if *i < config.highlight.len() {
                 config.highlight.remove(*i);
@@ -821,6 +838,81 @@ pub fn view<'a>(
 }
 
 /// The controls of the page `state.section` is on.
+/// The form for one profile.
+fn profile_editor<'a>(
+    form: &'a crate::profile_form::ProfileForm,
+    schemes: &[String],
+    fg: Color,
+) -> Element<'a, Msg> {
+    use crate::profile_form::Key;
+    let mut col = Column::new().spacing(4).push(
+        text(format!(
+            "{} · {}",
+            if form.original.is_some() {
+                crate::i18n::tr("Edit profile")
+            } else {
+                crate::i18n::tr("New profile")
+            },
+            form.kind
+        ))
+        .size(18),
+    );
+    for (key, label) in form.keys() {
+        let value: &str = match key {
+            Key::Name => &form.name,
+            Key::Program => &form.program,
+            Key::Args => &form.args,
+            Key::Cwd => &form.cwd,
+            Key::Scheme => &form.scheme,
+            Key::Host => &form.host,
+            Key::User => &form.user,
+            Key::Port => &form.port,
+            Key::Identity => &form.identity,
+            Key::VaultPassword => &form.vault_password,
+            Key::Jump => &form.jump,
+            Key::Device => &form.device,
+            Key::Baud => &form.baud,
+        };
+        let control: Element<'a, Msg> = if key == Key::Scheme {
+            pick_list(
+                std::iter::once(String::new())
+                    .chain(schemes.iter().cloned())
+                    .collect::<Vec<_>>(),
+                Some(form.scheme.clone()),
+                move |v| Msg::ProfileField(Key::Scheme, v),
+            )
+            .width(260)
+            .into()
+        } else {
+            text_input("", value)
+                .on_input(move |v| Msg::ProfileField(key, v))
+                .padding([6, 10])
+                .width(260)
+                .into()
+        };
+        col = col.push(setting(fg, crate::i18n::tr(label), "", control));
+    }
+    if let Some(e) = &form.error {
+        col = col.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
+    }
+    let mut buttons = row![
+        button(text(crate::i18n::tr("Save")).size(14)).on_press(Msg::ProfileSave),
+        button(text(crate::i18n::tr("Cancel")).size(14))
+            .style(button::secondary)
+            .on_press(Msg::ProfileCancel),
+    ]
+    .spacing(8);
+    if form.original.is_some() {
+        buttons = buttons.push(
+            button(text(crate::i18n::tr("Delete")).size(14))
+                .style(button::danger)
+                .on_press(Msg::ProfileDelete),
+        );
+    }
+    col.push(container(buttons).padding(iced::Padding::ZERO.top(12)))
+        .into()
+}
+
 fn page_for<'a>(
     state: &'a State,
     config: &'a Config,
@@ -1398,6 +1490,9 @@ fn page_for<'a>(
             col.into()
         }
         Section::Profiles => {
+            if let Some(form) = &state.profile_form {
+                return profile_editor(form, schemes, fg);
+            }
             let query = state.profile_filter.trim().to_lowercase();
             let shown = |name: &str, detail: &str| {
                 query.is_empty()
@@ -1417,15 +1512,15 @@ fn page_for<'a>(
                     })
                     .into()
             };
-            let group_title = |title: String, folder: Icon| -> Element<'a, Msg> {
-                row![icon(folder, 14.0).color(muted(fg)), text(title).size(15)]
+            let group_title = |title: String| -> Element<'a, Msg> {
+                row![icon(Icon::Folder, 14.0).color(muted(fg)), text(title).size(15)]
                     .spacing(10)
                     .align_y(iced::Center)
                     .into()
             };
-            let item = |name: String, detail: String, kind: String, default: bool| -> Element<'a, Msg> {
-                row![
-                    text(name).size(14),
+            let item = |name: String, detail: String, kind: String, default: bool, edit: bool| -> Element<'a, Msg> {
+                let r = row![
+                    text(name.clone()).size(14),
                     text(detail).size(12).color(muted(fg)),
                     text(if default { crate::i18n::tr("default") } else { "" })
                         .size(11)
@@ -1434,8 +1529,17 @@ fn page_for<'a>(
                     badge(&kind),
                 ]
                 .spacing(10)
-                .align_y(iced::Center)
-                .into()
+                .align_y(iced::Center);
+                if edit {
+                    button(r)
+                        .width(Fill)
+                        .padding([6, 8])
+                        .style(button::text)
+                        .on_press(Msg::ProfileEdit(name))
+                        .into()
+                } else {
+                    container(r).padding([6, 8]).width(Fill).into()
+                }
             };
             let mut own: Vec<Element<'a, Msg>> = Vec::new();
             for (name, p) in &config.profiles {
@@ -1443,6 +1547,7 @@ fn page_for<'a>(
                     .host
                     .clone()
                     .or_else(|| p.program.clone())
+                    .or_else(|| p.device.clone())
                     .unwrap_or_default();
                 if shown(name, &detail) {
                     own.push(item(
@@ -1450,6 +1555,7 @@ fn page_for<'a>(
                         detail,
                         p.kind.clone(),
                         *name == config.default_profile,
+                        true,
                     ));
                 }
             }
@@ -1457,28 +1563,50 @@ fn page_for<'a>(
                 .ssh_hosts
                 .iter()
                 .filter(|h| shown(h, ""))
-                .map(|h| item(format!("{h} (.ssh/config)"), String::new(), "ssh".into(), false))
+                .map(|h| item(h.clone(), String::new(), "ssh".into(), false, false))
                 .collect();
-            let mut col = Column::new().spacing(12).push(
+            let mut names: Vec<String> = config.profiles.keys().cloned().collect();
+            names.extend(extras.ssh_hosts.iter().cloned());
+            let top = row![
+                text(crate::i18n::tr("Default profile for new tabs"))
+                    .size(15)
+                    .width(Fill),
+                pick_list(names, Some(config.default_profile.clone()), Msg::DefaultProfile)
+                    .width(240),
+            ]
+            .align_y(iced::Center);
+            let bar = row![
                 text_input(crate::i18n::tr("Filter"), &state.profile_filter)
                     .on_input(Msg::ProfileFilter)
-                    .padding([8, 12]),
-            );
-            let mut list = Column::new().spacing(14);
-            list = list.push(group_title(crate::i18n::tr("Profiles").into(), Icon::Folder));
+                    .padding([8, 12])
+                    .width(Fill),
+                pick_list(
+                    crate::profile_form::KINDS.map(String::from).to_vec(),
+                    None::<String>,
+                    Msg::ProfileNew,
+                )
+                .placeholder(format!("+ {}", crate::i18n::tr("New")))
+                .width(130),
+            ]
+            .spacing(10)
+            .align_y(iced::Center);
+            let mut list = Column::new().spacing(6);
+            list = list.push(group_title(crate::i18n::tr("Profiles").into()));
             for e in own {
-                list = list.push(container(e).padding(iced::Padding::ZERO.left(26)));
+                list = list.push(container(e).padding(iced::Padding::ZERO.left(24)));
             }
             if !imported.is_empty() {
+                list = list.push(container(text("")).height(8));
                 list = list.push(group_title(
                     crate::i18n::tr("Imported from .ssh/config").into(),
-                    Icon::Folder,
                 ));
                 for e in imported {
-                    list = list.push(container(e).padding(iced::Padding::ZERO.left(26)));
+                    list = list.push(container(e).padding(iced::Padding::ZERO.left(24)));
                 }
             }
-            col = col.push(
+            column![
+                top,
+                bar,
                 container(list)
                     .padding(16)
                     .width(Fill)
@@ -1490,15 +1618,12 @@ fn page_for<'a>(
                         },
                         ..container::Style::default()
                     }),
-            );
-            col = col.push(
-                text(crate::i18n::tr(
-                    "Edit profiles in the config file under [profiles.<name>].",
-                ))
-                .size(12)
-                .color(muted(fg)),
-            );
-            col.into()
+                text(crate::i18n::tr("Click a profile to edit it. Hosts from your SSH config are read-only here."))
+                    .size(12)
+                    .color(muted(fg)),
+            ]
+            .spacing(14)
+            .into()
         }
         Section::Vault => {
             let f = &state.vault;

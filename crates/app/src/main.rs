@@ -8,6 +8,7 @@ mod icons;
 mod palette;
 mod persist;
 mod ports_panel;
+mod profile_form;
 mod settings_ui;
 mod sftp_panel;
 mod tokens;

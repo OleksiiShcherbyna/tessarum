@@ -1,0 +1,261 @@
+//! The profile editor on the Profiles page: a form of plain text fields that turns into a
+//! [`Profile`] only when it is valid.
+
+use term_config::Profile;
+
+/// The kinds of profile the form can make.
+pub const KINDS: [&str; 4] = ["local", "ssh", "telnet", "serial"];
+
+/// A field of the form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Key {
+    Name,
+    Program,
+    Args,
+    Cwd,
+    Scheme,
+    Host,
+    User,
+    Port,
+    Identity,
+    VaultPassword,
+    Jump,
+    Device,
+    Baud,
+}
+
+/// What is typed in the editor. Every value is text, as typed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProfileForm {
+    /// The name the profile had when the form was opened; `None` for a new one.
+    pub original: Option<String>,
+    pub kind: String,
+    pub name: String,
+    pub program: String,
+    pub args: String,
+    pub cwd: String,
+    pub scheme: String,
+    pub host: String,
+    pub user: String,
+    pub port: String,
+    pub identity: String,
+    pub vault_password: String,
+    pub jump: String,
+    pub device: String,
+    pub baud: String,
+    pub error: Option<String>,
+}
+
+impl ProfileForm {
+    /// A blank form for a new profile of this kind.
+    pub fn new(kind: &str) -> Self {
+        Self {
+            kind: kind.into(),
+            ..Self::default()
+        }
+    }
+
+    /// A form filled from a saved profile.
+    pub fn from_profile(name: &str, p: &Profile) -> Self {
+        Self {
+            original: Some(name.into()),
+            kind: p.kind.clone(),
+            name: name.into(),
+            program: p.program.clone().unwrap_or_default(),
+            args: p.args.join(" "),
+            cwd: p.cwd.clone().unwrap_or_default(),
+            scheme: p.scheme.clone().unwrap_or_default(),
+            host: p.host.clone().unwrap_or_default(),
+            user: p.user.clone().unwrap_or_default(),
+            port: p.port.map(|v| v.to_string()).unwrap_or_default(),
+            identity: p.identity.join(", "),
+            vault_password: p.vault_password.clone().unwrap_or_default(),
+            jump: p.jump.clone().unwrap_or_default(),
+            device: p.device.clone().unwrap_or_default(),
+            baud: p.baud.map(|v| v.to_string()).unwrap_or_default(),
+            error: None,
+        }
+    }
+
+    /// The field with this key.
+    pub fn field_mut(&mut self, key: Key) -> &mut String {
+        match key {
+            Key::Name => &mut self.name,
+            Key::Program => &mut self.program,
+            Key::Args => &mut self.args,
+            Key::Cwd => &mut self.cwd,
+            Key::Scheme => &mut self.scheme,
+            Key::Host => &mut self.host,
+            Key::User => &mut self.user,
+            Key::Port => &mut self.port,
+            Key::Identity => &mut self.identity,
+            Key::VaultPassword => &mut self.vault_password,
+            Key::Jump => &mut self.jump,
+            Key::Device => &mut self.device,
+            Key::Baud => &mut self.baud,
+        }
+    }
+
+    /// The fields this kind of profile asks for, in order, with their labels.
+    pub fn keys(&self) -> Vec<(Key, &'static str)> {
+        let mut k = vec![(Key::Name, "Name")];
+        match self.kind.as_str() {
+            "ssh" => k.extend([
+                (Key::Host, "Host"),
+                (Key::Port, "Port"),
+                (Key::User, "User"),
+                (Key::Identity, "Key files"),
+                (Key::VaultPassword, "Vault entry for the password"),
+                (Key::Jump, "Jump host"),
+                (Key::Cwd, "Starting directory"),
+            ]),
+            "telnet" => k.extend([(Key::Host, "Host"), (Key::Port, "Port")]),
+            "serial" => k.extend([(Key::Device, "Device"), (Key::Baud, "Baud rate")]),
+            _ => k.extend([
+                (Key::Program, "Program"),
+                (Key::Args, "Arguments"),
+                (Key::Cwd, "Starting directory"),
+            ]),
+        }
+        k.push((Key::Scheme, "Color scheme"));
+        k
+    }
+
+    /// Checks the form. `taken` are the names that already exist (not counting this profile's
+    /// own). On success: the name and the profile.
+    pub fn build(&self, taken: &[String]) -> Result<(String, Profile), String> {
+        let name = self.name.trim();
+        if name.is_empty() {
+            return Err("The profile needs a name.".into());
+        }
+        if name.ends_with(term_config::SSH_CONFIG_SUFFIX) {
+            return Err("That name is reserved for hosts from the SSH config.".into());
+        }
+        if Some(name) != self.original.as_deref() && taken.iter().any(|t| t == name) {
+            return Err("A profile with this name already exists.".into());
+        }
+        let opt = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_string());
+        let num = |s: &str, what: &str| -> Result<Option<u32>, String> {
+            match s.trim() {
+                "" => Ok(None),
+                t => t
+                    .parse::<u32>()
+                    .map(Some)
+                    .map_err(|_| format!("{what} must be a number.")),
+            }
+        };
+        let mut p = Profile {
+            kind: self.kind.clone(),
+            scheme: opt(&self.scheme),
+            ..Profile::default()
+        };
+        match self.kind.as_str() {
+            "ssh" | "telnet" => {
+                p.host = Some(opt(&self.host).ok_or("The host is empty.")?);
+                p.port = match num(&self.port, "The port")? {
+                    None => None,
+                    Some(v) => Some(
+                        u16::try_from(v)
+                            .ok()
+                            .filter(|v| *v > 0)
+                            .ok_or("The port must be 1 to 65535.")?,
+                    ),
+                };
+                if self.kind == "ssh" {
+                    p.user = opt(&self.user);
+                    p.identity = self
+                        .identity
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(String::from)
+                        .collect();
+                    p.vault_password = opt(&self.vault_password);
+                    p.jump = opt(&self.jump);
+                    p.cwd = opt(&self.cwd);
+                }
+            }
+            "serial" => {
+                p.device = Some(opt(&self.device).ok_or("The device is empty.")?);
+                p.baud = num(&self.baud, "The baud rate")?;
+            }
+            _ => {
+                p.program = opt(&self.program);
+                p.args = self.args.split_whitespace().map(String::from).collect();
+                p.cwd = opt(&self.cwd);
+            }
+        }
+        Ok((name.to_string(), p))
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_valid_ssh_form_becomes_a_profile() {
+        let mut f = ProfileForm::new("ssh");
+        f.name = "prod".into();
+        f.host = "10.0.0.1".into();
+        f.port = "2222".into();
+        f.identity = "~/.ssh/a, ~/.ssh/b".into();
+        let (name, p) = f.build(&[]).expect("valid");
+        assert_eq!(name, "prod");
+        assert_eq!(p.port, Some(2222));
+        assert_eq!(p.identity, ["~/.ssh/a", "~/.ssh/b"]);
+        assert_eq!(p.user, None);
+    }
+
+    #[test]
+    fn mistakes_are_named() {
+        let mut f = ProfileForm::new("ssh");
+        assert!(f.build(&[]).is_err(), "no name");
+        f.name = "x".into();
+        assert!(f.build(&[]).expect_err("an error").contains("host"));
+        f.host = "h".into();
+        f.port = "70000".into();
+        assert!(f.build(&[]).expect_err("an error").contains("port"));
+        f.port = "abc".into();
+        assert!(f.build(&[]).expect_err("an error").contains("number"));
+        f.port.clear();
+        assert!(
+            f.build(&["x".into()])
+                .expect_err("an error")
+                .contains("already")
+        );
+        f.original = Some("x".into());
+        assert!(
+            f.build(&["x".into()]).is_ok(),
+            "keeping its own name is fine"
+        );
+        f.name = format!("y{}", term_config::SSH_CONFIG_SUFFIX);
+        assert!(f.build(&[]).expect_err("an error").contains("reserved"));
+    }
+
+    #[test]
+    fn a_saved_profile_round_trips_through_the_form() {
+        let mut f = ProfileForm::new("local");
+        f.name = "zsh".into();
+        f.program = "/bin/zsh".into();
+        f.args = "-l -i".into();
+        let (_, p) = f.build(&[]).expect("valid");
+        let back = ProfileForm::from_profile("zsh", &p);
+        assert_eq!(back.args, "-l -i");
+        assert_eq!(back.build(&[]).expect("again").1, p);
+    }
+
+    #[test]
+    fn serial_and_telnet_need_their_own_fields() {
+        let mut s = ProfileForm::new("serial");
+        s.name = "s".into();
+        assert!(s.build(&[]).expect_err("an error").contains("device"));
+        s.device = "/dev/ttyUSB0".into();
+        s.baud = "9600".into();
+        assert_eq!(s.build(&[]).expect("ok").1.baud, Some(9600));
+        let keys = ProfileForm::new("telnet").keys();
+        assert!(keys.iter().any(|(k, _)| *k == Key::Host));
+        assert!(!keys.iter().any(|(k, _)| *k == Key::Program));
+    }
+}
