@@ -18,6 +18,10 @@ fn main() -> iced::Result {
         return Ok(());
     }
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--schema") {
+        println!("{}", term_config::json_schema());
+        return Ok(());
+    }
     if let Some(i) = args.iter().position(|a| a == "--import") {
         let code = import(args.get(i + 1).map(String::as_str));
         std::process::exit(code);

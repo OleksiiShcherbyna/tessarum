@@ -73,6 +73,8 @@ forwards = ["8080:localhost:80"]   # local port 8080 reaches port 80 on the serv
 jump = "ann@gateway.example.com"   # optional: go through this server first
 ```
 
+Editors can validate and complete `config.toml` with `schema/tessarum.schema.json`.
+
 Hosts in your `~/.ssh/config` are offered too, as `name (.ssh/config)`.
 
 The first connection shows the server's fingerprint and asks; a changed key is refused. Passwords and passphrases are typed into the terminal and never stored. The SFTP button above an SSH pane opens a file panel: browse, download, drop files to upload, make folders, delete. A Ports panel is next. The vault locks itself after 15 idle minutes (`[vault] autolock_minutes`).

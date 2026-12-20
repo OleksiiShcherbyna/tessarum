@@ -32,7 +32,7 @@ impl std::fmt::Display for Issue {
 }
 
 /// A saved way to open a tab.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
     /// Kind of connection; matches a registered module (`local`, `ssh`, ...).
@@ -105,7 +105,7 @@ fn local() -> String {
 }
 
 /// Look and fonts.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Appearance {
     /// Name of the color scheme.
@@ -136,7 +136,7 @@ impl Default for Appearance {
 }
 
 /// Terminal behaviour.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Terminal {
     /// Lines of history kept per pane.
@@ -180,7 +180,9 @@ impl Default for Terminal {
 }
 
 /// Where the tab strip goes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema, Default,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum TabPosition {
     /// Above the terminal.
@@ -195,7 +197,7 @@ pub enum TabPosition {
 }
 
 /// Window behaviour.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct Window {
     /// Tab strip position.
@@ -205,7 +207,7 @@ pub struct Window {
 }
 
 /// The whole settings file.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     /// Look and fonts.
@@ -227,7 +229,7 @@ pub struct Config {
 }
 
 /// Vault behaviour.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct VaultSettings {
     /// Lock the vault after this many idle minutes. 0 keeps it open until you lock it.
@@ -246,7 +248,7 @@ impl Default for VaultSettings {
 }
 
 /// The rights the user gave one plugin.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct PluginRights {
     /// Permissions granted, such as `terminal.write` and `notify`.
@@ -444,6 +446,12 @@ impl Config {
     }
 }
 
+/// The JSON Schema of `config.toml`, for editors that validate and complete TOML.
+pub fn json_schema() -> String {
+    let schema = schemars::schema_for!(Config);
+    serde_json::to_string_pretty(&schema).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -458,6 +466,18 @@ mod tests {
         assert_eq!(
             Config::parse(&text, "config.toml", SCHEMES).expect("decode"),
             c
+        );
+    }
+
+    #[test]
+    fn the_json_schema_describes_the_settings_and_is_the_committed_one() {
+        let schema = json_schema();
+        assert!(schema.contains("\"scrollback\"") && schema.contains("\"use_keychain\""));
+        let committed = include_str!("../../../schema/tessarum.schema.json");
+        assert_eq!(
+            committed.trim(),
+            schema.trim(),
+            "run: cargo run -q -p tessarum -- --schema > schema/tessarum.schema.json"
         );
     }
 

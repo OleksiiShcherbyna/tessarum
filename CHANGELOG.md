@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- JSON Schema of `config.toml` in `schema/tessarum.schema.json` (`tessarum --schema` prints it; a test keeps the file current). Point an editor's TOML support at it to get completion and checks.
 - ZMODEM engine (`term-zmodem`, pure Rust): detects a transfer in the output of `sz`/`rz`, receives files into a folder (`.part` then rename, never overwrites, names made safe) and sends files; tested sender to receiver, cancel and dropped connection. The session runs it on the reader thread when `SessionConfig::zmodem_dir` is set. Receiving is on in the app (`[terminal] zmodem = true`, files go to the Downloads folder, the result shows as a notice); sending (`rz` on the far side) has no file picker yet, so it is declined, and there is no progress bar. Files up to 4 GiB.
 - SFTP uploads resume: the data goes to `name.part` on the server and is renamed when done; an interrupted upload continues from the part file after the end of it is checked against the local file.
 - Vault and the system keychain (`[vault] use_keychain`, Settings, Vault): the passphrase is saved at the next unlock in the macOS Keychain, the Windows Credential Manager or the Secret Service, and later unlocks need no typing. Off by default. The idle lock can now be chosen in Settings, Vault.

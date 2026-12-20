@@ -20,6 +20,7 @@ serde_json.workspace = true
 serde-saphyr = "3"
 thiserror.workspace = true
 tracing.workspace = true
+schemars = "1"
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -1,0 +1,468 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Config",
+  "description": "The whole settings file.",
+  "type": "object",
+  "properties": {
+    "appearance": {
+      "description": "Look and fonts.",
+      "$ref": "#/$defs/Appearance",
+      "default": {
+        "font_family": "",
+        "font_size": 14.0,
+        "ligatures": true,
+        "min_contrast": 1.0,
+        "reduced_motion": false,
+        "scheme": "dark"
+      }
+    },
+    "default_profile": {
+      "description": "Profile used by the \"new tab\" shortcut.",
+      "type": "string",
+      "default": "shell"
+    },
+    "keys": {
+      "description": "Shortcut overrides: command id to key (`\"split.columns\" = \"ctrl+shift+d\"`).",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {}
+    },
+    "plugins": {
+      "description": "What each plugin may do, by plugin id.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/PluginRights"
+      },
+      "default": {}
+    },
+    "profiles": {
+      "description": "Saved profiles by name.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Profile"
+      },
+      "default": {
+        "shell": {
+          "agent": null,
+          "args": [],
+          "baud": null,
+          "cwd": null,
+          "data_bits": null,
+          "device": null,
+          "env": {},
+          "flow": null,
+          "forwards": [],
+          "host": null,
+          "identity": [],
+          "jump": null,
+          "kind": "local",
+          "parity": null,
+          "port": null,
+          "program": null,
+          "scheme": null,
+          "stop_bits": null,
+          "user": null,
+          "vault_passphrase": null,
+          "vault_password": null
+        }
+      }
+    },
+    "terminal": {
+      "description": "Terminal behaviour.",
+      "$ref": "#/$defs/Terminal",
+      "default": {
+        "copy_on_select": false,
+        "cursor": "program",
+        "cursor_blink": false,
+        "paste_newlines_as_spaces": false,
+        "paste_warnings": true,
+        "right_click_paste": false,
+        "scrollback": 100000,
+        "trim_paste": true,
+        "word_separators": " ()[]{}'\"",
+        "zmodem": true
+      }
+    },
+    "vault": {
+      "description": "The password vault.",
+      "$ref": "#/$defs/VaultSettings",
+      "default": {
+        "autolock_minutes": 15,
+        "use_keychain": false
+      }
+    },
+    "window": {
+      "description": "Window behaviour.",
+      "$ref": "#/$defs/Window",
+      "default": {
+        "restore_session": null,
+        "tab_position": "top"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "Appearance": {
+      "description": "Look and fonts.",
+      "type": "object",
+      "properties": {
+        "font_family": {
+          "description": "Font family; empty means the system monospace font.",
+          "type": "string",
+          "default": ""
+        },
+        "font_size": {
+          "description": "Font size in points.",
+          "type": "number",
+          "format": "float",
+          "default": 14.0
+        },
+        "ligatures": {
+          "description": "Draw ligatures such as `=>` and `!=`.",
+          "type": "boolean",
+          "default": true
+        },
+        "min_contrast": {
+          "description": "Minimum contrast between text and its background (1 turns it off, 4.5 is the WCAG AA level).",
+          "type": "number",
+          "format": "float",
+          "default": 1.0
+        },
+        "reduced_motion": {
+          "description": "Turn off animations.",
+          "type": "boolean",
+          "default": false
+        },
+        "scheme": {
+          "description": "Name of the color scheme.",
+          "type": "string",
+          "default": "dark"
+        }
+      },
+      "additionalProperties": false
+    },
+    "PluginRights": {
+      "description": "The rights the user gave one plugin.",
+      "type": "object",
+      "properties": {
+        "allow": {
+          "description": "Permissions granted, such as `terminal.write` and `notify`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Profile": {
+      "description": "A saved way to open a tab.",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "Ask the SSH agent for keys first (`ssh` profiles). Empty: yes.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "args": {
+          "description": "Arguments for the program.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "baud": {
+          "description": "Bits per second (`serial` profiles). Empty: 115200.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "default": null,
+          "minimum": 0
+        },
+        "cwd": {
+          "description": "Starting directory.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "data_bits": {
+          "description": "Data bits, 5 to 8 (`serial` profiles). Empty: 8.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "default": null,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "device": {
+          "description": "Device such as `/dev/ttyUSB0` or `COM3` (`serial` profiles).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "env": {
+          "description": "Extra environment variables.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "flow": {
+          "description": "`none`, `software` or `hardware` (`serial` profiles).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "forwards": {
+          "description": "Ports to forward, each `[bind:]listen:host:port` (`ssh` profiles).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "host": {
+          "description": "Server to connect to (`ssh` profiles).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "identity": {
+          "description": "Private key files to try (`ssh` profiles). Empty: the usual ones in `~/.ssh`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "jump": {
+          "description": "Server to go through first, `[user@]host[:port]` (`ssh` profiles).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "kind": {
+          "description": "Kind of connection; matches a registered module (`local`, `ssh`, ...).",
+          "type": "string",
+          "default": "local"
+        },
+        "parity": {
+          "description": "`none`, `even` or `odd` (`serial` profiles).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "port": {
+          "description": "TCP port (`ssh` profiles). Empty: 22.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "default": null,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "program": {
+          "description": "Program to run (local profiles). Empty: the login shell.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "scheme": {
+          "description": "Color scheme for this profile; the global one when empty.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "stop_bits": {
+          "description": "1 or 2 (`serial` profiles).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "default": null,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "user": {
+          "description": "Login name (`ssh` profiles). Empty: the current user.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "vault_passphrase": {
+          "description": "Name of the vault entry that holds the key passphrase (`ssh` profiles).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "vault_password": {
+          "description": "Name of the vault entry that holds the login password (`ssh` profiles).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "TabPosition": {
+      "description": "Where the tab strip goes.",
+      "oneOf": [
+        {
+          "description": "Above the terminal.",
+          "type": "string",
+          "const": "top"
+        },
+        {
+          "description": "Below the terminal.",
+          "type": "string",
+          "const": "bottom"
+        },
+        {
+          "description": "Left side.",
+          "type": "string",
+          "const": "left"
+        },
+        {
+          "description": "Right side.",
+          "type": "string",
+          "const": "right"
+        }
+      ]
+    },
+    "Terminal": {
+      "description": "Terminal behaviour.",
+      "type": "object",
+      "properties": {
+        "copy_on_select": {
+          "description": "Copy the selection as soon as the mouse is released.",
+          "type": "boolean",
+          "default": false
+        },
+        "cursor": {
+          "description": "Cursor shape: `program` (what the running program asks for), `block`, `beam` or `underline`.",
+          "type": "string",
+          "default": "program"
+        },
+        "cursor_blink": {
+          "description": "Blink the cursor in the focused pane.",
+          "type": "boolean",
+          "default": false
+        },
+        "paste_newlines_as_spaces": {
+          "description": "Turn line breaks in pasted text into spaces.",
+          "type": "boolean",
+          "default": false
+        },
+        "paste_warnings": {
+          "description": "Ask before pasting text with control characters or several lines.",
+          "type": "boolean",
+          "default": true
+        },
+        "right_click_paste": {
+          "description": "Right click pastes (PuTTY style).",
+          "type": "boolean",
+          "default": false
+        },
+        "scrollback": {
+          "description": "Lines of history kept per pane.",
+          "type": "integer",
+          "format": "uint",
+          "default": 100000,
+          "minimum": 0
+        },
+        "trim_paste": {
+          "description": "Remove leading and trailing blank space from pasted text.",
+          "type": "boolean",
+          "default": true
+        },
+        "word_separators": {
+          "description": "Characters that end a word for double click selection (spaces always do).",
+          "type": "string",
+          "default": " ()[]{}'\""
+        },
+        "zmodem": {
+          "description": "Receive files that a program on the far side sends with ZMODEM (`sz`) into the Downloads\nfolder.",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "VaultSettings": {
+      "description": "Vault behaviour.",
+      "type": "object",
+      "properties": {
+        "autolock_minutes": {
+          "description": "Lock the vault after this many idle minutes. 0 keeps it open until you lock it.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 15,
+          "minimum": 0
+        },
+        "use_keychain": {
+          "description": "Keep the passphrase in the system keychain so that unlocking needs no typing.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "Window": {
+      "description": "Window behaviour.",
+      "type": "object",
+      "properties": {
+        "restore_session": {
+          "description": "Restore tabs and panes when the app starts.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "tab_position": {
+          "description": "Tab strip position.",
+          "$ref": "#/$defs/TabPosition",
+          "default": "top"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
