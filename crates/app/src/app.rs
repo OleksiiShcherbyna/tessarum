@@ -5155,6 +5155,33 @@ mod tests {
         assert_eq!(after, vec![ids[1], ids[2], ids[0]]);
     }
 
+    /// `cargo test -p tessarum --release view_cost -- --ignored --nocapture`
+    #[test]
+    #[ignore = "measurement"]
+    fn view_cost() {
+        let (mut app, _) = App::boot();
+        for _ in 0..4 {
+            app.workspace.open_tab("shell");
+        }
+        let size = Size::new(1400.0, 900.0);
+        let t = std::time::Instant::now();
+        for _ in 0..200 {
+            let _ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
+        }
+        println!(
+            "view + layout: {:.2} ms each",
+            t.elapsed().as_secs_f64() * 1000.0 / 200.0
+        );
+        let t = std::time::Instant::now();
+        for _ in 0..2000 {
+            let _ = app.view();
+        }
+        println!(
+            "view alone: {:.3} ms each",
+            t.elapsed().as_secs_f64() * 1000.0 / 2000.0
+        );
+    }
+
     #[test]
     fn a_held_tab_follows_the_pointer() {
         let (mut app, _) = App::boot();
