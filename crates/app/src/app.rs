@@ -881,7 +881,11 @@ impl App {
     }
 
     fn new_tab(&mut self, profile: &str, cwd: Option<PathBuf>) {
-        let (_, pane) = self.workspace.open_tab(profile);
+        let (tab, pane) = self.workspace.open_tab(profile);
+        let colour = self.settings.profile(profile).and_then(|p| p.color.clone());
+        if let Some(i) = self.workspace.tabs().iter().position(|t| t.id == tab) {
+            self.workspace.set_tab_color(i, colour);
+        }
         if let Err(e) = self.spawn_pane(pane, profile, cwd) {
             self.notice = Some(crate::i18n::trf(
                 "Cannot open `{}`: {}",
@@ -1504,6 +1508,12 @@ impl App {
                 if let Some(f) = &mut page.profile_form {
                     *f.field_mut(*key) = v.clone();
                     f.error = None;
+                }
+                return;
+            }
+            S::ProfileAgent(on) => {
+                if let Some(f) = &mut page.profile_form {
+                    f.agent = *on;
                 }
                 return;
             }
@@ -3388,19 +3398,35 @@ impl App {
                 );
             }
         }
-        let own: Vec<_> = all
+        let mut by_group: std::collections::BTreeMap<String, Vec<(String, String, String)>> =
+            std::collections::BTreeMap::new();
+        for entry in all
             .iter()
             .filter(|(n, _, _)| self.settings.config.profiles.contains_key(n))
-            .cloned()
-            .collect();
+        {
+            let group = self
+                .settings
+                .config
+                .profiles
+                .get(&entry.0)
+                .and_then(|p| p.group.clone())
+                .unwrap_or_default();
+            by_group.entry(group).or_default().push(entry.clone());
+        }
         let imported: Vec<_> = all
             .iter()
             .filter(|(n, _, _)| !self.settings.config.profiles.contains_key(n))
             .cloned()
             .collect();
-        if !own.is_empty() {
-            list = list.push(heading("Profiles"));
-            for (n, d, k) in own {
+        for (group, entries) in by_group {
+            list = list.push(if group.is_empty() {
+                heading("Profiles")
+            } else {
+                container(text(group).size(15))
+                    .padding(iced::Padding::ZERO.top(8).left(12))
+                    .into()
+            });
+            for (n, d, k) in entries {
                 list = list.push(row_for(n, d, k, false));
             }
         }

@@ -64,6 +64,8 @@ fn blank() -> Profile {
         vault_password: None,
         vault_passphrase: None,
         jump: None,
+        group: None,
+        color: None,
     }
 }
 

@@ -62,12 +62,14 @@
           "agent": null,
           "args": [],
           "baud": null,
+          "color": null,
           "cwd": null,
           "data_bits": null,
           "device": null,
           "env": {},
           "flow": null,
           "forwards": [],
+          "group": null,
           "host": null,
           "identity": [],
           "jump": null,
@@ -270,6 +272,14 @@
           "default": null,
           "minimum": 0
         },
+        "color": {
+          "description": "Colour of the tabs this profile opens, as `#rrggbb`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "cwd": {
           "description": "Starting directory.",
           "type": [
@@ -320,6 +330,14 @@
           "items": {
             "type": "string"
           }
+        },
+        "group": {
+          "description": "Group the profile is listed under. Empty: the top level.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         },
         "host": {
           "description": "Server to connect to (`ssh` profiles).",

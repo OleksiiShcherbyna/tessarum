@@ -128,6 +128,7 @@ pub enum Msg {
     ProfileEdit(String),
     ProfileField(crate::profile_form::Key, String),
     ProfileSave,
+    ProfileAgent(bool),
     ProfileDelete,
     ProfileCancel,
     HighlightPattern(String),
@@ -272,6 +273,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         | Msg::ProfileEdit(_)
         | Msg::ProfileField(..)
         | Msg::ProfileSave
+        | Msg::ProfileAgent(_)
         | Msg::ProfileDelete
         | Msg::ProfileCancel
         | Msg::HighlightPattern(_)
@@ -872,6 +874,10 @@ fn profile_editor<'a>(
             Key::Jump => &form.jump,
             Key::Device => &form.device,
             Key::Baud => &form.baud,
+            Key::Group => &form.group,
+            Key::Color => &form.color,
+            Key::Env => &form.env,
+            Key::Forwards => &form.forwards,
         };
         let control: Element<'a, Msg> = if key == Key::Scheme {
             pick_list(
@@ -891,6 +897,14 @@ fn profile_editor<'a>(
                 .into()
         };
         col = col.push(setting(fg, crate::i18n::tr(label), "", control));
+    }
+    if form.kind == "ssh" {
+        col = col.push(setting(
+            fg,
+            crate::i18n::tr("Use the SSH agent"),
+            "",
+            iced::widget::toggler(form.agent).on_toggle(Msg::ProfileAgent),
+        ));
     }
     if let Some(e) = &form.error {
         col = col.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
@@ -1541,7 +1555,9 @@ fn page_for<'a>(
                     container(r).padding([6, 8]).width(Fill).into()
                 }
             };
-            let mut own: Vec<Element<'a, Msg>> = Vec::new();
+            // Profiles by group; the ones without a group come first.
+            let mut groups: std::collections::BTreeMap<String, Vec<Element<'a, Msg>>> =
+                std::collections::BTreeMap::new();
             for (name, p) in &config.profiles {
                 let detail = p
                     .host
@@ -1550,13 +1566,16 @@ fn page_for<'a>(
                     .or_else(|| p.device.clone())
                     .unwrap_or_default();
                 if shown(name, &detail) {
-                    own.push(item(
-                        name.clone(),
-                        detail,
-                        p.kind.clone(),
-                        *name == config.default_profile,
-                        true,
-                    ));
+                    groups
+                        .entry(p.group.clone().unwrap_or_default())
+                        .or_default()
+                        .push(item(
+                            name.clone(),
+                            detail,
+                            p.kind.clone(),
+                            *name == config.default_profile,
+                            true,
+                        ));
                 }
             }
             let imported: Vec<Element<'a, Msg>> = extras
@@ -1591,9 +1610,21 @@ fn page_for<'a>(
             .spacing(10)
             .align_y(iced::Center);
             let mut list = Column::new().spacing(6);
-            list = list.push(group_title(crate::i18n::tr("Profiles").into()));
-            for e in own {
-                list = list.push(container(e).padding(iced::Padding::ZERO.left(24)));
+            let mut first = true;
+            for (group, entries) in groups {
+                if !first {
+                    list = list.push(container(text("")).height(8));
+                }
+                first = false;
+                let title = if group.is_empty() {
+                    crate::i18n::tr("Profiles").to_string()
+                } else {
+                    group
+                };
+                list = list.push(group_title(title));
+                for e in entries {
+                    list = list.push(container(e).padding(iced::Padding::ZERO.left(24)));
+                }
             }
             if !imported.is_empty() {
                 list = list.push(container(text("")).height(8));

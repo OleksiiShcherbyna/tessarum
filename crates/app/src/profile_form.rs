@@ -22,6 +22,10 @@ pub enum Key {
     Jump,
     Device,
     Baud,
+    Group,
+    Color,
+    Env,
+    Forwards,
 }
 
 /// What is typed in the editor. Every value is text, as typed.
@@ -43,6 +47,14 @@ pub struct ProfileForm {
     pub jump: String,
     pub device: String,
     pub baud: String,
+    pub group: String,
+    pub color: String,
+    /// `NAME=value`, separated by commas.
+    pub env: String,
+    /// One forward per entry, separated by commas.
+    pub forwards: String,
+    /// SSH: ask the agent for keys first.
+    pub agent: bool,
     pub error: Option<String>,
 }
 
@@ -51,6 +63,7 @@ impl ProfileForm {
     pub fn new(kind: &str) -> Self {
         Self {
             kind: kind.into(),
+            agent: true,
             ..Self::default()
         }
     }
@@ -73,6 +86,16 @@ impl ProfileForm {
             jump: p.jump.clone().unwrap_or_default(),
             device: p.device.clone().unwrap_or_default(),
             baud: p.baud.map(|v| v.to_string()).unwrap_or_default(),
+            group: p.group.clone().unwrap_or_default(),
+            color: p.color.clone().unwrap_or_default(),
+            env: p
+                .env
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect::<Vec<_>>()
+                .join(", "),
+            forwards: p.forwards.join(", "),
+            agent: p.agent.unwrap_or(true),
             error: None,
         }
     }
@@ -93,6 +116,10 @@ impl ProfileForm {
             Key::Jump => &mut self.jump,
             Key::Device => &mut self.device,
             Key::Baud => &mut self.baud,
+            Key::Group => &mut self.group,
+            Key::Color => &mut self.color,
+            Key::Env => &mut self.env,
+            Key::Forwards => &mut self.forwards,
         }
     }
 
@@ -107,7 +134,9 @@ impl ProfileForm {
                 (Key::Identity, "Key files"),
                 (Key::VaultPassword, "Vault entry for the password"),
                 (Key::Jump, "Jump host"),
+                (Key::Forwards, "Port forwards"),
                 (Key::Cwd, "Starting directory"),
+                (Key::Env, "Environment"),
             ]),
             "telnet" => k.extend([(Key::Host, "Host"), (Key::Port, "Port")]),
             "serial" => k.extend([(Key::Device, "Device"), (Key::Baud, "Baud rate")]),
@@ -115,8 +144,11 @@ impl ProfileForm {
                 (Key::Program, "Program"),
                 (Key::Args, "Arguments"),
                 (Key::Cwd, "Starting directory"),
+                (Key::Env, "Environment"),
             ]),
         }
+        k.push((Key::Group, "Group"));
+        k.push((Key::Color, "Tab colour"));
         k.push((Key::Scheme, "Color scheme"));
         k
     }
@@ -144,9 +176,29 @@ impl ProfileForm {
                     .map_err(|_| format!("{what} must be a number.")),
             }
         };
+        let color = opt(&self.color);
+        if let Some(c) = &color
+            && term_config::parse_hex_color(c).is_none()
+        {
+            return Err("The tab colour must look like #0275d8.".into());
+        }
+        let mut env = std::collections::BTreeMap::new();
+        for part in self.env.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            let (k, v) = part
+                .split_once('=')
+                .ok_or("Environment entries look like NAME=value, separated by commas.")?;
+            let k = k.trim();
+            if k.is_empty() || k.contains(char::is_whitespace) {
+                return Err("An environment name cannot be empty or contain spaces.".into());
+            }
+            env.insert(k.to_string(), v.trim().to_string());
+        }
         let mut p = Profile {
             kind: self.kind.clone(),
             scheme: opt(&self.scheme),
+            group: opt(&self.group),
+            color,
+            env,
             ..Profile::default()
         };
         match self.kind.as_str() {
@@ -172,6 +224,14 @@ impl ProfileForm {
                         .collect();
                     p.vault_password = opt(&self.vault_password);
                     p.jump = opt(&self.jump);
+                    p.agent = (!self.agent).then_some(false);
+                    p.forwards = self
+                        .forwards
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(String::from)
+                        .collect();
                     p.cwd = opt(&self.cwd);
                 }
             }
@@ -244,6 +304,25 @@ mod tests {
         let back = ProfileForm::from_profile("zsh", &p);
         assert_eq!(back.args, "-l -i");
         assert_eq!(back.build(&[]).expect("again").1, p);
+    }
+
+    #[test]
+    fn group_colour_and_environment_are_kept_and_checked() {
+        let mut f = ProfileForm::new("local");
+        f.name = "dev".into();
+        f.group = "Work".into();
+        f.color = "#0275d8".into();
+        f.env = "A=1, B = two".into();
+        let (_, p) = f.build(&[]).expect("valid");
+        assert_eq!(p.group.as_deref(), Some("Work"));
+        assert_eq!(p.env.get("B").map(String::as_str), Some("two"));
+        let back = ProfileForm::from_profile("dev", &p);
+        assert_eq!(back.build(&[]).expect("again").1, p);
+        f.color = "blue".into();
+        assert!(f.build(&[]).expect_err("colour").contains("colour"));
+        f.color.clear();
+        f.env = "oops".into();
+        assert!(f.build(&[]).expect_err("env").contains("NAME=value"));
     }
 
     #[test]

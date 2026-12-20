@@ -98,6 +98,12 @@ pub struct Profile {
     /// Server to go through first, `[user@]host[:port]` (`ssh` profiles).
     #[serde(default)]
     pub jump: Option<String>,
+    /// Group the profile is listed under. Empty: the top level.
+    #[serde(default)]
+    pub group: Option<String>,
+    /// Colour of the tabs this profile opens, as `#rrggbb`.
+    #[serde(default)]
+    pub color: Option<String>,
 }
 
 fn local() -> String {
@@ -349,6 +355,8 @@ impl Profile {
             vault_password: None,
             vault_passphrase: None,
             jump: None,
+            group: None,
+            color: None,
         }
     }
 }
@@ -380,6 +388,8 @@ impl Default for Config {
                 vault_password: None,
                 vault_passphrase: None,
                 jump: None,
+                group: None,
+                color: None,
             },
         );
         Self {
@@ -471,6 +481,16 @@ impl Config {
                     known_schemes.join(", ")
                 ),
             );
+        }
+        for (name, p) in &self.profiles {
+            if let Some(c) = &p.color
+                && parse_hex_color(c).is_none()
+            {
+                bad(
+                    &format!("profiles.{name}.color"),
+                    format!("`{c}` is not a colour like #0275d8"),
+                );
+            }
         }
         for (i, r) in self.highlight.iter().enumerate() {
             if parse_hex_color(&r.color).is_none() {

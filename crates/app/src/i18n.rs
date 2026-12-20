@@ -472,6 +472,15 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Refresh", "Обновить", "Оновити"),
     ("Create directory", "Создать каталог", "Створити каталог"),
     ("Delete?", "Удалить?", "Видалити?"),
+    ("Group", "Группа", "Група"),
+    ("Tab colour", "Цвет вкладки", "Колір вкладки"),
+    ("Environment", "Переменные окружения", "Змінні середовища"),
+    ("Port forwards", "Проброс портов", "Проброс портів"),
+    (
+        "Use the SSH agent",
+        "Использовать SSH-агент",
+        "Використовувати SSH-агент",
+    ),
     ("Tab width", "Ширина вкладок", "Ширина вкладок"),
     (
         "fill shares the strip, fixed gives every tab the same width, dynamic fits the title.",
