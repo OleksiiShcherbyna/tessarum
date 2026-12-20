@@ -10,5 +10,5 @@ mod snapshot;
 
 pub use error::{Error, Result};
 pub use palette::{Palette, Rgb};
-pub use session::{Session, SessionConfig, SessionEvent};
+pub use session::{MAX_MATCHES, Match, Session, SessionConfig, SessionEvent};
 pub use snapshot::{Attrs, Cell, Cursor, CursorShape, Modes, Snapshot};

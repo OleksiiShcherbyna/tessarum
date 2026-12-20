@@ -13,5 +13,6 @@ workspace = true
 [dependencies]
 alacritty_terminal.workspace = true
 portable-pty.workspace = true
+sysinfo.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

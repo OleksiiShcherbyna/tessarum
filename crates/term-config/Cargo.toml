@@ -9,3 +9,11 @@ description = "Tessarum: term-config"
 
 [lints]
 workspace = true
+
+[dependencies]
+dirs.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

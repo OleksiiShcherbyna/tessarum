@@ -160,3 +160,64 @@ fn selection_text_comes_from_screen_and_history() {
     assert!(s.text_in_range((1, 5), (0, 0)).is_ok());
     assert!(s.text_in_range((-9999, 0), (9999, 9999)).is_ok());
 }
+
+#[test]
+fn search_finds_matches_in_history_and_screen() {
+    let s = sh("seq 1 30; printf 'Needle and needle 日本 needle'");
+    let (_, _) = finish(&s);
+    let hits = s.search("needle", false).expect("search");
+    assert_eq!(hits.len(), 3, "{hits:?}");
+    assert!(hits.iter().all(|m| m.end_col - m.start_col == 5));
+    let exact = s.search("needle", true).expect("search");
+    assert_eq!(exact.len(), 2);
+    // History is searched too, and positions are usable with text_in_range.
+    let one = s.search("\n", false).expect("search");
+    assert!(one.is_empty());
+    let hist = s.search("2", true).expect("search");
+    assert!(hist.iter().any(|m| m.line < 0), "{hist:?}");
+    let m = hits[0];
+    let text = s
+        .text_in_range((m.line, m.start_col), (m.line, m.end_col))
+        .expect("text");
+    assert_eq!(text.to_lowercase(), "needle");
+    assert!(s.search("", false).expect("search").is_empty());
+}
+
+#[test]
+fn search_columns_account_for_wide_characters() {
+    let s = sh("printf '日本x'");
+    let (_, _) = finish(&s);
+    let hits = s.search("x", true).expect("search");
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].start_col, 4);
+}
+
+#[test]
+fn scroll_to_line_puts_a_history_line_in_view() {
+    let s = sh("seq 1 100");
+    let (_, _) = finish(&s);
+    let hit = s.search("7", true).expect("search")[0];
+    s.scroll_to_line(hit.line).expect("scroll");
+    let snap = s.snapshot().expect("snapshot");
+    let row = hit.line + snap.display_offset as i32;
+    assert!((0..snap.rows as i32).contains(&row), "row {row}");
+    s.scroll_to_line(0).expect("scroll");
+    assert_eq!(s.snapshot().expect("snapshot").display_offset, 0);
+}
+
+#[test]
+fn cwd_follows_the_shell() {
+    let dir = std::env::temp_dir().canonicalize().expect("tmp");
+    let s = Session::spawn(SessionConfig {
+        program: Some("/bin/sh".into()),
+        args: vec!["-c".into(), "sleep 5".into()],
+        cwd: Some(dir.clone()),
+        ..SessionConfig::default()
+    })
+    .expect("spawn");
+    let got = (0..50).find_map(|_| {
+        std::thread::sleep(Duration::from_millis(40));
+        s.cwd()
+    });
+    assert_eq!(got.and_then(|p| p.canonicalize().ok()), Some(dir));
+}

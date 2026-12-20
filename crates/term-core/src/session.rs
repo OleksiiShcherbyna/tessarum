@@ -116,6 +116,20 @@ impl Dimensions for Size {
     }
 }
 
+/// The most matches [`Session::search`] returns.
+pub const MAX_MATCHES: usize = 10_000;
+
+/// A place where search text was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Match {
+    /// Line: 0 is the top of the live screen, history is negative.
+    pub line: i32,
+    /// First column.
+    pub start_col: usize,
+    /// Last column (inclusive).
+    pub end_col: usize,
+}
+
 /// A terminal session. Dropping it kills the child process.
 pub struct Session {
     term: Arc<Mutex<Term<Listener>>>,
@@ -125,6 +139,7 @@ pub struct Session {
     events: Mutex<Receiver<SessionEvent>>,
     palette: Palette,
     reader: Option<JoinHandle<()>>,
+    pid: Option<u32>,
 }
 
 fn default_program() -> String {
@@ -198,6 +213,7 @@ impl Session {
             },
             listener,
         )));
+        let pid = child.process_id();
         let child = Arc::new(Mutex::new(child));
 
         let reader_term = Arc::clone(&term);
@@ -238,6 +254,7 @@ impl Session {
             events: Mutex::new(events),
             palette: config.palette,
             reader: Some(handle),
+            pid,
         })
     }
 
@@ -307,6 +324,97 @@ impl Session {
             (b, a)
         };
         Ok(term.bounds_to_string(start, end))
+    }
+
+    /// Where the program is working now (the shell's current directory), if the system tells.
+    pub fn cwd(&self) -> Option<std::path::PathBuf> {
+        use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+        let pid = Pid::from_u32(self.pid?);
+        let mut system = System::new().ok()?;
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[pid]),
+            true,
+            ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always),
+        );
+        system.process(pid)?.cwd().map(std::path::Path::to_path_buf)
+    }
+
+    /// Finds `query` in the scrollback and on screen, top to bottom. Matches never span lines.
+    /// At most [`MAX_MATCHES`] are returned.
+    pub fn search(&self, query: &str, case_sensitive: bool) -> Result<Vec<Match>> {
+        use alacritty_terminal::index::{Column, Line};
+        let fold = |c: char| {
+            if case_sensitive {
+                c
+            } else {
+                c.to_lowercase().next().unwrap_or(c)
+            }
+        };
+        let needle: Vec<char> = query.chars().map(fold).collect();
+        if needle.is_empty() {
+            return Ok(Vec::new());
+        }
+        let term = lock(&self.term)?;
+        let grid = term.grid();
+        let lo = -(term.history_size() as i32);
+        let hi = term.screen_lines() as i32 - 1;
+        let mut found = Vec::new();
+        for line in lo..=hi {
+            let mut chars = Vec::new();
+            let mut cols = Vec::new();
+            for col in 0..term.columns() {
+                let cell = &grid[Line(line)][Column(col)];
+                if cell
+                    .flags
+                    .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+                {
+                    continue;
+                }
+                chars.push(fold(if cell.c == '\0' { ' ' } else { cell.c }));
+                cols.push((
+                    col,
+                    if cell.flags.contains(Flags::WIDE_CHAR) {
+                        col + 1
+                    } else {
+                        col
+                    },
+                ));
+            }
+            let mut i = 0;
+            while i + needle.len() <= chars.len() {
+                if chars[i..i + needle.len()] == needle[..] {
+                    found.push(Match {
+                        line,
+                        start_col: cols[i].0,
+                        end_col: cols[i + needle.len() - 1].1,
+                    });
+                    if found.len() >= MAX_MATCHES {
+                        return Ok(found);
+                    }
+                    i += needle.len();
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// Brings `line` (0 = top of the live screen, history negative) into view: history lines are
+    /// centred, as far as the history allows; live lines mean "scroll to the bottom".
+    pub fn scroll_to_line(&self, line: i32) -> Result<()> {
+        let mut term = lock(&self.term)?;
+        let rows = term.screen_lines() as i32;
+        let history = term.history_size() as i32;
+        // Lines on the live screen are already in view; only history needs scrolling.
+        let wanted = if line >= 0 {
+            0
+        } else {
+            (rows / 2 - line).clamp(0, history)
+        };
+        term.scroll_display(Scroll::Bottom);
+        term.scroll_display(Scroll::Delta(wanted));
+        Ok(())
     }
 
     /// Copies the visible screen.

@@ -30,3 +30,7 @@ term-ui = { path = "crates/term-ui" }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 serde = { version = "1", features = ["derive"] }
 toml = "1"
+dirs = "7"
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+tempfile = "3"
+term-config = { path = "crates/term-config" }
