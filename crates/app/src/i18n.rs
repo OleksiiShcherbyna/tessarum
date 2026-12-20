@@ -353,6 +353,9 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Сбросить по умолчанию",
         "Скинути до типових",
     ),
+    ("Display", "Отображение", "Відображення"),
+    ("Mouse and paste", "Мышь и вставка", "Миша і вставлення"),
+    ("Text and cursor", "Текст и курсор", "Текст і курсор"),
     ("Tab width", "Ширина вкладок", "Ширина вкладок"),
     (
         "fill shares the strip, fixed gives every tab the same width, dynamic fits the title.",

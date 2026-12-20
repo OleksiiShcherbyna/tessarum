@@ -5,7 +5,6 @@
 
 use iced::widget::{
     Column, button, column, container, pick_list, row, scrollable, text, text_editor, text_input,
-    toggler,
 };
 use iced::{Background, Border, Color, Element, Fill, Font, Length, Theme};
 use term_config::{Config, TabPosition};
@@ -412,6 +411,46 @@ fn autolock_label(minutes: u32) -> String {
     } else {
         format!("{minutes} minutes")
     }
+}
+
+/// A switch whose off state stays readable: a dark track with an accent knob, the way the
+/// reference draws it. On, the track takes the accent and the knob goes white.
+fn toggler<'a>(is_checked: bool) -> iced::widget::Toggler<'a, Msg> {
+    iced::widget::toggler(is_checked).style(|theme: &Theme, status| {
+        use iced::widget::toggler::Status;
+        let p = theme.palette();
+        let on = matches!(
+            status,
+            Status::Active { is_toggled: true }
+                | Status::Hovered { is_toggled: true }
+                | Status::Disabled { is_toggled: true }
+        );
+        iced::widget::toggler::Style {
+            background: Background::Color(if on {
+                p.primary
+            } else {
+                Color {
+                    a: 0.35,
+                    ..Color::BLACK
+                }
+            }),
+            background_border_width: 0.0,
+            background_border_color: Color::TRANSPARENT,
+            foreground: Background::Color(if on { Color::WHITE } else { p.primary }),
+            foreground_border_width: 0.0,
+            foreground_border_color: Color::TRANSPARENT,
+            text_color: None,
+            border_radius: None,
+            padding_ratio: 0.1,
+        }
+    })
+}
+
+/// A heading that groups the settings under it, like the reference's section titles.
+fn group<'a>(title: &'static str) -> Element<'a, Msg> {
+    container(text(crate::i18n::tr(title)).size(20))
+        .padding(iced::Padding::ZERO.top(18))
+        .into()
 }
 
 fn setting<'a>(
@@ -852,6 +891,7 @@ fn page_for<'a>(
         .spacing(12)
         .into(),
         Section::Terminal => column![
+            group("Display"),
             setting(
                 fg,
                 "Scrollback",
@@ -863,6 +903,7 @@ fn page_for<'a>(
                 )
                 .width(140),
             ),
+            group("Mouse and paste"),
             setting(
                 fg,
                 "Copy on select",
@@ -893,6 +934,7 @@ fn page_for<'a>(
                 "Keeps a pasted multi-line command on one line.",
                 toggler(t.paste_newlines_as_spaces).on_toggle(Msg::PasteNewlines),
             ),
+            group("Text and cursor"),
             setting(
                 fg,
                 "Text padding",

@@ -2686,7 +2686,7 @@ impl App {
                         None => bar(accent.unwrap_or(if activity {
                             Color { a: 0.25, ..fg }
                         } else {
-                            Color::TRANSPARENT
+                            Color { a: 0.12, ..fg }
                         }))
                         .into(),
                     },
