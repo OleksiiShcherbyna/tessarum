@@ -71,6 +71,24 @@ pub struct Profile {
     /// Ports to forward, each `[bind:]listen:host:port` (`ssh` profiles).
     #[serde(default)]
     pub forwards: Vec<String>,
+    /// Device such as `/dev/ttyUSB0` or `COM3` (`serial` profiles).
+    #[serde(default)]
+    pub device: Option<String>,
+    /// Bits per second (`serial` profiles). Empty: 115200.
+    #[serde(default)]
+    pub baud: Option<u32>,
+    /// Data bits, 5 to 8 (`serial` profiles). Empty: 8.
+    #[serde(default)]
+    pub data_bits: Option<u8>,
+    /// `none`, `even` or `odd` (`serial` profiles).
+    #[serde(default)]
+    pub parity: Option<String>,
+    /// 1 or 2 (`serial` profiles).
+    #[serde(default)]
+    pub stop_bits: Option<u8>,
+    /// `none`, `software` or `hardware` (`serial` profiles).
+    #[serde(default)]
+    pub flow: Option<String>,
 }
 
 fn local() -> String {
@@ -194,6 +212,12 @@ impl Default for Config {
                 identity: Vec::new(),
                 agent: None,
                 forwards: Vec::new(),
+                device: None,
+                baud: None,
+                data_bits: None,
+                parity: None,
+                stop_bits: None,
+                flow: None,
             },
         );
         Self {

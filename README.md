@@ -74,6 +74,15 @@ forwards = ["8080:localhost:80"]   # local port 8080 reaches port 80 on the serv
 
 The first connection shows the server's fingerprint and asks; a changed key is refused. Passwords and passphrases are typed into the terminal and never stored. Jump hosts, SFTP and more toolbar buttons are next.
 
+## Serial ports
+
+```toml
+[profiles.board]
+kind = "serial"
+device = "/dev/ttyUSB0"   # COM3 on Windows, /dev/cu.usbserial-... on macOS
+baud = 115200             # also: data_bits, parity, stop_bits, flow
+```
+
 ## Credits
 
 Bundled fonts: Source Sans 3 (SIL OFL 1.1, Adobe) and Symbols Nerd Font Mono (Nerd Fonts project). See `crates/app/assets/fonts/NOTICE.txt`.

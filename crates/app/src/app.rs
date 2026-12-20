@@ -319,6 +319,9 @@ impl App {
         {
             notice = Some(format!("Cannot load the SSH module: {e}"));
         }
+        if let Err(e) = registry.load(&term_serial::SerialModule) {
+            notice = Some(format!("Cannot load the serial module: {e}"));
+        }
         let (settings, problems) = match &paths {
             Some(p) => {
                 let l = load(p, None);
@@ -503,6 +506,24 @@ impl App {
                 toml::Value::Array(cfg.forwards.iter().map(|f| f.clone().into()).collect()),
             );
         }
+        for (key, val) in [
+            ("device", cfg.device.clone().map(toml::Value::from)),
+            ("baud", cfg.baud.map(|v| toml::Value::from(i64::from(v)))),
+            (
+                "data_bits",
+                cfg.data_bits.map(|v| toml::Value::from(i64::from(v))),
+            ),
+            ("parity", cfg.parity.clone().map(toml::Value::from)),
+            (
+                "stop_bits",
+                cfg.stop_bits.map(|v| toml::Value::from(i64::from(v))),
+            ),
+            ("flow", cfg.flow.clone().map(toml::Value::from)),
+        ] {
+            if let Some(v) = val {
+                settings.insert(key.into(), v);
+            }
+        }
         if let Some(b) = cfg.agent {
             settings.insert("agent".into(), b.into());
         }
@@ -539,19 +560,25 @@ impl App {
                 selection: None,
                 profile: profile.to_string(),
                 kind: cfg.kind.clone(),
-                label: cfg.host.as_ref().map(|h| {
-                    let user = cfg
-                        .user
-                        .clone()
-                        .or_else(|| std::env::var("USER").ok())
-                        .unwrap_or_default();
-                    let at = if user.is_empty() {
-                        String::new()
-                    } else {
-                        format!("{user}@")
-                    };
-                    format!("{at}{h}:{}", cfg.port.unwrap_or(22))
-                }),
+                label: cfg
+                    .device
+                    .as_ref()
+                    .map(|d| format!("{d} · {} baud", cfg.baud.unwrap_or(115_200)))
+                    .or_else(|| {
+                        cfg.host.as_ref().map(|h| {
+                            let user = cfg
+                                .user
+                                .clone()
+                                .or_else(|| std::env::var("USER").ok())
+                                .unwrap_or_default();
+                            let at = if user.is_empty() {
+                                String::new()
+                            } else {
+                                format!("{user}@")
+                            };
+                            format!("{at}{h}:{}", cfg.port.unwrap_or(22))
+                        })
+                    }),
                 ended: false,
             },
         );
