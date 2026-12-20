@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used)]
 #![cfg(unix)]
 //! Runs real programs on a PTY and checks what ends up on screen.
 
