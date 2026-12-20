@@ -2661,8 +2661,8 @@ impl App {
             .panes
             .get(&tab.active)
             .is_some_and(|p| p.kind == "ssh" && !p.ended);
-        let item = |label: &str, action: TabAction| -> Element<'_, Msg> {
-            button(text(label.to_string()).size(13))
+        let item = |label: &'static str, action: TabAction| -> Element<'_, Msg> {
+            button(text(crate::i18n::tr(label)).size(13))
                 .width(Fill)
                 .padding([5, 10])
                 .style(button::text)
@@ -2708,7 +2708,7 @@ impl App {
             let _ = name;
         }
         swatches = swatches.push(
-            button(text("none").size(11))
+            button(text(crate::i18n::tr("none")).size(11))
                 .padding([0, 6])
                 .style(button::text)
                 .on_press(Msg::TabAction(index, TabAction::Color(None))),
@@ -2721,7 +2721,9 @@ impl App {
                 if tab.pinned { "Unpin" } else { "Pin" },
                 TabAction::TogglePin,
             ));
-        col = col.push(text("Color").size(11).color(MUTED)).push(swatches);
+        col = col
+            .push(text(crate::i18n::tr("Color")).size(11).color(MUTED))
+            .push(swatches);
         if is_ssh {
             col = col
                 .push(line())

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Interface languages: English, Russian and Ukrainian (`[appearance] language = "auto" | "en" | "ru" | "uk"`, Settings, Appearance, Language). Auto follows the system. Settings pages, the sidebar, search and the connection strip are translated; text without a translation shows in English until the next steps cover it.
+- Interface languages: English, Russian and Ukrainian (`[appearance] language = "auto" | "en" | "ru" | "uk"`, Settings, Appearance, Language). Auto follows the system. Settings pages with their hints, the sidebar, search, the tab menu and the connection strip are translated; other text shows in English until later steps cover it.
 - Status bar (Settings, Window, off by default; `[window] status_bar`): profile and connection on the left, grid size and state on the right.
 - Settings sit on cards (soft lift, hairline edge, radius 8) with more air between them.
 - Settings search: a box at the top of the sidebar finds settings by title, config key or section name; a click opens the page. A test keeps the search list and the pages in step.
