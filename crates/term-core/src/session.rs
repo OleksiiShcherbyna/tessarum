@@ -122,7 +122,7 @@ pub struct Session {
     writer: SharedWriter,
     master: Mutex<Box<dyn MasterPty + Send>>,
     child: Arc<Mutex<Box<dyn portable_pty::Child + Send + Sync>>>,
-    events: Receiver<SessionEvent>,
+    events: Mutex<Receiver<SessionEvent>>,
     palette: Palette,
     reader: Option<JoinHandle<()>>,
 }
@@ -235,7 +235,7 @@ impl Session {
             writer,
             master: Mutex::new(pair.master),
             child,
-            events,
+            events: Mutex::new(events),
             palette: config.palette,
             reader: Some(handle),
         })
@@ -281,12 +281,32 @@ impl Session {
 
     /// The next pending event, if any.
     pub fn try_event(&self) -> Option<SessionEvent> {
-        self.events.try_recv().ok()
+        self.events.lock().ok()?.try_recv().ok()
     }
 
     /// Waits up to `timeout` for the next event.
     pub fn wait_event(&self, timeout: std::time::Duration) -> Option<SessionEvent> {
-        self.events.recv_timeout(timeout).ok()
+        self.events.lock().ok()?.recv_timeout(timeout).ok()
+    }
+
+    /// The text between two points, for copying a selection. Points are `(line, column)` where
+    /// line 0 is the top of the live screen and history has negative lines; they may come in any
+    /// order and are clamped to the grid.
+    pub fn text_in_range(&self, a: (i32, usize), b: (i32, usize)) -> Result<String> {
+        use alacritty_terminal::index::{Column, Line, Point};
+        let term = lock(&self.term)?;
+        let lo = -(term.history_size() as i32);
+        let hi = term.screen_lines() as i32 - 1;
+        let last_col = term.columns().saturating_sub(1);
+        let clamp =
+            |(l, c): (i32, usize)| Point::new(Line(l.clamp(lo, hi)), Column(c.min(last_col)));
+        let (a, b) = (clamp(a), clamp(b));
+        let (start, end) = if (a.line.0, a.column.0) <= (b.line.0, b.column.0) {
+            (a, b)
+        } else {
+            (b, a)
+        };
+        Ok(term.bounds_to_string(start, end))
     }
 
     /// Copies the visible screen.

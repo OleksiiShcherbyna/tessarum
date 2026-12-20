@@ -1,6 +1,7 @@
 name: macOS app
 # Builds Tessarum.app and a .dmg on an Apple Silicon runner and keeps them as a downloadable
 # artifact (Actions -> the run -> Artifacts). Manual only: the macOS runners are few.
+# For Intel use runner macos-15-intel; `Build GUI` builds every platform at once.
 on:
   workflow_dispatch:
     inputs:

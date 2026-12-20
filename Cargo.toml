@@ -24,3 +24,7 @@ alacritty_terminal = "0.26"
 portable-pty = "0.9"
 thiserror = "2"
 tracing = "0.1"
+iced = { version = "0.14", default-features = false, features = ["advanced", "advanced-shaping", "wgpu", "tiny-skia", "canvas", "tokio", "thread-pool", "x11", "wayland", "crisp", "web-colors"] }
+term-core = { path = "crates/term-core" }
+term-ui = { path = "crates/term-ui" }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

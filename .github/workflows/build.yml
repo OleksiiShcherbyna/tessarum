@@ -1,0 +1,47 @@
+name: Build GUI
+# Builds the window for every desktop platform and CPU: Windows, Linux and macOS, x86_64 and arm64.
+# Manual; the files appear under the run's Artifacts. macOS gets a .app in a .dmg, the rest a zip.
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, os: ubuntu-24.04 }
+          - { name: linux-arm64, os: ubuntu-24.04-arm }
+          - { name: macos-arm64, os: macos-latest }
+          - { name: macos-x86_64, os: macos-15-intel }
+          - { name: windows-x86_64, os: windows-latest }
+          - { name: windows-arm64, os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq pkg-config libxkbcommon-dev libwayland-dev libx11-xcb-dev libvulkan-dev
+      - name: macOS app
+        if: runner.os == 'macOS'
+        run: cargo xtask mac
+      - name: Other platforms
+        if: runner.os != 'macOS'
+        run: cargo build --release --locked -p tessarum
+      - name: Pack
+        shell: bash
+        run: |
+          mkdir -p out
+          v=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          case "${{ runner.os }}" in
+            macOS) cp dist/Tessarum-*-macos-*.dmg out/ ;;
+            Windows) 7z a "out/Tessarum-$v-${{ matrix.name }}.zip" ./target/release/tessarum.exe ;;
+            Linux) tar czf "out/Tessarum-$v-${{ matrix.name }}.tar.gz" -C target/release tessarum ;;
+          esac
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Tessarum-${{ matrix.name }}
+          path: out/*
+          retention-days: 30

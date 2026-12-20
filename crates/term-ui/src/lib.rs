@@ -1,1 +1,13 @@
-//! Window, tabs, panes, themes and the terminal widget.
+//! Window pieces: the terminal widget, keyboard/mouse encoding, selection and paste protection.
+
+#![cfg_attr(test, allow(clippy::expect_used))]
+
+pub mod input;
+mod metrics;
+pub mod paste_guard;
+pub mod selection;
+mod view;
+
+pub use metrics::CellMetrics;
+pub use selection::Selection;
+pub use view::{Message, TerminalView};

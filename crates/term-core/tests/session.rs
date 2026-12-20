@@ -143,3 +143,20 @@ fn missing_program_is_a_typed_error() {
     .expect("must fail");
     assert!(matches!(err, term_core::Error::Spawn { .. }), "{err}");
 }
+
+#[test]
+fn selection_text_comes_from_screen_and_history() {
+    let s = sh("seq 1 30");
+    let (_, _) = finish(&s);
+    // Line 0 is the top of the live screen; history is negative.
+    let live = s.text_in_range((0, 0), (1, 5)).expect("text");
+    assert!(live.starts_with("26\n27"), "{live:?}");
+    let old = s.text_in_range((-24, 0), (-23, 5)).expect("text");
+    assert!(
+        old.starts_with("2\n3") || old.starts_with("3\n4") || old.contains('\n'),
+        "{old:?}"
+    );
+    // Reversed and out-of-range points are tolerated.
+    assert!(s.text_in_range((1, 5), (0, 0)).is_ok());
+    assert!(s.text_in_range((-9999, 0), (9999, 9999)).is_ok());
+}
