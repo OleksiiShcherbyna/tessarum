@@ -3179,6 +3179,7 @@ impl App {
                 },
                 cursor_on: self.blink_on || !t.cursor_blink,
                 word_separators: &t.word_separators,
+                weights: font_weights(&self.settings.config.appearance),
                 matches,
                 current_match: current,
             };
@@ -3423,6 +3424,24 @@ fn progress_bar(report: term_core::ProgressReport, bg: Color) -> Element<'static
         part(Color::TRANSPARENT).width(Length::FillPortion(1000u16.saturating_sub(done).max(1))),
     ]
     .into()
+}
+
+/// The weights for ordinary and bold terminal text.
+fn font_weights(a: &term_config::Appearance) -> (iced::font::Weight, iced::font::Weight) {
+    use iced::font::Weight;
+    let normal = match a.font_weight.as_str() {
+        "light" => Weight::Light,
+        "medium" => Weight::Medium,
+        "semibold" => Weight::Semibold,
+        _ => Weight::Normal,
+    };
+    let bold = match a.bold_weight.as_str() {
+        "semibold" => Weight::Semibold,
+        "extrabold" => Weight::ExtraBold,
+        "black" => Weight::Black,
+        _ => Weight::Bold,
+    };
+    (normal, bold)
 }
 
 /// Whether a notice reports a failure (it then stays until clicked).

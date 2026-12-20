@@ -67,6 +67,8 @@ pub struct TerminalView<'a> {
     pub cursor_on: bool,
     /// Characters that end a word.
     pub word_separators: &'a str,
+    /// Weight of ordinary text and of bold text.
+    pub weights: (iced::font::Weight, iced::font::Weight),
     /// Search matches to highlight.
     pub matches: &'a [term_core::Match],
     /// The match search is on now.
@@ -557,9 +559,11 @@ impl TerminalView<'_> {
         cell: &term_core::Cell,
     ) {
         let mut font = self.font;
-        if cell.attrs.bold {
-            font.weight = iced::font::Weight::Bold;
-        }
+        font.weight = if cell.attrs.bold {
+            self.weights.1
+        } else {
+            self.weights.0
+        };
         if cell.attrs.italic {
             font.style = iced::font::Style::Italic;
         }

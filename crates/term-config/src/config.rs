@@ -126,6 +126,10 @@ pub struct Appearance {
     pub language: String,
     /// Extra space between lines, in points (0 to 12).
     pub line_padding: f32,
+    /// Weight of ordinary text: `light`, `normal`, `medium` or `semibold`.
+    pub font_weight: String,
+    /// Weight of bold text: `semibold`, `bold`, `extrabold` or `black`.
+    pub bold_weight: String,
 }
 
 impl Default for Appearance {
@@ -140,6 +144,8 @@ impl Default for Appearance {
             ligatures: true,
             language: "auto".into(),
             line_padding: 0.0,
+            font_weight: "normal".into(),
+            bold_weight: "bold".into(),
         }
     }
 }
@@ -433,6 +439,24 @@ impl Config {
                     "no color scheme `{}`; available: {}",
                     a.scheme,
                     known_schemes.join(", ")
+                ),
+            );
+        }
+        if !["light", "normal", "medium", "semibold"].contains(&a.font_weight.as_str()) {
+            bad(
+                "appearance.font_weight",
+                format!(
+                    "`{}` is not one of light, normal, medium, semibold",
+                    a.font_weight
+                ),
+            );
+        }
+        if !["semibold", "bold", "extrabold", "black"].contains(&a.bold_weight.as_str()) {
+            bad(
+                "appearance.bold_weight",
+                format!(
+                    "`{}` is not one of semibold, bold, extrabold, black",
+                    a.bold_weight
                 ),
             );
         }

@@ -4,6 +4,7 @@
 
 - Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).
+- Text weight: `[appearance] font_weight` (light, normal, medium, semibold) and `bold_weight` (semibold, bold, extrabold, black).
 - Progress on tabs: programs that report progress (OSC 9;4: package managers, build tools, copiers) fill a thin bar under their tab; busy, error and warning states have their own look.
 - Tab width: `[window] tab_width = "fill" | "fixed" | "dynamic"`.
 - "Reset to defaults" on the Appearance, Terminal and Window pages.

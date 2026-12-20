@@ -118,6 +118,8 @@ pub enum Msg {
     TabWidth(String),
     ResetSection,
     LinePadding(String),
+    FontWeight(String),
+    BoldWeight(String),
     Language(String),
     Open(Section),
     VaultKeychain(bool),
@@ -206,6 +208,8 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
     match msg {
         Msg::Scheme(s) => config.appearance.scheme = s.clone(),
         Msg::StatusBar(v) => config.window.status_bar = *v,
+        Msg::FontWeight(v) => config.appearance.font_weight = v.clone(),
+        Msg::BoldWeight(v) => config.appearance.bold_weight = v.clone(),
         Msg::LinePadding(v) => {
             config.appearance.line_padding = v.parse().unwrap_or(0.0_f32).clamp(0.0, 12.0);
         }
@@ -304,6 +308,11 @@ pub const INDEX: &[(Section, &str, &str)] = &[
         Section::Appearance,
         "Language",
         "language locale russian ukrainian english",
+    ),
+    (
+        Section::Appearance,
+        "Text weight",
+        "font_weight bold_weight light bold",
     ),
     (
         Section::Appearance,
@@ -809,6 +818,26 @@ fn page_for<'a>(
                     Msg::Language,
                 )
                 .width(120),
+            ),
+            setting(
+                fg,
+                "Text weight",
+                "How heavy ordinary text is, and how heavy bold text is.",
+                row![
+                    pick_list(
+                        ["light", "normal", "medium", "semibold"].map(String::from).to_vec(),
+                        Some(a.font_weight.clone()),
+                        Msg::FontWeight,
+                    )
+                    .width(110),
+                    pick_list(
+                        ["semibold", "bold", "extrabold", "black"].map(String::from).to_vec(),
+                        Some(a.bold_weight.clone()),
+                        Msg::BoldWeight,
+                    )
+                    .width(110),
+                ]
+                .spacing(8),
             ),
             setting(
                 fg,

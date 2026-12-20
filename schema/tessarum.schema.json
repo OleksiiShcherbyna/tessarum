@@ -8,8 +8,10 @@
       "description": "Look and fonts.",
       "$ref": "#/$defs/Appearance",
       "default": {
+        "bold_weight": "bold",
         "font_family": "",
         "font_size": 14.0,
+        "font_weight": "normal",
         "language": "auto",
         "ligatures": true,
         "line_padding": 0.0,
@@ -121,6 +123,11 @@
       "description": "Look and fonts.",
       "type": "object",
       "properties": {
+        "bold_weight": {
+          "description": "Weight of bold text: `semibold`, `bold`, `extrabold` or `black`.",
+          "type": "string",
+          "default": "bold"
+        },
         "font_family": {
           "description": "Font family; empty means the system monospace font.",
           "type": "string",
@@ -131,6 +138,11 @@
           "type": "number",
           "format": "float",
           "default": 14.0
+        },
+        "font_weight": {
+          "description": "Weight of ordinary text: `light`, `normal`, `medium` or `semibold`.",
+          "type": "string",
+          "default": "normal"
         },
         "language": {
           "description": "Interface language: `auto` (the system's), `en`, `ru` or `uk`.",
