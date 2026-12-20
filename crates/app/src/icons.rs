@@ -35,6 +35,7 @@ pub enum Icon {
     Server,
     Palette,
     Check,
+    Highlighter,
 }
 
 impl Icon {
@@ -67,6 +68,7 @@ impl Icon {
             Icon::Server => '\u{f233}',
             Icon::Palette => '\u{f043}',
             Icon::Check => '\u{f00c}',
+            Icon::Highlighter => '\u{f040}',
         }
     }
 }

@@ -20,6 +20,7 @@ pub enum Section {
     Appearance,
     Terminal,
     ColorScheme,
+    Highlight,
     Window,
     Hotkeys,
     Profiles,
@@ -30,11 +31,12 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 11] = [
+    pub const ALL: [Section; 12] = [
         Section::Application,
         Section::Appearance,
         Section::Terminal,
         Section::ColorScheme,
+        Section::Highlight,
         Section::Window,
         Section::Hotkeys,
         Section::Profiles,
@@ -50,6 +52,7 @@ impl Section {
             Section::Appearance => "Appearance",
             Section::Terminal => "Terminal",
             Section::ColorScheme => "Color scheme",
+            Section::Highlight => "Highlight",
             Section::Window => "Window",
             Section::Hotkeys => "Hotkeys",
             Section::Profiles => "Profiles",
@@ -67,6 +70,7 @@ impl Section {
             Section::Appearance => Icon::Brush,
             Section::Terminal => Icon::Terminal,
             Section::ColorScheme => Icon::Palette,
+            Section::Highlight => Icon::Highlighter,
             Section::Window => Icon::Window,
             Section::Hotkeys => Icon::Keyboard,
             Section::Profiles => Icon::Profiles,
@@ -119,6 +123,11 @@ pub enum Msg {
     ProfileFilter(String),
     SchemeFilter(String),
     ShowDefaults,
+    HighlightPattern(String),
+    HighlightColor(String),
+    HighlightBold(bool),
+    HighlightAdd,
+    HighlightRemove(usize),
     RevealConfig,
     SchemeTab(bool),
     ThemeMode(String),
@@ -155,6 +164,12 @@ pub struct State {
     pub scheme_filter: String,
     /// The Color scheme page is showing the light set.
     pub scheme_light_tab: bool,
+    /// The new highlight rule being typed: pattern, colour, bold.
+    pub hl_pattern: String,
+    pub hl_color: String,
+    pub hl_bold: bool,
+    /// Why the rule was not added.
+    pub hl_error: Option<String>,
 }
 
 /// What is typed on the Vault page. Wiped when dropped.
@@ -190,6 +205,10 @@ impl State {
             profile_filter: String::new(),
             scheme_filter: String::new(),
             scheme_light_tab: false,
+            hl_pattern: String::new(),
+            hl_color: "#ff5555".into(),
+            hl_bold: false,
+            hl_error: None,
             raw: text_editor::Content::with_text(config_text),
             raw_error: None,
             vault: VaultForm {
@@ -239,10 +258,19 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         | Msg::ProfileFilter(_)
         | Msg::SchemeFilter(_)
         | Msg::ShowDefaults
+        | Msg::HighlightPattern(_)
+        | Msg::HighlightColor(_)
+        | Msg::HighlightBold(_)
+        | Msg::HighlightAdd
         | Msg::RevealConfig
         | Msg::SchemeTab(_)
         | Msg::Open(_) => {}
         Msg::ThemeMode(m) => config.appearance.theme_mode = m.clone(),
+        Msg::HighlightRemove(i) => {
+            if *i < config.highlight.len() {
+                config.highlight.remove(*i);
+            }
+        }
         Msg::SchemeLight(s) => {
             config.appearance.scheme_light = (s != FOLLOW_OFF).then(|| s.clone());
         }
@@ -317,6 +345,11 @@ pub const INDEX: &[(Section, &str, &str)] = &[
         "animations accessibility reduced_motion",
     ),
     (Section::Appearance, "Color scheme", "theme colors scheme"),
+    (
+        Section::Highlight,
+        "Highlight rules",
+        "highlight regex pattern colour color error warning",
+    ),
     (
         Section::ColorScheme,
         "Switch color scheme",
@@ -1167,6 +1200,97 @@ fn page_for<'a>(
             .spacing(14)
             .into()
         }
+        Section::Highlight => {
+            let mut rules = Column::new().spacing(8);
+            for (i, r) in config.highlight.iter().enumerate() {
+                let swatch = term_config::parse_hex_color(&r.color)
+                    .map_or(fg, |(rr, gg, bb)| Color::from_rgb8(rr, gg, bb));
+                rules = rules.push(
+                    row![
+                        container(text("")).width(14).height(14).style(move |_| {
+                            container::Style {
+                                background: Some(Background::Color(swatch)),
+                                border: Border {
+                                    radius: 7.0.into(),
+                                    ..Border::default()
+                                },
+                                ..container::Style::default()
+                            }
+                        }),
+                        text(r.pattern.as_str()).font(Font::MONOSPACE).size(13).width(Fill),
+                        text(if r.bold { crate::i18n::tr("bold") } else { "" })
+                            .size(12)
+                            .color(muted(fg)),
+                        button(icon(Icon::Trash, 12.0).center())
+                            .padding([4, 8])
+                            .style(button::secondary)
+                            .on_press(Msg::HighlightRemove(i)),
+                    ]
+                    .spacing(12)
+                    .align_y(iced::Center),
+                );
+            }
+            if config.highlight.is_empty() {
+                rules = rules.push(
+                    text(crate::i18n::tr("No rules yet."))
+                        .size(13)
+                        .color(muted(fg)),
+                );
+            }
+            let mut form = Column::new().spacing(10).push(
+                row![
+                    text_input("ERROR|FAIL", &state.hl_pattern)
+                        .on_input(Msg::HighlightPattern)
+                        .font(Font::MONOSPACE)
+                        .padding([8, 12])
+                        .width(Fill),
+                    text_input("#ff5555", &state.hl_color)
+                        .on_input(Msg::HighlightColor)
+                        .padding([8, 12])
+                        .width(110),
+                    pick_list(
+                        vec![
+                            crate::i18n::tr("normal").to_string(),
+                            crate::i18n::tr("bold").to_string(),
+                        ],
+                        Some(
+                            if state.hl_bold {
+                                crate::i18n::tr("bold")
+                            } else {
+                                crate::i18n::tr("normal")
+                            }
+                            .to_string(),
+                        ),
+                        |v| Msg::HighlightBold(v == crate::i18n::tr("bold")),
+                    ),
+                    button(text(crate::i18n::tr("Add rule")).size(14)).on_press(Msg::HighlightAdd),
+                ]
+                .spacing(8)
+                .align_y(iced::Center),
+            );
+            if let Some(e) = &state.hl_error {
+                form = form.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
+            }
+            column![
+                setting(
+                    fg,
+                    "Highlight rules",
+                    "Text matching a regular expression is drawn in the colour you choose. The first rule that matches wins. Only the picture changes: copying and search see the original text.",
+                    text(""),
+                ),
+                container(rules).padding(16).width(Fill).style(move |_| container::Style {
+                    background: Some(Background::Color(Color { a: 0.06, ..fg })),
+                    border: Border {
+                        radius: crate::tokens::radius::MD.into(),
+                        ..Border::default()
+                    },
+                    ..container::Style::default()
+                }),
+                form,
+            ]
+            .spacing(14)
+            .into()
+        }
         Section::Window => column![setting(
             fg,
             "Tab bar position",
@@ -1787,6 +1911,7 @@ mod picture_tests {
             (Section::Window, "settings-window"),
             (Section::Profiles, "settings-profiles"),
             (Section::ColorScheme, "settings-colorscheme"),
+            (Section::Highlight, "settings-highlight"),
         ] {
             let path = std::path::Path::new(&out).join(name);
             assert!(render(section, true).matches_image(path).expect("write"));

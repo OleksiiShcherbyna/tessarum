@@ -4,6 +4,7 @@
 
 - Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).
+- Highlight: `[[highlight]]` rules (regular expression, colour, bold) recolour matching text on the screen without touching the text; the first matching rule wins; a broken rule is reported and skipped. Settings has a Highlight page to add and remove rules.
 - Config file page: Save and apply, Reload from disk, Show defaults (loads the default text into the editor), Show config file (opens the folder in the file manager).
 - Color scheme page: System / Always dark / Always light (`appearance.theme_mode`), a dark and a light set, search and a sample for every scheme.
 - Tabs are narrower (at most 168 pt), with rounded top corners and a short rounded colour line under the title instead of full-width bars.

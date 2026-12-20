@@ -59,6 +59,27 @@ fn window_icon() -> Option<window::Icon> {
     window::icon::from_rgba(buf, info.width, info.height).ok()
 }
 
+/// The highlight rules of the settings, compiled, with what was wrong with the ones that were not.
+fn build_highlighter(config: &term_config::Config) -> (term_core::Highlighter, Vec<String>) {
+    let specs: Vec<term_core::RuleSpec> = config
+        .highlight
+        .iter()
+        .filter_map(|r| {
+            let (red, green, blue) = term_config::parse_hex_color(&r.color)?;
+            Some(term_core::RuleSpec {
+                pattern: r.pattern.clone(),
+                color: term_core::Rgb {
+                    r: red,
+                    g: green,
+                    b: blue,
+                },
+                bold: r.bold,
+            })
+        })
+        .collect();
+    term_core::Highlighter::new(&specs)
+}
+
 /// Shows a file in the system's file manager. A missing file manager is not an error worth a
 /// dialog: nothing happens.
 fn reveal_in_file_manager(path: &std::path::Path) {
@@ -394,6 +415,8 @@ struct App {
     settings: Settings,
     font: Font,
     bindings: Bindings,
+    /// Highlight rules from the settings, compiled.
+    highlighter: term_core::Highlighter,
     workspace: Workspace,
     panes: HashMap<PaneId, Pane>,
     metrics: CellMetrics,
@@ -491,6 +514,7 @@ impl App {
         let (bindings, key_problems) = Bindings::from_config(&settings.config.keys);
         let mut all_problems = problems;
         all_problems.extend(key_problems);
+        let settings_for_rules = settings.config.clone();
         let mut app = Self {
             registry,
             paths: paths.clone(),
@@ -499,6 +523,7 @@ impl App {
             settings,
             font,
             bindings,
+            highlighter: build_highlighter(&settings_for_rules).0,
             workspace: Workspace::new(),
             panes: HashMap::new(),
             window: INITIAL_SIZE,
@@ -604,6 +629,9 @@ impl App {
         let (bindings, key_problems) = Bindings::from_config(&self.settings.config.keys);
         self.bindings = bindings;
         self.problems.extend(key_problems);
+        let (highlighter, highlight_problems) = build_highlighter(&self.settings.config);
+        self.highlighter = highlighter;
+        self.problems.extend(highlight_problems);
         let a = &self.settings.config.appearance;
         self.font = font_for(&a.font_family);
         let size = a.font_size;
@@ -760,7 +788,8 @@ impl App {
             ..SessionConfig::default()
         };
         let session = Session::with_transport(transport, &config).map_err(|e| e.to_string())?;
-        let snapshot = session.snapshot().map_err(|e| e.to_string())?;
+        let mut snapshot = session.snapshot().map_err(|e| e.to_string())?;
+        self.highlighter.apply(&mut snapshot);
         self.panes.insert(
             pane,
             Pane {
@@ -892,8 +921,9 @@ impl App {
 
     fn refresh(&mut self, pane: PaneId) {
         if let Some(p) = self.panes.get_mut(&pane)
-            && let Ok(s) = p.session.snapshot()
+            && let Ok(mut s) = p.session.snapshot()
         {
+            self.highlighter.apply(&mut s);
             p.snapshot = s;
         }
         self.dirty.remove(&pane);
@@ -1389,6 +1419,41 @@ impl App {
                 if let Some(page) = &mut self.settings_page {
                     page.raw = iced::widget::text_editor::Content::with_text(&text);
                     page.raw_error = None;
+                }
+                return;
+            }
+            S::HighlightPattern(t) => {
+                page.hl_pattern = t.clone();
+                return;
+            }
+            S::HighlightColor(t) => {
+                page.hl_color = t.clone();
+                return;
+            }
+            S::HighlightBold(b) => {
+                page.hl_bold = *b;
+                return;
+            }
+            S::HighlightAdd => {
+                let rule = term_config::HighlightRule {
+                    pattern: page.hl_pattern.trim().to_string(),
+                    color: page.hl_color.trim().to_string(),
+                    bold: page.hl_bold,
+                };
+                let problem = if rule.pattern.is_empty() {
+                    Some("The pattern is empty.".to_string())
+                } else if term_config::parse_hex_color(&rule.color).is_none() {
+                    Some("The colour must look like #ff5555.".to_string())
+                } else {
+                    regex::Regex::new(&rule.pattern)
+                        .err()
+                        .map(|e| e.to_string())
+                };
+                page.hl_error = problem.clone();
+                if problem.is_none() {
+                    page.hl_pattern.clear();
+                    self.settings.config.highlight.push(rule);
+                    self.save_config();
                 }
                 return;
             }

@@ -27,6 +27,14 @@
       "type": "string",
       "default": "shell"
     },
+    "highlight": {
+      "description": "Rules that recolour matching text on the screen (`[[highlight]]` in the file).",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/HighlightRule"
+      }
+    },
     "keys": {
       "description": "Shortcut overrides: command id to key (`\"split.columns\" = \"ctrl+shift+d\"`).",
       "type": "object",
@@ -192,6 +200,30 @@
         }
       },
       "additionalProperties": false
+    },
+    "HighlightRule": {
+      "description": "One highlight rule: text that matches the pattern is drawn in the colour.",
+      "type": "object",
+      "properties": {
+        "bold": {
+          "description": "Draw matching text bold.",
+          "type": "boolean",
+          "default": false
+        },
+        "color": {
+          "description": "Colour of matching text, as `#rrggbb`.",
+          "type": "string"
+        },
+        "pattern": {
+          "description": "A regular expression (Rust `regex` syntax). It cannot make a line slow.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "pattern",
+        "color"
+      ]
     },
     "PluginRights": {
       "description": "The rights the user gave one plugin.",

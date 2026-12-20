@@ -270,6 +270,31 @@ pub struct Config {
     pub plugins: BTreeMap<String, PluginRights>,
     /// The password vault.
     pub vault: VaultSettings,
+    /// Rules that recolour matching text on the screen (`[[highlight]]` in the file).
+    pub highlight: Vec<HighlightRule>,
+}
+
+/// One highlight rule: text that matches the pattern is drawn in the colour.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HighlightRule {
+    /// A regular expression (Rust `regex` syntax). It cannot make a line slow.
+    pub pattern: String,
+    /// Colour of matching text, as `#rrggbb`.
+    pub color: String,
+    /// Draw matching text bold.
+    #[serde(default)]
+    pub bold: bool,
+}
+
+/// `#rrggbb` as its three parts.
+pub fn parse_hex_color(s: &str) -> Option<(u8, u8, u8)> {
+    let h = s.strip_prefix('#')?;
+    if h.len() != 6 || !h.is_ascii() {
+        return None;
+    }
+    let v = u32::from_str_radix(h, 16).ok()?;
+    Some(((v >> 16) as u8, (v >> 8) as u8, v as u8))
 }
 
 /// Vault behaviour.
@@ -367,6 +392,7 @@ impl Default for Config {
             keys: BTreeMap::new(),
             plugins: BTreeMap::new(),
             vault: VaultSettings::default(),
+            highlight: Vec::new(),
         }
     }
 }
@@ -445,6 +471,17 @@ impl Config {
                     known_schemes.join(", ")
                 ),
             );
+        }
+        for (i, r) in self.highlight.iter().enumerate() {
+            if parse_hex_color(&r.color).is_none() {
+                bad(
+                    &format!("highlight[{i}].color"),
+                    format!("`{}` is not a colour like #ff5555", r.color),
+                );
+            }
+            if let Err(e) = regex::Regex::new(&r.pattern) {
+                bad(&format!("highlight[{i}].pattern"), e.to_string());
+            }
         }
         if !["system", "dark", "light"].contains(&a.theme_mode.as_str()) {
             bad(
@@ -691,5 +728,30 @@ mod tests {
             &["dark"],
         );
         assert!(bad.is_err());
+    }
+
+    #[test]
+    fn highlight_rules_are_read_and_checked() {
+        let c = Config::parse(
+            "[[highlight]]\npattern = \"ERROR|FAIL\"\ncolor = \"#ff5555\"\nbold = true\n",
+            "config.toml",
+            &["dark"],
+        )
+        .expect("parse");
+        assert_eq!(c.highlight.len(), 1);
+        assert!(c.highlight[0].bold);
+        let mut bad = c.clone();
+        bad.highlight[0].color = "red".into();
+        bad.highlight.push(HighlightRule {
+            pattern: "(".into(),
+            color: "#000000".into(),
+            bold: false,
+        });
+        let issues = bad.validate(&["dark"]);
+        assert!(issues.iter().any(|i| i.path == "highlight[0].color"));
+        assert!(issues.iter().any(|i| i.path == "highlight[1].pattern"));
+        assert_eq!(parse_hex_color("#0a0B0c"), Some((10, 11, 12)));
+        assert_eq!(parse_hex_color("0a0b0c"), None);
+        assert_eq!(parse_hex_color("#abc"), None);
     }
 }

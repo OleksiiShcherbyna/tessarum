@@ -4,6 +4,7 @@
 //! `alacritty_terminal` emulator and hands out [`Snapshot`]s of the screen to draw.
 
 mod error;
+mod highlight;
 mod local;
 mod palette;
 mod progress;
@@ -11,6 +12,7 @@ mod session;
 mod snapshot;
 
 pub use error::{Error, Result};
+pub use highlight::{Highlighter, MAX_PATTERN, MAX_RULES, RuleSpec};
 pub use local::{LocalConfig, LocalModule, LocalPty};
 pub use palette::{Palette, Rgb};
 pub use progress::Progress as ProgressReport;

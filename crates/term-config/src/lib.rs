@@ -14,8 +14,8 @@ mod settings;
 mod ssh_config;
 
 pub use config::{
-    Appearance, CONFIG_VERSION, Config, Issue, PluginRights, Profile, TabPosition, Terminal,
-    VaultSettings, Window, json_schema,
+    Appearance, CONFIG_VERSION, Config, HighlightRule, Issue, PluginRights, Profile, TabPosition,
+    Terminal, VaultSettings, Window, json_schema, parse_hex_color,
 };
 pub use error::{Error, Result};
 pub use import::{Imported, from_yaml as import_yaml};

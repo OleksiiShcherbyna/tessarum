@@ -21,6 +21,7 @@ serde-saphyr = "3"
 thiserror.workspace = true
 tracing.workspace = true
 schemars = "1"
+regex.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
