@@ -69,6 +69,8 @@ pub enum SessionEvent {
     Exited(Option<u32>),
     /// A ZMODEM transfer began, ended or needs files.
     Zmodem(ZmodemEvent),
+    /// The program reported progress (OSC 9;4).
+    Progress(crate::progress::Progress),
 }
 
 /// The stages of a ZMODEM transfer, for a notice on screen.
@@ -298,10 +300,14 @@ impl Session {
                 let mut parser: Processor = Processor::new();
                 let mut buf = vec![0u8; 64 * 1024];
                 let mut detector = zmodem_dir.as_ref().map(|_| Detector::new());
+                let mut scanner = crate::progress::Scanner::new();
                 loop {
                     match reader_transport.read(&mut buf) {
                         Ok(0) | Err(_) => break,
                         Ok(n) => {
+                            for report in scanner.feed(&buf[..n]) {
+                                let _ = tx.try_send(SessionEvent::Progress(report));
+                            }
                             let mut shown = n;
                             let mut found = None;
                             if let Some(d) = detector.as_mut()

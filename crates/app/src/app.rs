@@ -384,6 +384,8 @@ struct App {
     zsend: Option<(PaneId, String)>,
     /// Panes whose bell rang while their tab was in the background.
     alerts: std::collections::HashSet<PaneId>,
+    /// What programs report about their progress (OSC 9;4), per pane.
+    progress: HashMap<PaneId, term_core::ProgressReport>,
     /// The notice on screen and since when, for hiding it.
     notice_seen: Option<(String, std::time::Instant)>,
     /// Panes with a ZMODEM transfer running, for the progress line.
@@ -470,6 +472,7 @@ impl App {
             rename: None,
             zsend: None,
             alerts: std::collections::HashSet::new(),
+            progress: HashMap::new(),
             notice_seen: None,
             transfers: std::collections::HashSet::new(),
             palette: None,
@@ -924,6 +927,13 @@ impl App {
                     self.reload();
                 }
             }
+            Msg::Session(pane, SessionEvent::Progress(report)) => {
+                if report == term_core::ProgressReport::Off {
+                    self.progress.remove(&pane);
+                } else {
+                    self.progress.insert(pane, report);
+                }
+            }
             Msg::Session(pane, SessionEvent::Bell) => {
                 let visible = self
                     .workspace
@@ -951,6 +961,7 @@ impl App {
                 self.transfers.insert(pane);
             }
             Msg::Session(pane, SessionEvent::Exited(code)) => {
+                self.progress.remove(&pane);
                 tracing::info!(pane, ?code, "shell exited");
                 // Remote connections stay on screen so they can be reconnected.
                 if let Some(p) = self.panes.get_mut(&pane)
@@ -2634,11 +2645,20 @@ impl App {
                 column![
                     bar(top),
                     body,
-                    bar(accent.unwrap_or(if activity {
-                        Color { a: 0.25, ..fg }
-                    } else {
-                        Color::TRANSPARENT
-                    })),
+                    match tab
+                        .root
+                        .panes()
+                        .iter()
+                        .find_map(|p| self.progress.get(p).copied())
+                    {
+                        Some(report) => progress_bar(report, bg),
+                        None => bar(accent.unwrap_or(if activity {
+                            Color { a: 0.25, ..fg }
+                        } else {
+                            Color::TRANSPARENT
+                        }))
+                        .into(),
+                    },
                 ]
                 .into()
             };
@@ -3375,6 +3395,34 @@ impl App {
         }
         Subscription::batch(subs)
     }
+}
+
+/// The thin bar under a tab that shows what a program reports: a filled part for a known fraction,
+/// a full dim bar when it is only busy, red for failure, amber for a warning.
+fn progress_bar(report: term_core::ProgressReport, bg: Color) -> Element<'static, Msg> {
+    use term_core::ProgressReport as P;
+    let accent = crate::tokens::Tokens::for_background(bg).accent;
+    let (fraction, color) = match report {
+        P::Percent(p) => (f32::from(p) / 100.0, accent),
+        P::Busy => (1.0, Color { a: 0.5, ..accent }),
+        P::Error(p) => (f32::from(p.max(10)) / 100.0, crate::tokens::DANGER),
+        P::Warning(p) => (f32::from(p.max(10)) / 100.0, crate::tokens::WARNING),
+        P::Off => (0.0, Color::TRANSPARENT),
+    };
+    let done = (fraction * 1000.0).round() as u16;
+    let part = |c: Color| {
+        container(text(""))
+            .height(3)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(c)),
+                ..container::Style::default()
+            })
+    };
+    row![
+        part(color).width(Length::FillPortion(done.max(1))),
+        part(Color::TRANSPARENT).width(Length::FillPortion(1000u16.saturating_sub(done).max(1))),
+    ]
+    .into()
 }
 
 /// Whether a notice reports a failure (it then stays until clicked).
