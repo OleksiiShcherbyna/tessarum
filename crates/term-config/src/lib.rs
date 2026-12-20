@@ -12,7 +12,9 @@ mod scheme;
 mod secure;
 mod settings;
 
-pub use config::{Appearance, Config, Issue, PluginRights, Profile, TabPosition, Terminal, Window};
+pub use config::{
+    Appearance, Config, Issue, PluginRights, Profile, TabPosition, Terminal, VaultSettings, Window,
+};
 pub use error::{Error, Result};
 pub use import::{Imported, from_yaml as import_yaml};
 pub use paths::Paths;

@@ -215,6 +215,24 @@ pub struct Config {
     pub keys: BTreeMap<String, String>,
     /// What each plugin may do, by plugin id.
     pub plugins: BTreeMap<String, PluginRights>,
+    /// The password vault.
+    pub vault: VaultSettings,
+}
+
+/// Vault behaviour.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VaultSettings {
+    /// Lock the vault after this many idle minutes. 0 keeps it open until you lock it.
+    pub autolock_minutes: u32,
+}
+
+impl Default for VaultSettings {
+    fn default() -> Self {
+        Self {
+            autolock_minutes: 15,
+        }
+    }
 }
 
 /// The rights the user gave one plugin.
@@ -261,6 +279,7 @@ impl Default for Config {
             profiles,
             keys: BTreeMap::new(),
             plugins: BTreeMap::new(),
+            vault: VaultSettings::default(),
         }
     }
 }
@@ -400,6 +419,15 @@ mod tests {
             Config::parse(&text, "config.toml", SCHEMES).expect("decode"),
             c
         );
+    }
+
+    #[test]
+    fn the_vault_locks_itself_after_fifteen_minutes_unless_told_otherwise() {
+        assert_eq!(Config::default().vault.autolock_minutes, 15);
+        let c = Config::parse("[vault]\nautolock_minutes = 0\n", "config.toml", SCHEMES)
+            .expect("parse");
+        assert_eq!(c.vault.autolock_minutes, 0);
+        assert!(Config::parse("[vault]\nautolock = 1\n", "config.toml", SCHEMES).is_err());
     }
 
     #[test]

@@ -58,6 +58,9 @@ kind = "local"
 # [plugins.my-plugin]
 # allow = ["notify"]      # also: terminal.write
 
+# [vault]
+# autolock_minutes = 15      # 0 keeps the vault open until you lock it
+
 # [keys]
 # "split.columns" = "ctrl+shift+d"
 "#;

@@ -327,6 +327,8 @@ struct App {
     window: Size,
     dirty: HashSet<PaneId>,
     blink_on: bool,
+    /// When the vault was last used or opened; it locks after the configured idle time.
+    vault_used: std::time::Instant,
     title: String,
     pending_paste: Option<PendingPaste>,
     search: Option<Search>,
@@ -399,6 +401,7 @@ impl App {
             window: INITIAL_SIZE,
             dirty: HashSet::new(),
             blink_on: true,
+            vault_used: std::time::Instant::now(),
             title: "Tessarum".into(),
             pending_paste: None,
             search: None,
@@ -594,6 +597,9 @@ impl App {
             settings.insert("cwd".into(), d.into());
         }
         let mut secrets = std::collections::BTreeMap::new();
+        if self.vault.is_some() {
+            self.vault_used = std::time::Instant::now();
+        }
         if let Some(v) = &self.vault {
             for (role, entry) in [
                 ("password", &cfg.vault_password),
@@ -1041,7 +1047,18 @@ impl App {
                 self.notice = None;
                 self.problems.clear();
             }
-            Msg::Autosave => self.save(),
+            Msg::Autosave => {
+                self.save();
+                let minutes = self.settings.config.vault.autolock_minutes;
+                if self.vault.is_some()
+                    && minutes > 0
+                    && self.vault_used.elapsed() >= Duration::from_secs(u64::from(minutes) * 60)
+                {
+                    // Dropping the vault wipes its secrets from memory.
+                    self.vault = None;
+                    self.notice = Some("The vault was locked after a period of no use.".into());
+                }
+            }
             Msg::CloseRequested => return self.quit(),
         }
         Task::none()
@@ -1509,6 +1526,7 @@ impl App {
         match term_vault::Vault::open(&path, &u.pass) {
             Ok(v) => {
                 self.vault = Some(v);
+                self.vault_used = std::time::Instant::now();
                 if let Some(u) = self.unlock.take()
                     && let Some(action) = u.then
                 {
@@ -1546,6 +1564,7 @@ impl App {
     /// Handles the Vault page. Returns true when the message was one of its own.
     fn on_vault_message(&mut self, m: &settings_ui::Msg) -> Option<Task<Msg>> {
         use settings_ui::Msg as S;
+        self.vault_used = std::time::Instant::now();
         let page = self.settings_page.as_mut()?;
         let f = &mut page.vault;
         match m {
