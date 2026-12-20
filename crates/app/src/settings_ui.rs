@@ -1060,7 +1060,7 @@ mod search_tests {
 
     #[test]
     fn every_index_title_is_a_real_setting_on_its_page() {
-        let source = include_str!("settings_ui.rs");
+        let source = include_str!("settings_ui.rs").replace("\r\n", "\n");
         for (_, title, _) in INDEX {
             let quoted = format!("\"{title}\",\n");
             assert!(source.contains(&quoted), "{title} is not on a page");
