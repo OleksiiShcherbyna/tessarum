@@ -114,6 +114,7 @@ pub enum Msg {
     SchemeLight(String),
     Search(String),
     StatusBar(bool),
+    Padding(String),
     Language(String),
     Open(Section),
     VaultKeychain(bool),
@@ -189,6 +190,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
     match msg {
         Msg::Scheme(s) => config.appearance.scheme = s.clone(),
         Msg::StatusBar(v) => config.window.status_bar = *v,
+        Msg::Padding(v) => config.terminal.padding = v.parse().unwrap_or(8).min(48),
         Msg::Language(l) => config.appearance.language = l.clone(),
         Msg::Search(_) | Msg::Open(_) => {}
         Msg::SchemeLight(s) => {
@@ -308,6 +310,11 @@ pub const INDEX: &[(Section, &str, &str)] = &[
         Section::Terminal,
         "Line breaks in paste become spaces",
         "paste_newlines_as_spaces",
+    ),
+    (
+        Section::Terminal,
+        "Text padding",
+        "padding margin terminal.padding",
     ),
     (
         Section::Terminal,
@@ -812,6 +819,17 @@ fn page_for<'a>(
                 "Line breaks in paste become spaces",
                 "Keeps a pasted multi-line command on one line.",
                 toggler(t.paste_newlines_as_spaces).on_toggle(Msg::PasteNewlines),
+            ),
+            setting(
+                fg,
+                "Text padding",
+                "Space between the edge of a pane and its text, in points.",
+                pick_list(
+                    ["0", "4", "8", "12", "16", "24"].map(String::from).to_vec(),
+                    Some(t.padding.to_string()),
+                    Msg::Padding,
+                )
+                .width(100),
             ),
             setting(
                 fg,

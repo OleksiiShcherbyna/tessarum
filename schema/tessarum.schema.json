@@ -78,6 +78,7 @@
         "copy_on_select": false,
         "cursor": "program",
         "cursor_blink": false,
+        "padding": 8,
         "paste_newlines_as_spaces": false,
         "paste_warnings": true,
         "right_click_paste": false,
@@ -407,6 +408,13 @@
           "description": "Blink the cursor in the focused pane.",
           "type": "boolean",
           "default": false
+        },
+        "padding": {
+          "description": "Space between the window edge and the text of a pane, in points (0 to 48).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 8,
+          "minimum": 0
         },
         "paste_newlines_as_spaces": {
           "description": "Turn line breaks in pasted text into spaces.",

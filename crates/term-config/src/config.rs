@@ -166,6 +166,8 @@ pub struct Terminal {
     /// Receive files that a program on the far side sends with ZMODEM (`sz`) into the Downloads
     /// folder.
     pub zmodem: bool,
+    /// Space between the window edge and the text of a pane, in points (0 to 48).
+    pub padding: u32,
 }
 
 impl Default for Terminal {
@@ -181,6 +183,7 @@ impl Default for Terminal {
             trim_paste: true,
             paste_newlines_as_spaces: false,
             zmodem: true,
+            padding: 8,
         }
     }
 }
@@ -425,6 +428,12 @@ impl Config {
                     "no color scheme `{l}`; available: {}",
                     known_schemes.join(", ")
                 ),
+            );
+        }
+        if self.terminal.padding > 48 {
+            bad(
+                "terminal.padding",
+                format!("{} is too large; use 0 to 48", self.terminal.padding),
             );
         }
         if !(100..=1_000_000).contains(&self.terminal.scrollback) {

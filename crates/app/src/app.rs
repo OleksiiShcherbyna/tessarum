@@ -3140,14 +3140,29 @@ impl App {
                 matches,
                 current_match: current,
             };
+            // The pane's own background fills the whole rectangle; the text sits inside the padding.
+            let pad = (t.padding as f32).min(r.w / 4.0).min(r.h / 4.0);
+            let pane_bg = rgb(scheme.background);
+            layers.push(
+                pin(container(text(""))
+                    .width(Length::Fixed(r.w))
+                    .height(Length::Fixed(r.h))
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(pane_bg)),
+                        ..container::Style::default()
+                    }))
+                .x(r.x)
+                .y(r.y)
+                .into(),
+            );
             let canvas: Element<'_, TermMessage> = Canvas::new(view)
-                .width(Length::Fixed(r.w))
-                .height(Length::Fixed(r.h))
+                .width(Length::Fixed(r.w - 2.0 * pad))
+                .height(Length::Fixed(r.h - 2.0 * pad))
                 .into();
             layers.push(
                 pin(canvas.map(move |m| Msg::Term(id, m)))
-                    .x(r.x)
-                    .y(r.y)
+                    .x(r.x + pad)
+                    .y(r.y + pad)
                     .into(),
             );
             if many && id != tab.active {
