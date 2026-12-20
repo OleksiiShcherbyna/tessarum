@@ -55,6 +55,8 @@ pub struct TerminalView<'a> {
     pub focused: bool,
     /// Keyboard shortcuts.
     pub bindings: &'a Bindings,
+    /// Middle click pastes (unless the program takes the mouse).
+    pub middle_click_paste: bool,
     /// Right click pastes (PuTTY style) unless the program takes the mouse.
     pub right_click_paste: bool,
     /// Draw ligatures. Off uses plain per-character shaping.
@@ -244,6 +246,9 @@ impl Program<Message> for TerminalView<'_> {
                     state.pressed_button = Some(button);
                     let out = input::mouse_report(button, true, col, row, state.modifiers, modes)?;
                     return Some(Action::publish(Message::Input(out)).and_capture());
+                }
+                if button == MouseButton::Middle && self.middle_click_paste {
+                    return Some(Action::publish(Message::Command(Command::Paste)).and_capture());
                 }
                 if button == MouseButton::Right && self.right_click_paste {
                     return Some(Action::publish(Message::Command(Command::Paste)).and_capture());

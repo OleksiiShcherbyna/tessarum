@@ -196,6 +196,8 @@ struct App {
     tab_drag: Option<usize>,
     profile_menu: bool,
     hover_tab: Option<usize>,
+    /// Text size change from zooming, in points.
+    zoom: f32,
     /// Tabs that printed something while in the background.
     activity: HashSet<TabId>,
     problems: Vec<String>,
@@ -245,6 +247,7 @@ impl App {
             tab_drag: None,
             profile_menu: false,
             hover_tab: None,
+            zoom: 0.0,
             activity: HashSet::new(),
             problems: all_problems,
             notice,
@@ -289,7 +292,8 @@ impl App {
         self.problems.extend(key_problems);
         let a = &self.settings.config.appearance;
         self.font = font_for(&a.font_family);
-        self.metrics = CellMetrics::measure(self.font, a.font_size);
+        let size = a.font_size;
+        self.metrics = CellMetrics::measure(self.font, size + self.zoom);
         let min_contrast = a.min_contrast;
         for pane in self.panes.values() {
             let scheme = self.settings.scheme_for(&pane.profile);
@@ -828,6 +832,16 @@ impl App {
                 }
                 self.refresh(pane);
             }
+            Command::ZoomIn | Command::ZoomOut | Command::ZoomReset => {
+                let base = self.settings.config.appearance.font_size;
+                self.zoom = match cmd {
+                    Command::ZoomIn => (self.zoom + 1.0).min(40.0),
+                    Command::ZoomOut => (self.zoom - 1.0).max(6.0 - base),
+                    _ => 0.0,
+                };
+                self.metrics = CellMetrics::measure(self.font, base + self.zoom);
+            }
+            Command::Clear => self.send(pane, b"\x0c"),
             Command::ScrollBottom => {
                 if let Some(p) = self.panes.get(&pane) {
                     let _ = p.session.scroll_to_bottom();
@@ -1157,6 +1171,7 @@ impl App {
                 focused: id == tab.active && !overlay,
                 bindings: &self.bindings,
                 right_click_paste: t.right_click_paste,
+                middle_click_paste: true,
                 ligatures: self.settings.config.appearance.ligatures,
                 matches,
                 current_match: current,

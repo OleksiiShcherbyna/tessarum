@@ -45,6 +45,14 @@ pub enum Command {
     ScrollTop,
     /// Jump to the live screen.
     ScrollBottom,
+    /// Bigger text.
+    ZoomIn,
+    /// Smaller text.
+    ZoomOut,
+    /// Back to the configured text size.
+    ZoomReset,
+    /// Clear the screen (the shell redraws its prompt).
+    Clear,
 }
 
 fn letter(key: &Key) -> Option<String> {
@@ -122,6 +130,10 @@ fn mac_binding(key: &Key, m: Modifiers) -> Option<Command> {
         ("c", false) => Some(Command::Copy),
         ("v", false) => Some(Command::Paste),
         ("f", false) => Some(Command::Find),
+        ("=" | "+", _) => Some(Command::ZoomIn),
+        ("-", false) => Some(Command::ZoomOut),
+        ("0", false) => Some(Command::ZoomReset),
+        ("k", false) => Some(Command::Clear),
         ("]" | "}", true) => Some(Command::NextTab),
         ("[" | "{", true) => Some(Command::PrevTab),
         ("]", false) => Some(Command::NextPane),
@@ -157,6 +169,10 @@ fn other_binding(key: &Key, m: Modifiers) -> Option<Command> {
         "v" => Some(Command::Paste),
         "f" => Some(Command::Find),
         "n" => Some(Command::NextPane),
+        "=" | "+" => Some(Command::ZoomIn),
+        "-" | "_" => Some(Command::ZoomOut),
+        "0" | ")" => Some(Command::ZoomReset),
+        "k" => Some(Command::Clear),
         _ => None,
     }
 }
@@ -185,6 +201,10 @@ impl Command {
             ("scroll.page_down", Command::ScrollPage(-1)),
             ("scroll.top", Command::ScrollTop),
             ("scroll.bottom", Command::ScrollBottom),
+            ("zoom.in", Command::ZoomIn),
+            ("zoom.out", Command::ZoomOut),
+            ("zoom.reset", Command::ZoomReset),
+            ("clear", Command::Clear),
         ];
         const SELECT: [&str; 9] = [
             "tab.select_1",
@@ -513,5 +533,28 @@ mod tests {
         assert_eq!(b.lookup(&ch("W"), cs, false), Some(Command::ClosePane));
         // A bad entry leaves the default in place.
         assert_eq!(b.lookup(&ch("F"), cs, false), Some(Command::Find));
+    }
+
+    #[test]
+    fn zoom_and_clear_have_default_shortcuts() {
+        assert_eq!(
+            lookup(&ch("="), Modifiers::LOGO, true),
+            Some(Command::ZoomIn)
+        );
+        assert_eq!(
+            lookup(&ch("-"), Modifiers::LOGO, true),
+            Some(Command::ZoomOut)
+        );
+        assert_eq!(
+            lookup(&ch("0"), Modifiers::LOGO, true),
+            Some(Command::ZoomReset)
+        );
+        assert_eq!(
+            lookup(&ch("k"), Modifiers::LOGO, true),
+            Some(Command::Clear)
+        );
+        let cs = Modifiers::CTRL | Modifiers::SHIFT;
+        assert_eq!(lookup(&ch("K"), cs, false), Some(Command::Clear));
+        assert_eq!(lookup(&ch("+"), cs, false), Some(Command::ZoomIn));
     }
 }
