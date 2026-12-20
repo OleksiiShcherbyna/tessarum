@@ -41,6 +41,7 @@ pub enum Icon {
     Dots,
     Bulb,
     Layout,
+    Sidebar,
 }
 
 impl Icon {
@@ -79,6 +80,7 @@ impl Icon {
             Icon::Dots => '\u{f141}',
             Icon::Bulb => '\u{f0eb}',
             Icon::Layout => '\u{f009}',
+            Icon::Sidebar => '\u{f0c9}',
         }
     }
 }

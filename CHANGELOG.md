@@ -4,6 +4,9 @@
 
 - Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).
+- Servers sidebar (the button left of the tabs, or the pointer at the left edge): your profiles by the groups and names you gave them, a filter, click to open, a pencil to edit, "+" to add; it slides in with an animation and can be pinned.
+- Only the terminal's own area is see-through; the tab strip, sidebar, menus, dialogs and settings stay solid.
+- A held tab is drawn lighter and its tooltip is off; a test drives the real widgets with press and move events and checks the tab changes place.
 - Blur behind a see-through window: `appearance.blur` and a switch on the Appearance page, passed to the window when it is created (so it applies at the next start). Works on macOS and KDE Wayland. An earlier attempt with a vibrancy layer covered the whole window on macOS and was dropped, along with its extra native dependency.
 - Scroll areas keep a 10 pt gap between the content and the bar, so nothing runs under it.
 - The profile picker is a rounded card that fades and slides in; sections have small headings, the chosen line is highlighted, Up and Down move it, Enter opens it, and a hint line sits at the bottom.

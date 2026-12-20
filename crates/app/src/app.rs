@@ -43,6 +43,10 @@ const GAP: f32 = 8.0;
 const CONN_BAR: f32 = 30.0;
 /// Space the macOS traffic lights take at the left of the merged title bar.
 const TRAFFIC_LIGHTS: f32 = if cfg!(target_os = "macos") { 78.0 } else { 0.0 };
+/// Where the first tab starts: after the window buttons and the sidebar button.
+const STRIP_LEAD: f32 = TRAFFIC_LIGHTS + 30.0;
+/// Width of the servers sidebar.
+const SIDEBAR_W: f32 = 270.0;
 const UI_FONT: Font = Font::with_name("Source Sans 3");
 const MUTED: Color = Color::from_rgb(0.55, 0.57, 0.6);
 
@@ -223,6 +227,11 @@ enum Msg {
     PickerInput(String),
     PickerSubmit,
     PickerMove(i32),
+    SidebarToggle,
+    SidebarHover(bool),
+    SidebarFilter(String),
+    SidebarEdit(String),
+    SidebarNew,
     PickerClearRecent,
     // Dividers
     DividerPress(usize),
@@ -398,6 +407,7 @@ enum AnimKey {
     Tab(usize),
     Divider(usize),
     Picker,
+    Sidebar,
 }
 
 /// Width of a tab in the horizontal strip.
@@ -517,6 +527,10 @@ struct App {
     picker: String,
     /// The highlighted line of the picker (counted over the lines it shows).
     picker_sel: usize,
+    /// The servers sidebar stays open (otherwise it slides out when the pointer is at the left edge).
+    sidebar_pinned: bool,
+    sidebar_hover: bool,
+    sidebar_filter: String,
     /// Profiles opened lately, newest first.
     recent: Vec<String>,
     hover_tab: Option<usize>,
@@ -637,6 +651,9 @@ impl App {
             profile_menu: false,
             picker: String::new(),
             picker_sel: 0,
+            sidebar_pinned: false,
+            sidebar_hover: false,
+            sidebar_filter: String::new(),
             recent: Vec::new(),
             hover_tab: None,
             anim: crate::anim::Anims::default(),
@@ -736,7 +753,6 @@ impl App {
         let a = self.settings.config.appearance.opacity;
         Look {
             bg: Color { a, ..look.bg },
-            chrome: Color { a, ..look.chrome },
             ..look
         }
     }
@@ -1121,6 +1137,14 @@ impl App {
         let task = self.update_inner(msg);
         self.anim
             .aim(AnimKey::Picker, if self.profile_menu { 1.0 } else { 0.0 });
+        self.anim.aim(
+            AnimKey::Sidebar,
+            if self.sidebar_pinned || self.sidebar_hover {
+                1.0
+            } else {
+                0.0
+            },
+        );
         task
     }
 
@@ -1470,6 +1494,29 @@ impl App {
             Msg::PickerInput(t) => {
                 self.picker = t;
                 self.picker_sel = 0;
+            }
+            Msg::SidebarToggle => self.sidebar_pinned = !self.sidebar_pinned,
+            Msg::SidebarHover(on) => self.sidebar_hover = on,
+            Msg::SidebarFilter(t) => self.sidebar_filter = t,
+            Msg::SidebarNew => {
+                self.open_settings();
+                self.sidebar_hover = false;
+                if let Some(p) = &mut self.settings_page {
+                    p.section = settings_ui::Section::Profiles;
+                    p.profile_form = Some(crate::profile_form::ProfileForm::new("ssh"));
+                }
+            }
+            Msg::SidebarEdit(name) => {
+                self.open_settings();
+                self.sidebar_hover = false;
+                if let Some(p) = &mut self.settings_page {
+                    p.section = settings_ui::Section::Profiles;
+                    if let Some(profile) = self.settings.config.profiles.get(&name) {
+                        p.profile_form = Some(crate::profile_form::ProfileForm::from_profile(
+                            &name, profile,
+                        ));
+                    }
+                }
             }
             Msg::PickerMove(d) => {
                 let n = self.picker_order().len();
@@ -2808,7 +2855,7 @@ impl App {
         {
             let count = self.workspace.tabs().len();
             if count > 1 {
-                let slot = ((p.x - TRAFFIC_LIGHTS) / TAB_WIDTH).floor().max(0.0) as usize;
+                let slot = ((p.x - STRIP_LEAD) / TAB_WIDTH).floor().max(0.0) as usize;
                 let to = slot.min(count - 1);
                 if to != from {
                     self.workspace.move_tab(from, to);
@@ -3133,6 +3180,30 @@ impl App {
             body
         };
         let mut layers: Vec<Element<'_, Msg>> = vec![body];
+        // The servers sidebar slides in over the terminal; a thin strip at the left edge wakes it.
+        let t = self.anim.get(AnimKey::Sidebar);
+        if t > 0.01 {
+            layers.push(
+                pin(mouse_area(self.sidebar_view(&look))
+                    .on_enter(Msg::SidebarHover(true))
+                    .on_exit(Msg::SidebarHover(false)))
+                .x(-SIDEBAR_W * (1.0 - t))
+                .y(TAB_BAR)
+                .into(),
+            );
+        } else {
+            layers.push(
+                pin(
+                    mouse_area(container(text("")).width(6).height(Length::Fixed(
+                        (self.window.height - TAB_BAR - 16.0).max(40.0),
+                    )))
+                    .on_enter(Msg::SidebarHover(true)),
+                )
+                .x(0.0)
+                .y(TAB_BAR + 8.0)
+                .into(),
+            );
+        }
         if self.profile_menu {
             layers.push(self.profile_menu_view());
         }
@@ -3161,6 +3232,160 @@ impl App {
             layers.push(banner);
         }
         stack(layers).into()
+    }
+
+    /// The servers sidebar: your profiles by group, with a filter. Names and groups are the ones
+    /// you gave in the profile editor.
+    fn sidebar_view(&self, look: &Look) -> Element<'_, Msg> {
+        let fg = if luma(look.bg) > 0.5 {
+            Color::BLACK
+        } else {
+            Color::WHITE
+        };
+        let query = self.sidebar_filter.trim().to_string();
+        let all = self.picker_matches(&query);
+        let mut groups: std::collections::BTreeMap<String, Vec<(String, String, String)>> =
+            std::collections::BTreeMap::new();
+        let mut imported: Vec<(String, String, String)> = Vec::new();
+        for e in all {
+            match self.settings.config.profiles.get(&e.0) {
+                Some(p) => groups
+                    .entry(p.group.clone().unwrap_or_default())
+                    .or_default()
+                    .push(e),
+                None => imported.push(e),
+            }
+        }
+        let heading = |t: String| -> Element<'_, Msg> {
+            container(text(t.to_uppercase()).size(11).color(MUTED))
+                .padding(iced::Padding::ZERO.top(12).bottom(2).left(12))
+                .into()
+        };
+        let item =
+            |(name, detail, kind): (String, String, String), editable: bool| -> Element<'_, Msg> {
+                let glyph = if kind == "ssh" {
+                    Icon::Server
+                } else {
+                    Icon::Terminal
+                };
+                let open = button(
+                    row![
+                        icon(glyph, 13.0).color(MUTED),
+                        column![
+                            text(name.clone()).size(14),
+                            text(detail).size(11).color(MUTED)
+                        ]
+                        .spacing(1)
+                        .width(Fill),
+                    ]
+                    .spacing(10)
+                    .align_y(iced::Center),
+                )
+                .width(Fill)
+                .padding([7, 10])
+                .style(move |_: &Theme, status| button::Style {
+                    background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                        .then_some(Background::Color(Color { a: 0.08, ..fg })),
+                    text_color: fg,
+                    border: Border {
+                        radius: 8.0.into(),
+                        ..Border::default()
+                    },
+                    ..button::Style::default()
+                })
+                .on_press(Msg::NewTabProfile(name.clone()));
+                let mut r = Row::new().align_y(iced::Center).push(open);
+                if editable {
+                    r = r.push(
+                        button(icon(Icon::Highlighter, 11.0).center())
+                            .width(26)
+                            .height(26)
+                            .padding(0)
+                            .style(flat(fg))
+                            .on_press(Msg::SidebarEdit(name)),
+                    );
+                }
+                r.into()
+            };
+        let mut list = Column::new()
+            .spacing(1)
+            .padding(iced::Padding::ZERO.right(4));
+        // Profiles without a group first, then each group under its name.
+        if let Some(top) = groups.remove("") {
+            for e in top {
+                list = list.push(item(e, true));
+            }
+        }
+        for (group, entries) in groups {
+            list = list.push(heading(group));
+            for e in entries {
+                list = list.push(item(e, true));
+            }
+        }
+        if !imported.is_empty() {
+            list = list.push(heading(
+                crate::i18n::tr("Imported from .ssh/config").to_string(),
+            ));
+            for e in imported {
+                list = list.push(item(e, false));
+            }
+        }
+        let header = row![
+            text(crate::i18n::tr("Servers")).size(15).width(Fill),
+            button(icon(Icon::Plus, 12.0).center())
+                .width(26)
+                .height(26)
+                .padding(0)
+                .style(flat(fg))
+                .on_press(Msg::SidebarNew),
+            button(icon(Icon::Pin, 12.0).center())
+                .width(26)
+                .height(26)
+                .padding(0)
+                .style(flat(if self.sidebar_pinned {
+                    crate::tokens::Tokens::for_background(look.bg).accent
+                } else {
+                    fg
+                }))
+                .on_press(Msg::SidebarToggle),
+        ]
+        .spacing(2)
+        .align_y(iced::Center);
+        let t = self.anim.get(AnimKey::Sidebar);
+        let chrome = Color {
+            a: 1.0,
+            ..look.chrome
+        };
+        let edge = look.divider;
+        container(
+            column![
+                header,
+                text_input(crate::i18n::tr("Filter"), &self.sidebar_filter)
+                    .on_input(Msg::SidebarFilter)
+                    .size(13)
+                    .padding([6, 10]),
+                crate::tokens::vscroll(list).height(Fill),
+            ]
+            .spacing(8),
+        )
+        .padding(12)
+        .width(SIDEBAR_W)
+        .height(Length::Fixed((self.window.height - TAB_BAR).max(120.0)))
+        .style(move |_| container::Style {
+            background: Some(Background::Color(chrome)),
+            border: Border {
+                color: Color { a: t, ..edge },
+                width: 1.0,
+                radius: 0.0.into(),
+            },
+            shadow: iced::Shadow {
+                color: Color::from_rgba(0.0, 0.0, 0.0, 0.35 * t),
+                offset: iced::Vector::new(6.0, 0.0),
+                blur_radius: 18.0,
+            },
+            ..container::Style::default()
+        })
+        .into()
     }
 
     /// The optional strip at the bottom: profile and connection on the left, grid size and state
@@ -3265,7 +3490,8 @@ impl App {
             TabPosition::Left | TabPosition::Right
         );
         let active = self.workspace.active_index();
-        let (chrome, bg) = (look.chrome, look.bg);
+        // The strip stays solid; only the terminal's own area is see-through.
+        let (chrome, bg) = (look.chrome, Color { a: 1.0, ..look.bg });
         let fg = if luma(bg) > 0.5 {
             Color::BLACK
         } else {
@@ -3304,7 +3530,11 @@ impl App {
             }
             // The title is clipped and fades out to the tab's colour on the right, so it never
             // runs under the buttons; they take their own room and show on hover.
-            let tab_bg = if selected {
+            let held = self.tab_drag == Some(i);
+            let tab_bg = if held {
+                // The tab in the hand is lifted: a little lighter than the others.
+                shifted(bg, 0.08)
+            } else if selected {
                 bg
             } else {
                 mix_colour(
@@ -3437,15 +3667,19 @@ impl App {
                 .into()
             };
             let tip = tab.shown_title().to_string();
-            let stack_item: Element<'_, Msg> = iced::widget::tooltip(
-                stack_item,
-                container(text(tip).size(12))
-                    .padding([4, 8])
-                    .style(crate::tokens::raised),
-                iced::widget::tooltip::Position::Bottom,
-            )
-            .gap(4)
-            .into();
+            let stack_item: Element<'_, Msg> = if self.tab_drag.is_some() {
+                stack_item
+            } else {
+                iced::widget::tooltip(
+                    stack_item,
+                    container(text(tip).size(12))
+                        .padding([4, 8])
+                        .style(crate::tokens::raised),
+                    iced::widget::tooltip::Position::Bottom,
+                )
+                .gap(4)
+                .into()
+            };
             let cell = mouse_area(stack_item)
                 .on_press(Msg::TabPress(i))
                 .on_middle_press(Msg::CloseTab(i))
@@ -3544,6 +3778,14 @@ impl App {
         } else {
             let mut r = Row::new().align_y(iced::Center).height(Fill);
             r = r.push(container(text("")).width(TRAFFIC_LIGHTS));
+            r = r.push(
+                button(icon(Icon::Sidebar, 13.0).center())
+                    .width(30)
+                    .height(28)
+                    .padding(0)
+                    .style(flat(fg))
+                    .on_press(Msg::SidebarToggle),
+            );
             for c in cells {
                 r = r.push(c);
             }
@@ -4863,6 +5105,56 @@ fn config_events(w: &ConfigWatch) -> impl iced::futures::Stream<Item = Msg> + us
 mod tests {
     use super::*;
 
+    /// Drives the real widgets with mouse events, as a user dragging would.
+    #[test]
+    fn dragging_a_tab_through_the_widgets_reorders_it() {
+        use iced::{Event, mouse};
+        let (mut app, _) = App::boot();
+        for _ in 0..2 {
+            app.workspace.open_tab("shell");
+        }
+        let ids: Vec<_> = app.workspace.tabs().iter().map(|t| t.id).collect();
+        let size = Size::new(1000.0, 600.0);
+        let step = |app: &mut App, at: Point, events: Vec<Event>| -> Vec<String> {
+            let mut ui =
+                iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
+            ui.point_at(at);
+            let mut all = vec![Event::Mouse(mouse::Event::CursorMoved { position: at })];
+            all.extend(events);
+            let _ = ui.simulate(all);
+            let msgs: Vec<Msg> = ui.into_messages().collect();
+            let names = msgs
+                .iter()
+                .map(|m| format!("{m:?}").chars().take(30).collect())
+                .collect();
+            for m in msgs {
+                let _ = app.update(m);
+            }
+            names
+        };
+        let on_first = Point::new(STRIP_LEAD + 100.0, 19.0);
+        let pressed = step(
+            &mut app,
+            on_first,
+            vec![Event::Mouse(mouse::Event::ButtonPressed(
+                mouse::Button::Left,
+            ))],
+        );
+        assert!(
+            pressed.iter().any(|m| m.starts_with("TabPress")),
+            "{pressed:?}"
+        );
+        assert_eq!(app.tab_drag, Some(0));
+        let over_third = Point::new(STRIP_LEAD + TAB_WIDTH * 2.5, 19.0);
+        let moved = step(&mut app, over_third, vec![]);
+        assert!(
+            moved.iter().any(|m| m.starts_with("PointerMoved")),
+            "moves reach the app: {moved:?}"
+        );
+        let after: Vec<_> = app.workspace.tabs().iter().map(|t| t.id).collect();
+        assert_eq!(after, vec![ids[1], ids[2], ids[0]]);
+    }
+
     #[test]
     fn a_held_tab_follows_the_pointer() {
         let (mut app, _) = App::boot();
@@ -4874,7 +5166,7 @@ mod tests {
         let _ = app.update(Msg::TabPress(0));
         assert_eq!(app.tab_drag, Some(0));
         let _ = app.update(Msg::PointerMoved(Point::new(
-            TRAFFIC_LIGHTS + TAB_WIDTH * 2.5,
+            STRIP_LEAD + TAB_WIDTH * 2.5,
             12.0,
         )));
         let after: Vec<_> = app.workspace.tabs().iter().map(|t| t.id).collect();
