@@ -93,6 +93,13 @@
         "use_keychain": false
       }
     },
+    "version": {
+      "description": "Version of the file format. Newer files than this program knows are refused instead of\nbeing half understood; older ones are upgraded when read.",
+      "type": "integer",
+      "format": "uint32",
+      "default": 1,
+      "minimum": 0
+    },
     "window": {
       "description": "Window behaviour.",
       "$ref": "#/$defs/Window",

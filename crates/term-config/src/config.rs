@@ -206,10 +206,16 @@ pub struct Window {
     pub restore_session: Option<bool>,
 }
 
+/// The version of the settings file format this program writes.
+pub const CONFIG_VERSION: u32 = 1;
+
 /// The whole settings file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    /// Version of the file format. Newer files than this program knows are refused instead of
+    /// being half understood; older ones are upgraded when read.
+    pub version: u32,
     /// Look and fonts.
     pub appearance: Appearance,
     /// Terminal behaviour.
@@ -314,6 +320,7 @@ impl Default for Config {
             },
         );
         Self {
+            version: CONFIG_VERSION,
             appearance: Appearance::default(),
             terminal: Terminal::default(),
             window: Window::default(),
@@ -343,6 +350,14 @@ impl Config {
             Error::Parse(format!("{place}{}", plain_types(e.message())))
         })?;
         let mut config = config;
+        if config.version > CONFIG_VERSION {
+            return Err(Error::Parse(format!(
+                "{file}: version {} was written by a newer Tessarum (this one reads up to {CONFIG_VERSION}); update the program or lower the number",
+                config.version
+            )));
+        }
+        // Older files are upgraded here, one step per version, when a format change needs it.
+        config.version = CONFIG_VERSION;
         // A profile list written by the user adds to the built-in ones instead of replacing them.
         for (name, profile) in Config::default().profiles {
             config.profiles.entry(name).or_insert(profile);
@@ -479,6 +494,16 @@ mod tests {
             schema.trim(),
             "run: cargo run -q -p tessarum -- --schema > schema/tessarum.schema.json"
         );
+    }
+
+    #[test]
+    fn files_without_a_version_are_current_and_newer_ones_are_refused() {
+        let c = Config::parse("", "config.toml", SCHEMES).expect("parse");
+        assert_eq!(c.version, CONFIG_VERSION);
+        let ok = Config::parse("version = 1\n", "config.toml", SCHEMES);
+        assert!(ok.is_ok());
+        let err = Config::parse("version = 99\n", "config.toml", SCHEMES).expect_err("newer");
+        assert!(err.to_string().contains("newer Tessarum"), "{err}");
     }
 
     #[test]
