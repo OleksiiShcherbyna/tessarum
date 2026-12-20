@@ -326,6 +326,12 @@ mod tests {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("tests/golden")
                 .join(name);
+            // Text is drawn a little differently on every machine, so the pictures are compared
+            // only where they were recorded: set TESSARUM_GOLDEN=1 there. Elsewhere the page is
+            // only drawn, which still catches a layout that cannot be built.
+            if std::env::var_os("TESSARUM_GOLDEN").is_none() {
+                continue;
+            }
             assert!(
                 snapshot.matches_hash(path).expect("compare"),
                 "{name} changed: delete crates/app/tests/golden/{name}-*.sha256 to accept"

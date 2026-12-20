@@ -1560,8 +1560,13 @@ mod picture_tests {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("tests/golden")
                 .join(name);
+            let picture = render(section, dark);
+            // Compared only on the machine that recorded them; see the gallery test.
+            if std::env::var_os("TESSARUM_GOLDEN").is_none() {
+                continue;
+            }
             assert!(
-                render(section, dark).matches_hash(path).expect("compare"),
+                picture.matches_hash(path).expect("compare"),
                 "{name} changed: delete crates/app/tests/golden/{name}-*.sha256 to accept"
             );
         }

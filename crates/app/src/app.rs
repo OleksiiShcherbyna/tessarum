@@ -2653,19 +2653,21 @@ impl App {
                 );
             }
             let accent: Option<Color> = tab.color.as_deref().and_then(parse_hex);
-            let top = if selected {
-                Color { a: 0.85, ..fg }
-            } else {
-                Color::TRANSPARENT
-            };
+            // A short rounded line under the title, inset from the tab's edges.
             let bar = |c: Color| {
-                container(text(""))
-                    .height(if vertical { 0.0 } else { 3.0 })
-                    .width(Fill)
-                    .style(move |_| container::Style {
+                container(container(text("")).height(2.0).width(Fill).style(move |_| {
+                    container::Style {
                         background: Some(Background::Color(c)),
+                        border: Border {
+                            radius: 1.0.into(),
+                            ..Border::default()
+                        },
                         ..container::Style::default()
-                    })
+                    }
+                }))
+                .padding([0, 12])
+                .height(if vertical { 0.0 } else { 4.0 })
+                .width(Fill)
             };
             let activity = self.activity.contains(&tab.id) && !selected;
             let body = container(label)
@@ -2685,13 +2687,16 @@ impl App {
                     } else {
                         chrome
                     })),
+                    border: Border {
+                        radius: iced::border::top(8),
+                        ..Border::default()
+                    },
                     ..container::Style::default()
                 });
             let stack_item: Element<'_, Msg> = if vertical {
                 body.into()
             } else {
                 column![
-                    bar(top),
                     body,
                     match tab
                         .root
@@ -2721,12 +2726,12 @@ impl App {
                     .width(
                         match (vertical, self.settings.config.window.tab_width.as_str()) {
                             (true, _) => Fill,
-                            (false, "fixed") => Length::Fixed(200.0),
+                            (false, "fixed") => Length::Fixed(160.0),
                             (false, "dynamic") => Length::Shrink,
                             _ => Length::FillPortion(1),
                         },
                     )
-                    .max_width(if vertical { f32::INFINITY } else { 260.0 })
+                    .max_width(if vertical { f32::INFINITY } else { 168.0 })
                     .into(),
             );
         }
@@ -2755,26 +2760,17 @@ impl App {
                     background: Some(Background::Color(if selected { bg } else { chrome })),
                     ..container::Style::default()
                 });
-            let top = if selected {
-                Color { a: 0.85, ..fg }
-            } else {
-                Color::TRANSPARENT
-            };
             let bar = container(text(""))
-                .height(if vertical { 0.0 } else { 3.0 })
-                .width(Fill)
-                .style(move |_| container::Style {
-                    background: Some(Background::Color(top)),
-                    ..container::Style::default()
-                });
+                .height(if vertical { 0.0 } else { 4.0 })
+                .width(Fill);
             cells.push(
-                container(mouse_area(column![bar, body]).on_press(Msg::SettingsTabPress))
+                container(mouse_area(column![body, bar]).on_press(Msg::SettingsTabPress))
                     .width(if vertical {
                         Fill
                     } else {
                         Length::FillPortion(1)
                     })
-                    .max_width(if vertical { f32::INFINITY } else { 220.0 })
+                    .max_width(if vertical { f32::INFINITY } else { 168.0 })
                     .into(),
             );
         }

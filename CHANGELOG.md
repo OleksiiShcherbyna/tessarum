@@ -4,11 +4,12 @@
 
 - Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).
+- Tabs are narrower (at most 168 pt), with rounded top corners and a short rounded colour line under the title instead of full-width bars.
 - Profiles page: filter box, a group for your profiles and one for hosts imported from `.ssh/config`, a kind badge on each row.
 - Program icon: a prompt chevron and cursor on a deep blue tile (`packaging/icon/tessarum.svg`, drawn for this project). The window and task bar use it; the Mac app bundle gets an .icns built from `packaging/macos/icon/icon-1024.png`; `packaging/icon/tessarum.ico` is ready for Windows packaging (not yet embedded in the .exe).
 - Settings pages have group headings; switches stay readable when off; tabs without a colour show a faint underline.
 - Settings rows are flat (title and hint left, control right, no boxes), closer to the reference.
-- Screenshot tests: the gallery and three settings pages are drawn without a window (software renderer) and compared with a recorded picture on Linux; `GALLERY_OUT=dir cargo test -p tessarum pictures -- --ignored` writes PNGs to look at.
+- Screenshot tests: the gallery and settings pages are drawn without a window (software renderer); with `TESSARUM_GOLDEN=1` they are compared with recorded hashes (text rasterises differently per machine, so CI only draws them); `GALLERY_OUT=dir cargo test -p tessarum pictures -- --ignored` writes PNGs to look at.
 - Component gallery: `tessarum --gallery` opens one page with the colours, buttons, fields, type scale and a setting row in both themes, with three accents and three corner styles to compare.
 - Text weight: `[appearance] font_weight` (light, normal, medium, semibold) and `bold_weight` (semibold, bold, extrabold, black).
 - Progress on tabs: programs that report progress (OSC 9;4: package managers, build tools, copiers) fill a thin bar under their tab; busy, error and warning states have their own look.
