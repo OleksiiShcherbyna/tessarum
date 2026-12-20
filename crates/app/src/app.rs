@@ -35,6 +35,8 @@ const INITIAL_SIZE: Size = Size::new(960.0, 600.0);
 const TAB_BAR: f32 = 38.0;
 const SIDE_TABS: f32 = 190.0;
 const GAP: f32 = 4.0;
+/// Height of the strip above a connection pane.
+const CONN_BAR: f32 = 30.0;
 /// Space the macOS traffic lights take at the left of the merged title bar.
 const TRAFFIC_LIGHTS: f32 = if cfg!(target_os = "macos") { 78.0 } else { 0.0 };
 const UI_FONT: Font = Font::with_name("Source Sans 3");
@@ -79,6 +81,7 @@ enum Msg {
     TabHover(usize),
     TabLeave,
     DragWindow,
+    Reconnect(PaneId),
     OpenSettings,
     SettingsTabPress,
     CloseSettings,
@@ -115,6 +118,12 @@ struct Pane {
     snapshot: Snapshot,
     selection: Option<Selection>,
     profile: String,
+    /// Module kind the pane was opened with (`local`, `ssh`, ...).
+    kind: String,
+    /// What the toolbar shows for connections, such as `ann@host:22`.
+    label: Option<String>,
+    /// The connection ended but the pane stays so it can be reconnected.
+    ended: bool,
 }
 
 struct PendingPaste {
@@ -523,6 +532,21 @@ impl App {
                 snapshot,
                 selection: None,
                 profile: profile.to_string(),
+                kind: cfg.kind.clone(),
+                label: cfg.host.as_ref().map(|h| {
+                    let user = cfg
+                        .user
+                        .clone()
+                        .or_else(|| std::env::var("USER").ok())
+                        .unwrap_or_default();
+                    let at = if user.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{user}@")
+                    };
+                    format!("{at}{h}:{}", cfg.port.unwrap_or(22))
+                }),
+                ended: false,
             },
         );
         Ok(())
@@ -666,6 +690,14 @@ impl App {
             Msg::Session(_, SessionEvent::Bell) => {}
             Msg::Session(pane, SessionEvent::Exited(code)) => {
                 tracing::info!(pane, ?code, "shell exited");
+                // Remote connections stay on screen so they can be reconnected.
+                if let Some(p) = self.panes.get_mut(&pane)
+                    && p.kind != "local"
+                {
+                    p.ended = true;
+                    self.dirty.insert(pane);
+                    return Task::none();
+                }
                 if self.close_pane(pane) {
                     return self.quit();
                 }
@@ -723,6 +755,15 @@ impl App {
                     self.workspace.rename_tab(r.index, Some(r.text));
                     self.sync_title();
                     self.save();
+                }
+            }
+            Msg::Reconnect(pane) => {
+                let (profile, cwd) = match self.panes.get(&pane) {
+                    Some(p) => (p.profile.clone(), None::<PathBuf>),
+                    None => return Task::none(),
+                };
+                if let Err(e) = self.spawn_pane(pane, &profile, cwd) {
+                    self.notice = Some(format!("Cannot reconnect `{profile}`: {e}"));
                 }
             }
             Msg::OpenSettings => self.open_settings(),
@@ -1560,6 +1601,66 @@ impl App {
             .into()
     }
 
+    /// The strip above an SSH pane: status dot, who and where, and what can be done.
+    fn connection_bar<'a>(
+        &'a self,
+        id: PaneId,
+        p: &'a Pane,
+        width: f32,
+        chrome: Color,
+    ) -> Element<'a, Msg> {
+        let fg = if luma(chrome) > 0.5 {
+            Color::BLACK
+        } else {
+            Color::WHITE
+        };
+        let (dot, state) = if p.ended {
+            (Color::from_rgb8(0xd9, 0x53, 0x4f), "disconnected")
+        } else {
+            (Color::from_rgb8(0x5c, 0xb8, 0x5c), "connected")
+        };
+        let mut r = Row::new()
+            .spacing(8)
+            .align_y(iced::Center)
+            .push(
+                container(text(""))
+                    .width(8)
+                    .height(8)
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(dot)),
+                        border: Border {
+                            radius: 4.0.into(),
+                            ..Border::default()
+                        },
+                        ..container::Style::default()
+                    }),
+            )
+            .push(text(p.label.clone().unwrap_or_default()).size(13))
+            .push(text(state).size(12).color(Color { a: 0.5, ..fg }));
+        if p.ended {
+            r = r.push(
+                button(
+                    row![icon(Icon::Refresh, 11.0), text("Reconnect").size(12)]
+                        .spacing(6)
+                        .align_y(iced::Center),
+                )
+                .padding([3, 8])
+                .style(flat(fg))
+                .on_press(Msg::Reconnect(id)),
+            );
+        }
+        container(r)
+            .width(Length::Fixed(width))
+            .height(Length::Fixed(CONN_BAR))
+            .padding([0, 12])
+            .align_y(iced::Center)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(chrome)),
+                ..container::Style::default()
+            })
+            .into()
+    }
+
     fn panes_view(&self, size: Size) -> Element<'_, Msg> {
         let look = self.look();
         let Some(tab) = self.workspace.active_tab() else {
@@ -1573,6 +1674,17 @@ impl App {
         for (id, r) in tab.root.layout(area, GAP) {
             let Some(p) = self.panes.get(&id) else {
                 continue;
+            };
+            let r = if p.label.is_some() {
+                layers.push(
+                    pin(self.connection_bar(id, p, r.w, look.chrome))
+                        .x(r.x)
+                        .y(r.y)
+                        .into(),
+                );
+                Rect::new(r.x, r.y + CONN_BAR, r.w, (r.h - CONN_BAR).max(1.0))
+            } else {
+                r
             };
             let (matches, current): (&[Match], Option<usize>) = match &self.search {
                 Some(s) if s.pane == id => (&s.matches, s.current),

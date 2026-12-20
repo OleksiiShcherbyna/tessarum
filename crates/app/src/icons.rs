@@ -17,6 +17,7 @@ pub enum Icon {
     ChevronDown,
     ArrowUp,
     ArrowDown,
+    Refresh,
 }
 
 impl Icon {
@@ -31,6 +32,7 @@ impl Icon {
             Icon::ChevronDown => '\u{f078}',
             Icon::ArrowUp => '\u{f062}',
             Icon::ArrowDown => '\u{f063}',
+            Icon::Refresh => '\u{f021}',
         }
     }
 }
@@ -55,6 +57,7 @@ mod tests {
             Icon::ChevronDown,
             Icon::ArrowUp,
             Icon::ArrowDown,
+            Icon::Refresh,
         ];
         let mut seen = std::collections::HashSet::new();
         for i in all {
