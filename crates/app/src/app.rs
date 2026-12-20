@@ -2899,25 +2899,73 @@ impl App {
                     }
                 }));
             }
-            label = label.push(
-                text(title)
+            // The title is clipped and fades out to the tab's colour on the right, so it never
+            // runs under the buttons; they take their own room and show on hover.
+            let tab_bg = if selected {
+                bg
+            } else if hovered {
+                shifted(chrome, 0.05)
+            } else {
+                chrome
+            };
+            let fade =
+                container(text(""))
+                    .width(28)
+                    .height(Fill)
+                    .style(move |_| container::Style {
+                        background: Some(Background::Gradient(
+                            iced::gradient::Linear::new(iced::Radians(std::f32::consts::FRAC_PI_2))
+                                .add_stop(0.0, Color { a: 0.0, ..tab_bg })
+                                .add_stop(1.0, tab_bg)
+                                .into(),
+                        )),
+                        ..container::Style::default()
+                    });
+            let title_text = container(
+                text(title.clone())
                     .size(13)
                     .color(if selected { fg } else { Color { a: 0.7, ..fg } })
-                    .width(if self.settings.config.window.tab_width == "dynamic" {
-                        Length::Shrink
-                    } else {
-                        Fill
-                    })
                     .wrapping(iced::widget::text::Wrapping::None),
+            )
+            .width(Fill)
+            .clip(true);
+            label = label.push(
+                iced::widget::stack![
+                    title_text,
+                    container(fade).width(Fill).height(Fill).align_right(Fill)
+                ]
+                .width(if self.settings.config.window.tab_width == "dynamic" {
+                    Length::Shrink
+                } else {
+                    Fill
+                }),
             );
-            // The close button shows on hover or on the selected tab; pinned tabs have none.
-            if !tab.pinned && (hovered || selected) {
-                label = label.push(
-                    button(icon(Icon::Close, 11.0).center())
-                        .padding([0, 6])
+            // Three dots (the tab menu) and a close cross, shown on hover or on the selected tab.
+            if !tab.pinned || hovered || selected {
+                let tiny = |g: Icon, msg: Msg| -> Element<'_, Msg> {
+                    button(icon(g, 10.0).center())
+                        .width(20)
+                        .height(20)
+                        .padding(0)
                         .style(flat(fg))
-                        .on_press(Msg::CloseTab(i)),
-                );
+                        .on_press(msg)
+                        .into()
+                };
+                let controls: Element<'_, Msg> = if hovered || selected {
+                    row![
+                        tiny(Icon::Dots, Msg::TabMenu(i)),
+                        if tab.pinned {
+                            container(text("")).width(20).into()
+                        } else {
+                            tiny(Icon::Close, Msg::CloseTab(i))
+                        },
+                    ]
+                    .spacing(2)
+                    .into()
+                } else {
+                    container(text("")).width(42).into()
+                };
+                label = label.push(controls);
             }
             let accent: Option<Color> = tab.color.as_deref().and_then(parse_hex);
             // A short rounded line under the title, inset from the tab's edges.
@@ -2982,6 +3030,16 @@ impl App {
                 ]
                 .into()
             };
+            let tip = tab.shown_title().to_string();
+            let stack_item: Element<'_, Msg> = iced::widget::tooltip(
+                stack_item,
+                container(text(tip).size(12))
+                    .padding([4, 8])
+                    .style(crate::tokens::raised),
+                iced::widget::tooltip::Position::Bottom,
+            )
+            .gap(4)
+            .into();
             let cell = mouse_area(stack_item)
                 .on_press(Msg::TabPress(i))
                 .on_middle_press(Msg::CloseTab(i))
@@ -2998,7 +3056,7 @@ impl App {
                             _ => Length::FillPortion(1),
                         },
                     )
-                    .max_width(if vertical { f32::INFINITY } else { 168.0 })
+                    .max_width(if vertical { f32::INFINITY } else { 150.0 })
                     .into(),
             );
         }
@@ -3037,7 +3095,7 @@ impl App {
                     } else {
                         Length::FillPortion(1)
                     })
-                    .max_width(if vertical { f32::INFINITY } else { 168.0 })
+                    .max_width(if vertical { f32::INFINITY } else { 150.0 })
                     .into(),
             );
         }

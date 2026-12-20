@@ -4,6 +4,7 @@
 
 - Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).
+- Tabs: at most 150 pt wide, the title fades out on the right instead of running under the buttons, hover shows a three-dot menu button and a close cross, a tooltip shows the full title.
 - Terminal text padding defaults to 12 points (was 8); SSH pane bars have a grip and the actions on the right.
 - SFTP is a dock along the bottom of the pane: header with Refresh, Filter and Create directory, path row, and rows with size, date and permissions.
 - Profiles page: default profile for new tabs, a New menu (local, ssh, telnet, serial), click a profile to edit it (form with checks), save, rename, delete.

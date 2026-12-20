@@ -38,6 +38,7 @@ pub enum Icon {
     Highlighter,
     Filter,
     Grip,
+    Dots,
 }
 
 impl Icon {
@@ -73,6 +74,7 @@ impl Icon {
             Icon::Highlighter => '\u{f040}',
             Icon::Filter => '\u{f0b0}',
             Icon::Grip => '\u{f142}',
+            Icon::Dots => '\u{f141}',
         }
     }
 }
