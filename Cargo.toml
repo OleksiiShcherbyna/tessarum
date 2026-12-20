@@ -37,6 +37,7 @@ tempfile = "3"
 term-config = { path = "crates/term-config" }
 term-ssh = { path = "crates/term-ssh" }
 term-serial = { path = "crates/term-serial" }
+term-telnet = { path = "crates/term-telnet" }
 term-sftp = { path = "crates/term-sftp" }
 term-vault = { path = "crates/term-vault" }
 term-plugin = { path = "crates/term-plugin" }

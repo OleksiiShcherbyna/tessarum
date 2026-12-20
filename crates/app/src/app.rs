@@ -378,6 +378,9 @@ impl App {
         if let Err(e) = registry.load(&term_serial::SerialModule) {
             notice = Some(format!("Cannot load the serial module: {e}"));
         }
+        if let Err(e) = registry.load(&term_telnet::TelnetModule) {
+            notice = Some(format!("Cannot load the telnet module: {e}"));
+        }
         let (settings, problems) = match &paths {
             Some(p) => {
                 let l = load(p, None);
@@ -649,6 +652,9 @@ impl App {
                     .map(|d| format!("{d} · {} baud", cfg.baud.unwrap_or(115_200)))
                     .or_else(|| {
                         cfg.host.as_ref().map(|h| {
+                            if cfg.kind == "telnet" {
+                                return format!("{h}:{}", cfg.port.unwrap_or(23));
+                            }
                             let user = cfg
                                 .user
                                 .clone()

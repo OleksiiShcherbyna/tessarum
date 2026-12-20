@@ -21,6 +21,7 @@ term-config.workspace = true
 term-core.workspace = true
 term-plugin.workspace = true
 term-serial.workspace = true
+term-telnet.workspace = true
 term-sftp.workspace = true
 term-ssh.workspace = true
 term-ui.workspace = true

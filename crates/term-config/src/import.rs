@@ -156,6 +156,14 @@ fn profile(p: &Value, notes: &mut Vec<String>, name: &str) -> Option<Profile> {
                 out.flow = Some("software".into());
             }
         }
+        "telnet" => {
+            out.kind = "telnet".into();
+            out.host = Some(text(&o, "host")?);
+            out.port = o
+                .get("port")
+                .and_then(Value::as_u64)
+                .and_then(|n| u16::try_from(n).ok());
+        }
         other => {
             notes.push(format!(
                 "`{name}`: profiles of type `{other}` are not supported"
@@ -288,7 +296,9 @@ profiles:
     options: {port: /dev/ttyUSB0, baudrate: 9600, databits: 7, stopbits: 2, parity: even, rtscts: true}
   - type: telnet
     name: Old box
-    options: {host: x}
+    options: {host: x, port: 2323}
+  - type: docker
+    name: Unknown
   - type: ssh
     name: Work server
     options: {host: other}
@@ -336,14 +346,19 @@ hotkeys:
             (s.baud, s.data_bits, s.stop_bits, s.flow.as_deref()),
             (Some(9600), Some(7), Some(2), Some("hardware"))
         );
-        assert!(!i.profiles.contains_key("Old box"));
+        let t = &i.profiles["Old box"];
+        assert_eq!(
+            (t.kind.as_str(), t.host.as_deref(), t.port),
+            ("telnet", Some("x"), Some(2323))
+        );
+        assert!(!i.profiles.contains_key("Unknown"));
     }
 
     #[test]
     fn what_was_left_out_is_reported() {
         let i = from_yaml(SAMPLE).expect("parse");
         let all = i.notes.join("\n");
-        for needle in ["vault", "jump host", "saved password", "telnet"] {
+        for needle in ["vault", "jump host", "saved password", "`docker`"] {
             assert!(all.contains(needle), "{needle} in {all}");
         }
     }
@@ -366,7 +381,7 @@ hotkeys:
         let mut c = crate::Config::default();
         c.keys.insert("tab.new".into(), "ctrl+n".into());
         let (profiles, keys) = i.merge_into(&mut c);
-        assert_eq!((profiles, keys), (4, 2));
+        assert_eq!((profiles, keys), (5, 2));
         assert_eq!(c.keys["tab.new"], "ctrl+n");
         assert_eq!(i.merge_into(&mut c), (0, 0));
     }

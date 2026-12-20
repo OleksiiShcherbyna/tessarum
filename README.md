@@ -75,6 +75,17 @@ jump = "ann@gateway.example.com"   # optional: go through this server first
 
 The first connection shows the server's fingerprint and asks; a changed key is refused. Passwords and passphrases are typed into the terminal and never stored. The SFTP button above an SSH pane opens a file panel: browse, download, drop files to upload, make folders, delete. A Ports panel is next. The vault locks itself after 15 idle minutes (`[vault] autolock_minutes`).
 
+## Telnet
+
+For routers and old equipment. Everything, passwords included, travels unencrypted.
+
+```toml
+[profiles.switch]
+kind = "telnet"
+host = "192.168.1.2"
+port = 23            # default
+```
+
 ## Vault
 
 Settings, Vault creates an encrypted file (`vault.bin` next to the config, mode 0600) for passwords and key passphrases. The key comes from your passphrase with Argon2id; the data is sealed with ChaCha20-Poly1305. There is no recovery if the passphrase is lost. Refer to an entry from a profile:

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Telnet (`term-telnet`): profiles with `kind = "telnet"`, `host` and `port`. Negotiates server echo, window size and terminal type; refuses every other option. Plain text on the wire: use SSH where you can. `--import` now brings telnet profiles over too.
 - SFTP downloads resume: an interrupted download keeps its `.part` file and the next try continues from it, after checking that the end of the part still matches the server's file (a changed or shorter file starts over). Uploads do not resume yet.
 - SSH keyboard-interactive login (verification codes, one-time passwords): the questions appear in the terminal and secret answers are not echoed. The client asks the server which methods it takes first, so a server without password login no longer gets three useless password prompts.
 - Speed measurements (`term-core/tests/perf.rs`, run on demand) and a Speed section in the README with the first real numbers.
