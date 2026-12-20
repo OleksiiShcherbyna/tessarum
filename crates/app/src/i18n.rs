@@ -594,6 +594,16 @@ const TABLE: &[(&str, &str, &str)] = &[
     ),
     ("Servers", "Серверы", "Сервери"),
     ("Filter", "Фильтр", "Фільтр"),
+    (
+        "System title bar",
+        "Системный заголовок окна",
+        "Системний заголовок вікна",
+    ),
+    (
+        "macOS: keep the system title bar above the tabs. Takes effect the next time the app starts. Turn it off to put the tabs in the title bar; tabs cannot be dragged there.",
+        "macOS: оставить системный заголовок над вкладками. Вступает в силу при следующем запуске. Если выключить, вкладки окажутся в заголовке окна, и перетаскивать их там нельзя.",
+        "macOS: залишити системний заголовок над вкладками. Набуває чинності під час наступного запуску. Якщо вимкнути, вкладки опиняться в заголовку вікна, і перетягувати їх там не можна.",
+    ),
     ("Tab width", "Ширина вкладок", "Ширина вкладок"),
     (
         "fill shares the strip, fixed gives every tab the same width, dynamic fits the title.",

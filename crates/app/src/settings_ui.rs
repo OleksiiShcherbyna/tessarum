@@ -163,6 +163,7 @@ pub enum Msg {
     SchemeTab(bool),
     ThemeMode(String),
     StatusBar(bool),
+    NativeTitlebar(bool),
     Padding(String),
     TabWidth(String),
     ResetSection,
@@ -292,6 +293,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
     match msg {
         Msg::Scheme(s) => config.appearance.scheme = s.clone(),
         Msg::StatusBar(v) => config.window.status_bar = *v,
+        Msg::NativeTitlebar(v) => config.window.native_titlebar = *v,
         Msg::FontWeight(v) => config.appearance.font_weight = v.clone(),
         Msg::BoldWeight(v) => config.appearance.bold_weight = v.clone(),
         Msg::LinePadding(v) => {
@@ -521,6 +523,11 @@ pub const INDEX: &[(Section, &str, &str)] = &[
     ),
     (Section::Window, "Tab width", "tab_width fixed dynamic fill"),
     (Section::Window, "Status bar", "status_bar footer grid size"),
+    (
+        Section::Window,
+        "System title bar",
+        "native_titlebar macos drag tabs",
+    ),
     (Section::Vault, "Lock after", "autolock_minutes idle"),
     (
         Section::Vault,
@@ -1703,6 +1710,12 @@ fn page_for<'a>(
             "Status bar",
             "A strip at the bottom with the profile, the connection and the size of the grid.",
             toggler(config.window.status_bar).on_toggle(Msg::StatusBar),
+        ),
+        setting(
+            fg,
+            "System title bar",
+            "macOS: keep the system title bar above the tabs. Takes effect the next time the app starts. Turn it off to put the tabs in the title bar; tabs cannot be dragged there.",
+            toggler(config.window.native_titlebar).on_toggle(Msg::NativeTitlebar),
         )]
         .spacing(12)
         .into(),

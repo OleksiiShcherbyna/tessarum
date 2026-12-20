@@ -4,6 +4,9 @@
 
 - Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).
+- Starship, Powerline and Nerd Font prompts: the separators (U+E0B0 to U+E0BF) are drawn as shapes that fill the cell, so coloured segments meet without gaps or broken glyphs; other private-use icons come from the bundled symbols font, one per cell.
+- Drop-down lists and menus are solid whatever the window opacity (the theme background no longer carries it).
+- macOS: the system title bar is used above the tabs by default (`window.native_titlebar`, a switch on the Window page, applies at the next start). With tabs in the title bar the system takes a press there as the start of a window drag, which is the likely reason tabs could not be dragged.
 - Servers sidebar (the button left of the tabs, or the pointer at the left edge): your profiles by the groups and names you gave them, a filter, click to open, a pencil to edit, "+" to add; it slides in with an animation and can be pinned.
 - Only the terminal's own area is see-through; the tab strip, sidebar, menus, dialogs and settings stay solid.
 - A held tab is drawn lighter and its tooltip is off; a test drives the real widgets with press and move events and checks the tab changes place.

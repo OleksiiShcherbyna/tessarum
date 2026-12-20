@@ -42,9 +42,21 @@ const GAP: f32 = 8.0;
 /// Height of the strip above a connection pane.
 const CONN_BAR: f32 = 30.0;
 /// Space the macOS traffic lights take at the left of the merged title bar.
-const TRAFFIC_LIGHTS: f32 = if cfg!(target_os = "macos") { 78.0 } else { 0.0 };
+/// Set at start-up from the settings: the system title bar is used (macOS).
+static NATIVE_TITLEBAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Room the strip leaves on the left for the window buttons drawn in the title bar area.
+fn traffic_lights() -> f32 {
+    if cfg!(target_os = "macos") && !NATIVE_TITLEBAR.load(std::sync::atomic::Ordering::Relaxed) {
+        78.0
+    } else {
+        0.0
+    }
+}
 /// Where the first tab starts: after the window buttons and the sidebar button.
-const STRIP_LEAD: f32 = TRAFFIC_LIGHTS + 30.0;
+fn strip_lead() -> f32 {
+    traffic_lights() + 30.0
+}
 /// Width of the servers sidebar.
 const SIDEBAR_W: f32 = 270.0;
 const UI_FONT: Font = Font::with_name("Source Sans 3");
@@ -140,6 +152,12 @@ fn reveal_in_file_manager(path: &std::path::Path) {
 }
 
 pub fn run() -> iced::Result {
+    if let Some(c) = startup_config() {
+        NATIVE_TITLEBAR.store(
+            c.window.native_titlebar,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
     iced::application(App::boot, App::update, App::view)
         .title(App::title)
         .subscription(App::subscription)
@@ -156,10 +174,15 @@ pub fn run() -> iced::Result {
             blur: startup_blur(),
             icon: window_icon(),
             #[cfg(target_os = "macos")]
-            platform_specific: window::settings::PlatformSpecific {
-                title_hidden: true,
-                titlebar_transparent: true,
-                fullsize_content_view: true,
+            platform_specific: {
+                // The tabs-in-the-title-bar look makes the system take presses there as window
+                // drags, so a tab cannot be dragged; the default is the system title bar.
+                let integrated = !NATIVE_TITLEBAR.load(std::sync::atomic::Ordering::Relaxed);
+                window::settings::PlatformSpecific {
+                    title_hidden: integrated,
+                    titlebar_transparent: integrated,
+                    fullsize_content_view: integrated,
+                }
             },
             ..window::Settings::default()
         })
@@ -395,10 +418,13 @@ fn shifted(bg: Color, amount: f32) -> Color {
 /// Whether the window should blur the desktop behind it. The toolkit takes this only when the
 /// window is created, so it is read from the settings file before the app starts.
 fn startup_blur() -> bool {
+    startup_config().is_some_and(|c| c.appearance.blur)
+}
+
+fn startup_config() -> Option<term_config::Config> {
     Paths::default_location()
         .ok()
-        .map(|p| load(&p, None).settings.config.appearance.blur)
-        .unwrap_or(false)
+        .map(|p| load(&p, None).settings.config)
 }
 
 /// Things that fade in and out.
@@ -716,7 +742,8 @@ impl App {
         Theme::custom(
             "Tessarum".to_string(),
             iced::theme::Palette {
-                background: look.bg,
+                // Menus and dialogs take this colour: solid, whatever the window's opacity.
+                background: Color { a: 1.0, ..look.bg },
                 text: fg,
                 primary: crate::tokens::Tokens::for_background(look.bg).accent,
                 success: crate::tokens::OK,
@@ -2855,7 +2882,7 @@ impl App {
         {
             let count = self.workspace.tabs().len();
             if count > 1 {
-                let slot = ((p.x - STRIP_LEAD) / TAB_WIDTH).floor().max(0.0) as usize;
+                let slot = ((p.x - strip_lead()) / TAB_WIDTH).floor().max(0.0) as usize;
                 let to = slot.min(count - 1);
                 if to != from {
                     self.workspace.move_tab(from, to);
@@ -3777,7 +3804,7 @@ impl App {
                 .into()
         } else {
             let mut r = Row::new().align_y(iced::Center).height(Fill);
-            r = r.push(container(text("")).width(TRAFFIC_LIGHTS));
+            r = r.push(container(text("")).width(traffic_lights()));
             r = r.push(
                 button(icon(Icon::Sidebar, 13.0).center())
                     .width(30)
@@ -5132,7 +5159,7 @@ mod tests {
             }
             names
         };
-        let on_first = Point::new(STRIP_LEAD + 100.0, 19.0);
+        let on_first = Point::new(strip_lead() + 100.0, 19.0);
         let pressed = step(
             &mut app,
             on_first,
@@ -5145,7 +5172,7 @@ mod tests {
             "{pressed:?}"
         );
         assert_eq!(app.tab_drag, Some(0));
-        let over_third = Point::new(STRIP_LEAD + TAB_WIDTH * 2.5, 19.0);
+        let over_third = Point::new(strip_lead() + TAB_WIDTH * 2.5, 19.0);
         let moved = step(&mut app, over_third, vec![]);
         assert!(
             moved.iter().any(|m| m.starts_with("PointerMoved")),
@@ -5193,7 +5220,7 @@ mod tests {
         let _ = app.update(Msg::TabPress(0));
         assert_eq!(app.tab_drag, Some(0));
         let _ = app.update(Msg::PointerMoved(Point::new(
-            STRIP_LEAD + TAB_WIDTH * 2.5,
+            strip_lead() + TAB_WIDTH * 2.5,
             12.0,
         )));
         let after: Vec<_> = app.workspace.tabs().iter().map(|t| t.id).collect();

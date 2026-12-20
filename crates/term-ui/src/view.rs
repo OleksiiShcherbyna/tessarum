@@ -38,6 +38,19 @@ pub enum Message {
 }
 
 /// Draws a snapshot. Build one per frame from the application state.
+/// Powerline separators (U+E0B0 to U+E0BF) are drawn as shapes that fill the whole cell, so
+/// neighbouring colours meet without gaps whatever font is in use.
+fn is_powerline(c: char) -> bool {
+    ('\u{e0b0}'..='\u{e0bf}').contains(&c)
+}
+
+/// Icons from the Nerd Font ranges (private use areas); drawn one per cell from the symbols
+/// font that comes with the app.
+fn is_symbol(c: char) -> bool {
+    !is_powerline(c)
+        && (('\u{e000}'..='\u{f8ff}').contains(&c) || ('\u{f0000}'..='\u{ffffd}').contains(&c))
+}
+
 pub struct TerminalView<'a> {
     /// How opaque the screen's own background is (1 is solid).
     pub opacity: f32,
@@ -446,6 +459,16 @@ impl Program<Message> for TerminalView<'_> {
                     col += 1;
                     continue;
                 }
+                if is_powerline(cell.ch) {
+                    self.draw_powerline(&mut frame, cell.ch, col, y, color(cell.fg));
+                    col += 1;
+                    continue;
+                }
+                if is_symbol(cell.ch) {
+                    self.draw_symbol(&mut frame, cell.ch, col, y, &cell);
+                    col += 1;
+                    continue;
+                }
                 if cell.attrs.wide {
                     self.draw_text(&mut frame, cell.ch.to_string(), col, y, &cell);
                     col += 2;
@@ -456,6 +479,8 @@ impl Program<Message> for TerminalView<'_> {
                 while col < snap.cols {
                     let c = snap.cells[row * snap.cols + col];
                     if c.attrs.wide
+                        || is_powerline(c.ch)
+                        || is_symbol(c.ch)
                         || c.fg != cell.fg
                         || c.attrs.bold != cell.attrs.bold
                         || c.attrs.italic != cell.attrs.italic
@@ -559,6 +584,90 @@ impl Program<Message> for TerminalView<'_> {
 }
 
 impl TerminalView<'_> {
+    /// A glyph from the symbols font, alone in its cell.
+    fn draw_symbol(&self, frame: &mut Frame, ch: char, col: usize, y: f32, cell: &term_core::Cell) {
+        frame.fill_text(Text {
+            content: ch.to_string(),
+            position: Point::new(col as f32 * self.metrics.width, y),
+            color: color(cell.fg),
+            size: Pixels(self.metrics.font_size),
+            line_height: iced::advanced::text::LineHeight::Absolute(Pixels(self.metrics.height)),
+            font: Font::with_name("Symbols Nerd Font Mono"),
+            align_x: iced::advanced::text::Alignment::Left,
+            align_y: alignment::Vertical::Top,
+            shaping: iced::advanced::text::Shaping::Basic,
+            ..Text::default()
+        });
+    }
+
+    /// The Powerline separators: triangles, chevrons, half circles and slashes.
+    fn draw_powerline(&self, frame: &mut Frame, ch: char, col: usize, y: f32, c: Color) {
+        let (w, h) = (self.metrics.width, self.metrics.height);
+        let x = col as f32 * w;
+        let p = |dx: f32, dy: f32| Point::new(x + dx, y + dy);
+        // Reach a hair beyond the cell so there is no seam against the neighbour.
+        let e = 0.5;
+        let fill = |frame: &mut Frame, pts: &[Point]| {
+            let path = Path::new(|b| {
+                if let Some((first, rest)) = pts.split_first() {
+                    b.move_to(*first);
+                    for q in rest {
+                        b.line_to(*q);
+                    }
+                    b.close();
+                }
+            });
+            frame.fill(&path, c);
+        };
+        let stroke = |frame: &mut Frame, pts: &[Point]| {
+            let path = Path::new(|b| {
+                if let Some((first, rest)) = pts.split_first() {
+                    b.move_to(*first);
+                    for q in rest {
+                        b.line_to(*q);
+                    }
+                }
+            });
+            frame.stroke(
+                &path,
+                canvas::Stroke::default().with_color(c).with_width(1.2),
+            );
+        };
+        let half_circle = |frame: &mut Frame, right: bool, filled: bool| {
+            let steps = 16;
+            let mut pts = Vec::with_capacity(steps + 3);
+            for i in 0..=steps {
+                let a =
+                    std::f32::consts::PI * (i as f32 / steps as f32) - std::f32::consts::FRAC_PI_2;
+                let dx = a.cos() * w;
+                let dy = h / 2.0 + a.sin() * h / 2.0;
+                pts.push(if right { p(dx, dy) } else { p(w - dx, dy) });
+            }
+            if filled {
+                fill(frame, &pts);
+            } else {
+                stroke(frame, &pts);
+            }
+        };
+        match ch {
+            '\u{e0b0}' => fill(frame, &[p(-e, -e), p(w, h / 2.0), p(-e, h + e)]),
+            '\u{e0b1}' => stroke(frame, &[p(0.0, 0.0), p(w, h / 2.0), p(0.0, h)]),
+            '\u{e0b2}' => fill(frame, &[p(w + e, -e), p(0.0, h / 2.0), p(w + e, h + e)]),
+            '\u{e0b3}' => stroke(frame, &[p(w, 0.0), p(0.0, h / 2.0), p(w, h)]),
+            '\u{e0b4}' => half_circle(frame, true, true),
+            '\u{e0b5}' => half_circle(frame, true, false),
+            '\u{e0b6}' => half_circle(frame, false, true),
+            '\u{e0b7}' => half_circle(frame, false, false),
+            '\u{e0b8}' => fill(frame, &[p(0.0, 0.0), p(0.0, h + e), p(w + e, h + e)]),
+            '\u{e0b9}' | '\u{e0bf}' => stroke(frame, &[p(0.0, 0.0), p(w, h)]),
+            '\u{e0ba}' => fill(frame, &[p(w + e, 0.0), p(w + e, h + e), p(0.0, h + e)]),
+            '\u{e0bb}' | '\u{e0bd}' => stroke(frame, &[p(w, 0.0), p(0.0, h)]),
+            '\u{e0bc}' => fill(frame, &[p(0.0, -e), p(w + e, -e), p(0.0, h)]),
+            '\u{e0be}' => fill(frame, &[p(-e, -e), p(w, -e), p(w, h)]),
+            _ => {}
+        }
+    }
+
     fn draw_text(
         &self,
         frame: &mut Frame,
@@ -592,5 +701,24 @@ impl TerminalView<'_> {
             },
             ..Text::default()
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_powerline, is_symbol};
+
+    #[test]
+    fn powerline_shapes_and_icons_are_told_apart() {
+        for c in ['\u{e0b0}', '\u{e0b2}', '\u{e0b4}', '\u{e0bf}'] {
+            assert!(is_powerline(c) && !is_symbol(c), "{c:?}");
+        }
+        // A Nerd Font icon (the folder in a prompt) and one from the plane-15 range.
+        for c in ['\u{f07b}', '\u{e5ff}', '\u{f0001}'] {
+            assert!(is_symbol(c) && !is_powerline(c), "{c:?}");
+        }
+        for c in ['a', 'я', '─', '█', '❯', ' '] {
+            assert!(!is_symbol(c) && !is_powerline(c), "{c:?}");
+        }
     }
 }
