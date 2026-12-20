@@ -363,6 +363,31 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Импортировано из .ssh/config",
         "Імпортовано з .ssh/config",
     ),
+    ("System", "Системная", "Системна"),
+    ("Always dark", "Всегда тёмная", "Завжди темна"),
+    ("Always light", "Всегда светлая", "Завжди світла"),
+    ("Dark theme", "Тёмная тема", "Темна тема"),
+    ("Light theme", "Светлая тема", "Світла тема"),
+    (
+        "Switch color scheme",
+        "Переключить цветовую схему",
+        "Перемкнути кольорову схему",
+    ),
+    (
+        "System follows the light or dark mode of the computer.",
+        "Системная следует светлому или тёмному режиму компьютера.",
+        "Системна наслідує світлий або темний режим комп'ютера.",
+    ),
+    (
+        "Current color scheme",
+        "Текущая цветовая схема",
+        "Поточна кольорова схема",
+    ),
+    (
+        "Search color schemes",
+        "Поиск цветовых схем",
+        "Пошук кольорових схем",
+    ),
     ("Tab width", "Ширина вкладок", "Ширина вкладок"),
     (
         "fill shares the strip, fixed gives every tab the same width, dynamic fits the title.",

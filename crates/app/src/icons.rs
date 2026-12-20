@@ -33,6 +33,7 @@ pub enum Icon {
     Code,
     Puzzle,
     Server,
+    Palette,
 }
 
 impl Icon {
@@ -63,6 +64,7 @@ impl Icon {
             Icon::Code => '\u{f121}',
             Icon::Puzzle => '\u{f12e}',
             Icon::Server => '\u{f233}',
+            Icon::Palette => '\u{f043}',
         }
     }
 }

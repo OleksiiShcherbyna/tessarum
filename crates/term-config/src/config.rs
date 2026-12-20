@@ -112,6 +112,9 @@ pub struct Appearance {
     pub scheme: String,
     /// Scheme to use while the system is in light mode. Empty: always use `scheme`.
     pub scheme_light: Option<String>,
+    /// Which scheme set to use: `system` (follow the system), `dark` (always `scheme`) or `light`
+    /// (always `scheme_light`, or `scheme` when that is empty).
+    pub theme_mode: String,
     /// Font family; empty means the system monospace font.
     pub font_family: String,
     /// Font size in points.
@@ -137,6 +140,7 @@ impl Default for Appearance {
         Self {
             scheme: "dark".into(),
             scheme_light: None,
+            theme_mode: "system".into(),
             font_family: String::new(),
             font_size: 14.0,
             min_contrast: 1.0,
@@ -440,6 +444,12 @@ impl Config {
                     a.scheme,
                     known_schemes.join(", ")
                 ),
+            );
+        }
+        if !["system", "dark", "light"].contains(&a.theme_mode.as_str()) {
+            bad(
+                "appearance.theme_mode",
+                format!("`{}` is not one of system, dark, light", a.theme_mode),
             );
         }
         if !["light", "normal", "medium", "semibold"].contains(&a.font_weight.as_str()) {

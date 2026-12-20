@@ -122,8 +122,12 @@ impl Settings {
             .profile(profile)
             .and_then(|p| p.scheme.as_deref())
             .and_then(|n| self.scheme(n));
-        let light = self
-            .system_light
+        let wants_light = match self.config.appearance.theme_mode.as_str() {
+            "light" => true,
+            "dark" => false,
+            _ => self.system_light,
+        };
+        let light = wants_light
             .then_some(self.config.appearance.scheme_light.as_deref())
             .flatten()
             .and_then(|n| self.scheme(n));
@@ -388,5 +392,19 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         assert!(hits.load(Ordering::SeqCst) >= 1, "no change was noticed");
+    }
+
+    #[test]
+    fn theme_mode_decides_which_scheme_set_is_used() {
+        let mut s = Settings::default();
+        s.config.appearance.scheme_light = Some("light".into());
+        s.system_light = true;
+        s.config.appearance.theme_mode = "dark".into();
+        assert_eq!(s.scheme_for("nope").name, "dark");
+        s.config.appearance.theme_mode = "system".into();
+        assert_eq!(s.scheme_for("nope").name, "light");
+        s.system_light = false;
+        s.config.appearance.theme_mode = "light".into();
+        assert_eq!(s.scheme_for("nope").name, "light");
     }
 }

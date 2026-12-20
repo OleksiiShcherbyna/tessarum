@@ -4,6 +4,7 @@
 
 - Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).
+- Color scheme page: System / Always dark / Always light (`appearance.theme_mode`), a dark and a light set, search and a sample for every scheme.
 - Tabs are narrower (at most 168 pt), with rounded top corners and a short rounded colour line under the title instead of full-width bars.
 - Profiles page: filter box, a group for your profiles and one for hosts imported from `.ssh/config`, a kind badge on each row.
 - Program icon: a prompt chevron and cursor on a deep blue tile (`packaging/icon/tessarum.svg`, drawn for this project). The window and task bar use it; the Mac app bundle gets an .icns built from `packaging/macos/icon/icon-1024.png`; `packaging/icon/tessarum.ico` is ready for Windows packaging (not yet embedded in the .exe).

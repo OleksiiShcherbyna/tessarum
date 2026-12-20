@@ -1332,6 +1332,14 @@ impl App {
                 page.search = t.clone();
                 return;
             }
+            S::SchemeFilter(t) => {
+                page.scheme_filter = t.clone();
+                return;
+            }
+            S::SchemeTab(light) => {
+                page.scheme_light_tab = *light;
+                return;
+            }
             S::ProfileFilter(t) => {
                 page.profile_filter = t.clone();
                 return;
@@ -1702,6 +1710,17 @@ impl App {
     /// What the Plugins and SSH pages list.
     fn settings_extras(&self) -> settings_ui::Extras {
         settings_ui::Extras {
+            schemes: self
+                .settings
+                .schemes
+                .iter()
+                .map(|s| settings_ui::SchemeSwatch {
+                    name: s.name.clone(),
+                    fg: rgb(s.foreground),
+                    bg: rgb(s.background),
+                    ansi: s.ansi.map(rgb),
+                })
+                .collect(),
             plugins: self
                 .plugins
                 .iter()

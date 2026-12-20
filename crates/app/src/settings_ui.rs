@@ -19,6 +19,7 @@ pub enum Section {
     Application,
     Appearance,
     Terminal,
+    ColorScheme,
     Window,
     Hotkeys,
     Profiles,
@@ -29,10 +30,11 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 10] = [
+    pub const ALL: [Section; 11] = [
         Section::Application,
         Section::Appearance,
         Section::Terminal,
+        Section::ColorScheme,
         Section::Window,
         Section::Hotkeys,
         Section::Profiles,
@@ -47,6 +49,7 @@ impl Section {
             Section::Application => "Application",
             Section::Appearance => "Appearance",
             Section::Terminal => "Terminal",
+            Section::ColorScheme => "Color scheme",
             Section::Window => "Window",
             Section::Hotkeys => "Hotkeys",
             Section::Profiles => "Profiles",
@@ -63,6 +66,7 @@ impl Section {
             Section::Application => Icon::Window,
             Section::Appearance => Icon::Brush,
             Section::Terminal => Icon::Terminal,
+            Section::ColorScheme => Icon::Palette,
             Section::Window => Icon::Window,
             Section::Hotkeys => Icon::Keyboard,
             Section::Profiles => Icon::Profiles,
@@ -113,6 +117,9 @@ pub enum Msg {
     SchemeLight(String),
     Search(String),
     ProfileFilter(String),
+    SchemeFilter(String),
+    SchemeTab(bool),
+    ThemeMode(String),
     StatusBar(bool),
     Padding(String),
     TabWidth(String),
@@ -142,6 +149,10 @@ pub struct State {
     pub search: String,
     /// What is typed in the filter on the Profiles page.
     pub profile_filter: String,
+    /// What is typed in the scheme search on the Color scheme page.
+    pub scheme_filter: String,
+    /// The Color scheme page is showing the light set.
+    pub scheme_light_tab: bool,
 }
 
 /// What is typed on the Vault page. Wiped when dropped.
@@ -175,6 +186,8 @@ impl State {
             section: Section::Appearance,
             search: String::new(),
             profile_filter: String::new(),
+            scheme_filter: String::new(),
+            scheme_light_tab: false,
             raw: text_editor::Content::with_text(config_text),
             raw_error: None,
             vault: VaultForm {
@@ -220,7 +233,12 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         Msg::TabWidth(v) => config.window.tab_width = v.clone(),
         Msg::Padding(v) => config.terminal.padding = v.parse().unwrap_or(8).min(48),
         Msg::Language(l) => config.appearance.language = l.clone(),
-        Msg::Search(_) | Msg::ProfileFilter(_) | Msg::Open(_) => {}
+        Msg::Search(_)
+        | Msg::ProfileFilter(_)
+        | Msg::SchemeFilter(_)
+        | Msg::SchemeTab(_)
+        | Msg::Open(_) => {}
+        Msg::ThemeMode(m) => config.appearance.theme_mode = m.clone(),
         Msg::SchemeLight(s) => {
             config.appearance.scheme_light = (s != FOLLOW_OFF).then(|| s.clone());
         }
@@ -295,6 +313,11 @@ pub const INDEX: &[(Section, &str, &str)] = &[
         "animations accessibility reduced_motion",
     ),
     (Section::Appearance, "Color scheme", "theme colors scheme"),
+    (
+        Section::ColorScheme,
+        "Switch color scheme",
+        "theme_mode dark light system always",
+    ),
     (
         Section::Appearance,
         "Scheme in light mode",
@@ -512,12 +535,23 @@ pub struct Colors {
 /// Facts for the Plugins and SSH pages, gathered by the app.
 #[derive(Default, Clone)]
 pub struct Extras {
+    /// Every colour scheme with the colours the list draws.
+    pub schemes: Vec<SchemeSwatch>,
     /// Name, version, what it asks for, what is granted.
     pub plugins: Vec<(String, String, Vec<String>, Vec<String>)>,
     /// Hosts offered from the OpenSSH config.
     pub ssh_hosts: Vec<String>,
     /// SSH profiles in the settings file.
     pub ssh_profiles: Vec<String>,
+}
+
+/// One scheme as the Color scheme page lists it.
+#[derive(Clone)]
+pub struct SchemeSwatch {
+    pub name: String,
+    pub fg: Color,
+    pub bg: Color,
+    pub ansi: [Color; 16],
 }
 
 /// What the colour scheme preview draws.
@@ -983,6 +1017,152 @@ fn page_for<'a>(
         ]
         .spacing(12)
         .into(),
+        Section::ColorScheme => {
+            let mode = a.theme_mode.as_str();
+            let seg = |label: &'static str, value: &'static str| -> Element<'a, Msg> {
+                button(text(crate::i18n::tr(label)).size(13))
+                    .padding([8, 16])
+                    .style(if mode == value {
+                        button::primary
+                    } else {
+                        button::secondary
+                    })
+                    .on_press(Msg::ThemeMode(value.into()))
+                    .into()
+            };
+            let light_tab = state.scheme_light_tab;
+            let tab = |label: &'static str, light: bool| -> Element<'a, Msg> {
+                button(text(crate::i18n::tr(label)).size(13))
+                    .padding([8, 16])
+                    .style(if light_tab == light {
+                        button::primary
+                    } else {
+                        button::secondary
+                    })
+                    .on_press(Msg::SchemeTab(light))
+                    .into()
+            };
+            let current = if light_tab {
+                a.scheme_light.clone().unwrap_or_else(|| a.scheme.clone())
+            } else {
+                a.scheme.clone()
+            };
+            let query = state.scheme_filter.trim().to_lowercase();
+            let mut list = Column::new().spacing(10);
+            for sw in extras
+                .schemes
+                .iter()
+                .filter(|s| query.is_empty() || s.name.to_lowercase().contains(&query))
+            {
+                let chosen = sw.name == current;
+                let dots = |from: usize| -> Element<'a, Msg> {
+                    let mut r = row![].spacing(4);
+                    for c in &sw.ansi[from..from + 8] {
+                        let c = *c;
+                        r = r.push(container(text("")).width(10).height(10).style(move |_| {
+                            container::Style {
+                                background: Some(Background::Color(c)),
+                                border: Border {
+                                    radius: 5.0.into(),
+                                    ..Border::default()
+                                },
+                                ..container::Style::default()
+                            }
+                        }));
+                    }
+                    r.into()
+                };
+                let (fg2, bg2, a2) = (sw.fg, sw.bg, sw.ansi);
+                let sample = container(
+                    column![
+                        row![
+                            text("john").font(Font::MONOSPACE).size(12).color(a2[2]),
+                            text("@doe-pc").font(Font::MONOSPACE).size(12).color(a2[4]),
+                            text("$ ls").font(Font::MONOSPACE).size(12).color(fg2),
+                        ],
+                        row![
+                            text("Documents ").font(Font::MONOSPACE).size(12).color(a2[3]),
+                            text("Music ").font(Font::MONOSPACE).size(12).color(a2[6]),
+                            text("error").font(Font::MONOSPACE).size(12).color(a2[1]),
+                        ],
+                    ]
+                    .spacing(2),
+                )
+                .padding(10)
+                .width(Fill)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(bg2)),
+                    border: Border {
+                        radius: crate::tokens::radius::SM.into(),
+                        ..Border::default()
+                    },
+                    ..container::Style::default()
+                });
+                let name = sw.name.clone();
+                let body = column![
+                    row![
+                        text(sw.name.clone()).size(14).width(Fill),
+                        column![dots(0), dots(8)].spacing(4),
+                    ]
+                    .align_y(iced::Center),
+                    sample,
+                ]
+                .spacing(8);
+                list = list.push(
+                    button(body)
+                        .width(Fill)
+                        .padding(12)
+                        .style(move |theme: &Theme, status| {
+                            let mut st = button::secondary(theme, status);
+                            st.background = Some(Background::Color(Color { a: 0.06, ..fg }));
+                            st.text_color = fg;
+                            st.border = Border {
+                                radius: crate::tokens::radius::MD.into(),
+                                ..Border::default()
+                            };
+                            if chosen {
+                                st.border = Border {
+                                    color: theme.palette().primary,
+                                    width: 2.0,
+                                    radius: crate::tokens::radius::MD.into(),
+                                };
+                            }
+                            st
+                        })
+                        .on_press(if light_tab {
+                            Msg::SchemeLight(name)
+                        } else {
+                            Msg::Scheme(name)
+                        }),
+                );
+            }
+            column![
+                setting(
+                    fg,
+                    "Switch color scheme",
+                    "System follows the light or dark mode of the computer.",
+                    row![
+                        seg("System", "system"),
+                        seg("Always dark", "dark"),
+                        seg("Always light", "light"),
+                    ]
+                    .spacing(2),
+                ),
+                row![tab("Dark theme", false), tab("Light theme", true)].spacing(2),
+                row![
+                    text(crate::i18n::tr("Current color scheme")).size(14),
+                    text(current).size(14).color(muted(fg)),
+                ]
+                .spacing(10),
+                scheme_preview(preview),
+                text_input(crate::i18n::tr("Search color schemes"), &state.scheme_filter)
+                    .on_input(Msg::SchemeFilter)
+                    .padding([8, 12]),
+                list,
+            ]
+            .spacing(14)
+            .into()
+        }
         Section::Window => column![setting(
             fg,
             "Tab bar position",
@@ -1512,7 +1692,16 @@ mod picture_tests {
                 ansi,
             },
         };
-        let extras = Extras::default();
+        let mut extras = Extras::default();
+        extras.schemes = ["dark", "light", "nord"]
+            .iter()
+            .map(|n| SchemeSwatch {
+                name: (*n).into(),
+                fg: t.text_primary,
+                bg: t.surface_1,
+                ansi: [t.accent; 16],
+            })
+            .collect();
         let element = view(
             &state,
             &config,
@@ -1583,6 +1772,7 @@ mod picture_tests {
             (Section::Terminal, "settings-terminal"),
             (Section::Window, "settings-window"),
             (Section::Profiles, "settings-profiles"),
+            (Section::ColorScheme, "settings-colorscheme"),
         ] {
             let path = std::path::Path::new(&out).join(name);
             assert!(render(section, true).matches_image(path).expect("write"));
