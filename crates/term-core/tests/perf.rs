@@ -116,6 +116,9 @@ fn memory_of_a_fresh_session() {
     let before = resident_mb();
     let s = sh("sleep 1", 120, 40, 100_000);
     std::thread::sleep(Duration::from_millis(300));
-    println!("one fresh session: resident {:.1} MB (was {before:.1} MB)", resident_mb());
+    println!(
+        "one fresh session: resident {:.1} MB (was {before:.1} MB)",
+        resident_mb()
+    );
     assert!(s.snapshot().is_ok());
 }
