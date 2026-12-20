@@ -19,6 +19,9 @@ use crate::forward::Forward;
 use crate::hosts::{HostStore, Verdict, fingerprint};
 use crate::prompt::{Fed, LineReader};
 
+/// A byte stream carrying the SFTP service of the server, for `term-sftp`.
+pub type SftpStream = russh::ChannelStream<client::Msg>;
+
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Where to connect and how.
@@ -40,6 +43,7 @@ pub struct Target {
 
 enum Cmd {
     Input(Vec<u8>),
+    Sftp(std::sync::mpsc::Sender<Result<SftpStream, String>>),
     Resize(u16, u16),
     Close,
 }
@@ -85,6 +89,9 @@ impl Io {
                         Fed::Line(l) => return Some(Zeroizing::new(l)),
                         Fed::Cancel => return None,
                     }
+                }
+                Cmd::Sftp(reply) => {
+                    let _ = reply.send(Err("still signing in".to_string()));
                 }
                 Cmd::Resize(c, r) => {
                     if let Ok(mut s) = self.size.lock() {
@@ -293,6 +300,18 @@ async fn start_forward(
     Ok(())
 }
 
+async fn open_sftp(session: &client::Handle<Client>) -> Result<SftpStream, String> {
+    let channel = session
+        .channel_open_session()
+        .await
+        .map_err(|e| e.to_string())?;
+    channel
+        .request_subsystem(true, "sftp")
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(channel.into_stream())
+}
+
 async fn run(
     io: Arc<Io>,
     target: Target,
@@ -364,6 +383,9 @@ async fn run(
             cmd = input.recv() => match cmd {
                 Some(Cmd::Input(data)) => {
                     channel.data(&data[..]).await.map_err(|e| e.to_string())?;
+                }
+                Some(Cmd::Sftp(reply)) => {
+                    let _ = reply.send(open_sftp(&session).await);
                 }
                 Some(Cmd::Resize(c, r)) => {
                     channel.window_change(u32::from(c), u32::from(r), 0, 0).await.map_err(|e| e.to_string())?;
@@ -437,6 +459,14 @@ impl SshTransport {
             commands: cmd_tx,
             exit,
         })
+    }
+
+    /// Opens a second channel on the same connection for SFTP. Blocks until the server answers.
+    pub fn sftp_stream(&self) -> Result<SftpStream, String> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.send(Cmd::Sftp(tx)).map_err(|e| e.to_string())?;
+        rx.recv_timeout(Duration::from_secs(20))
+            .map_err(|_| "the server did not answer".to_string())?
     }
 
     fn send(&self, cmd: Cmd) -> io::Result<()> {

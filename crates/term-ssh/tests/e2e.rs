@@ -15,12 +15,22 @@ use term_ssh::{HostStore, SshTransport, Target};
 #[derive(Clone)]
 struct Echo {
     shell: Option<ChannelId>,
+    channels: Arc<std::sync::Mutex<std::collections::HashMap<ChannelId, Channel<Msg>>>>,
+}
+
+impl Echo {
+    fn new() -> Echo {
+        Echo {
+            shell: None,
+            channels: Arc::default(),
+        }
+    }
 }
 
 impl server::Server for Echo {
     type Handler = Echo;
     fn new_client(&mut self, _: Option<std::net::SocketAddr>) -> Echo {
-        Echo { shell: None }
+        Echo::new()
     }
 }
 
@@ -37,12 +47,51 @@ impl server::Handler for Echo {
 
     async fn channel_open_session(
         &mut self,
-        _channel: Channel<Msg>,
+        channel: Channel<Msg>,
         reply: server::ChannelOpenHandle,
         _session: &mut Session,
     ) -> Result<(), Self::Error> {
+        self.channels
+            .lock()
+            .expect("lock")
+            .insert(channel.id(), channel);
         reply.accept().await;
         Ok(())
+    }
+
+    async fn subsystem_request(
+        &mut self,
+        channel: ChannelId,
+        name: &str,
+        session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        let taken = self.channels.lock().expect("lock").remove(&channel);
+        match (name, taken, sftp_server_path()) {
+            ("sftp", Some(ch), Some(bin)) => {
+                session.channel_success(channel)?;
+                tokio::spawn(async move {
+                    let Ok(mut child) = tokio::process::Command::new(bin)
+                        .stdin(std::process::Stdio::piped())
+                        .stdout(std::process::Stdio::piped())
+                        .spawn()
+                    else {
+                        return;
+                    };
+                    let (Some(mut stdin), Some(mut stdout)) =
+                        (child.stdin.take(), child.stdout.take())
+                    else {
+                        return;
+                    };
+                    let (mut rd, mut wr) = tokio::io::split(ch.into_stream());
+                    let up = tokio::io::copy(&mut rd, &mut stdin);
+                    let down = tokio::io::copy(&mut stdout, &mut wr);
+                    let _ = tokio::join!(up, down);
+                    let _ = child.kill().await;
+                });
+                Ok(())
+            }
+            _ => session.channel_failure(channel),
+        }
     }
 
     async fn pty_request(
@@ -104,6 +153,19 @@ impl server::Handler for Echo {
     }
 }
 
+/// OpenSSH's SFTP service, when this machine has it (the SFTP tests are skipped without it).
+fn sftp_server_path() -> Option<std::path::PathBuf> {
+    [
+        "/usr/lib/openssh/sftp-server",
+        "/usr/libexec/sftp-server",
+        "/usr/lib/ssh/sftp-server",
+        "/usr/libexec/openssh/sftp-server",
+    ]
+    .iter()
+    .map(std::path::PathBuf::from)
+    .find(|p| p.exists())
+}
+
 /// Starts a server on a free port with the given host key; returns the port.
 fn start_server(key: PrivateKey) -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
@@ -122,7 +184,7 @@ fn start_server(key: PrivateKey) -> u16 {
                 auth_rejection_time_initial: Some(Duration::ZERO),
                 ..server::Config::default()
             });
-            let _ = Echo { shell: None }.run_on_socket(config, &listener).await;
+            let _ = Echo::new().run_on_socket(config, &listener).await;
         });
     });
     port
@@ -317,4 +379,110 @@ fn a_forwarded_port_reaches_a_service_behind_the_server() {
     }
     assert_eq!(&got, b"pong");
     s.t.close();
+}
+
+#[test]
+fn sftp_over_the_same_connection_lists_uploads_downloads_renames_and_removes() {
+    if sftp_server_path().is_none() {
+        eprintln!("skipped: no sftp-server on this machine");
+        return;
+    }
+    let dir = tempfile::tempdir().expect("dir");
+    let store = HostStore::new(dir.path().join("known_hosts"), None);
+    let port = start_server(host_key());
+    let transport = SshTransport::connect(target(port, "ann"), store, 80, 24).expect("connect");
+    let transport = Arc::new(transport);
+    let screen = Screen {
+        text: Arc::new(std::sync::Mutex::new(String::new())),
+        t: Arc::clone(&transport),
+    };
+    let sink = Arc::clone(&screen.text);
+    let reader = Arc::clone(&transport);
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 1024];
+        while let Ok(n) = reader.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            sink.lock()
+                .expect("lock")
+                .push_str(&String::from_utf8_lossy(&buf[..n]));
+        }
+    });
+    screen.wait_for("(yes/no)?");
+    screen.type_line("yes");
+    screen.wait_for("password:");
+    screen.type_line("secret");
+    screen.wait_for("welcome");
+
+    let stream = transport.sftp_stream().expect("sftp channel");
+    let sftp = term_sftp::SftpClient::start(stream).expect("sftp");
+    let remote_dir = dir.path().join("remote");
+    let remote = remote_dir.display().to_string();
+    sftp.mkdir(&remote).expect("mkdir");
+    let local = dir.path().join("up.txt");
+    std::fs::write(&local, "x".repeat(200_000)).expect("write");
+    let progress = term_sftp::Progress::new();
+    let remote_file = term_sftp::join(&remote, "up.txt");
+    let moved = sftp
+        .upload(&local, &remote_file, &progress)
+        .expect("upload");
+    assert_eq!(moved, 200_000);
+    assert_eq!(
+        progress.done.load(std::sync::atomic::Ordering::Relaxed),
+        200_000
+    );
+    sftp.mkdir(&term_sftp::join(&remote, "Zdir"))
+        .expect("mkdir");
+    sftp.mkdir(&term_sftp::join(&remote, "adir"))
+        .expect("mkdir");
+
+    let list = sftp.list(&remote).expect("list");
+    let names: Vec<_> = list.iter().map(|e| (e.name.as_str(), e.is_dir)).collect();
+    assert_eq!(
+        names,
+        [("adir", true), ("Zdir", true), ("up.txt", false)],
+        "folders first, by name"
+    );
+    assert_eq!(list[2].size, 200_000);
+
+    let back = dir.path().join("down.txt");
+    sftp.download(&remote_file, &back, &term_sftp::Progress::new())
+        .expect("download");
+    assert_eq!(
+        std::fs::read(&back).expect("read"),
+        std::fs::read(&local).expect("read")
+    );
+    assert!(!dir.path().join("down.txt.part").exists());
+
+    sftp.rename(&remote_file, &term_sftp::join(&remote, "moved.txt"))
+        .expect("rename");
+    assert!(
+        sftp.list(&remote)
+            .expect("list")
+            .iter()
+            .any(|e| e.name == "moved.txt")
+    );
+    sftp.remove(&term_sftp::join(&remote, "moved.txt"), false)
+        .expect("remove file");
+    sftp.remove(&term_sftp::join(&remote, "adir"), true)
+        .expect("remove dir");
+    assert_eq!(sftp.list(&remote).expect("list").len(), 1);
+
+    // A missing file is an error that says so, and leaves nothing behind.
+    let nope = dir.path().join("nope.txt");
+    assert!(
+        sftp.download(
+            &term_sftp::join(&remote, "absent"),
+            &nope,
+            &term_sftp::Progress::new()
+        )
+        .is_err()
+    );
+    assert!(!nope.exists());
+    assert_eq!(
+        sftp.resolve(&format!("{remote}/Zdir/..")).expect("resolve"),
+        remote
+    );
+    transport.close();
 }

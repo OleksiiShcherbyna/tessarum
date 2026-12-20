@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- SFTP library (`term-sftp`) over the SSH connection that is already open: list folders (folders first), upload, download (through a `.part` file, so a failed transfer leaves nothing under the final name), make folders, rename, delete, with progress counters. Tested against OpenSSH's own `sftp-server`. The panel in the window comes next.
 - Serial ports (`term-serial`, M5 first step): profiles with `kind = "serial"` (`device`, `baud`, `data_bits`, `parity`, `stop_bits`, `flow`), shown with a connection strip like SSH. A port that goes away ends the session and offers Reconnect. Tested over a pseudo-terminal pair.
 - SSH port forwarding: `forwards = ["8080:localhost:80"]` in an `ssh` profile opens a local port that leads to a host and port as seen from the server (`[bind:]listen:host:port`; loopback unless a bind address is given). Mistakes in the text are explained. Tested end to end through a test server.
 - Connection panes: a strip above SSH panes with a status dot, `user@host:port` and, after a disconnect, a Reconnect button. A dropped connection no longer closes the pane.
