@@ -1,2 +1,7 @@
 [alias]
 xtask = "run --quiet --release -p xtask --"
+
+# Screenshot tests draw with the software renderer, so they need no graphics card and give the
+# same picture on every machine.
+[env]
+ICED_TEST_BACKEND = "tiny-skia"

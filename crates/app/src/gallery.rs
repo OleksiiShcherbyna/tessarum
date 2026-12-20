@@ -52,12 +52,34 @@ pub fn run() -> iced::Result {
         view,
     )
     .title("Tessarum components")
-    .theme(
-        |g: &Gallery| {
-            if g.dark { Theme::Dark } else { Theme::Light }
+    .theme(|g: &Gallery| theme_of(g.dark, g.accent))
+    .run()
+}
+
+/// The iced theme for a gallery theme: the surfaces and the chosen accent, so stock widgets (fields,
+/// lists, switches) take the same colours as ours.
+fn theme_of(dark: bool, accent: usize) -> Theme {
+    let t = if dark {
+        tokens::MIDNIGHT
+    } else {
+        tokens::DAYLIGHT
+    };
+    let a = if dark {
+        hex(ACCENTS[accent].1)
+    } else {
+        hex(ACCENTS[accent].2)
+    };
+    Theme::custom(
+        "Gallery".to_string(),
+        iced::theme::Palette {
+            background: t.surface_0,
+            text: t.text_primary,
+            primary: a,
+            success: t.success,
+            warning: t.warning,
+            danger: t.danger,
         },
     )
-    .run()
 }
 
 fn update(g: &mut Gallery, m: Msg) {
@@ -148,6 +170,7 @@ fn view<'a>(g: &'a Gallery) -> Element<'a, Msg> {
     .align_y(iced::Center);
 
     let mut surfaces = Row::new().spacing(8);
+    let mut states = Row::new().spacing(8);
     for (n, c) in [
         ("surface 0", t.surface_0),
         ("surface 1", t.surface_1),
@@ -155,13 +178,17 @@ fn view<'a>(g: &'a Gallery) -> Element<'a, Msg> {
         ("surface 3", t.surface_3),
         ("surface 4", t.surface_4),
         ("border", t.border_default),
+    ] {
+        surfaces = surfaces.push(swatch(n, c, fg));
+    }
+    for (n, c) in [
         ("accent", accent),
         ("success", t.success),
         ("warning", t.warning),
         ("danger", t.danger),
         ("info", t.info),
     ] {
-        surfaces = surfaces.push(swatch(n, c, fg));
+        states = states.push(swatch(n, c, fg));
     }
 
     let pill = move |label: &'static str, bg: Color, color: Color, border: Option<Color>| {
@@ -203,7 +230,7 @@ fn view<'a>(g: &'a Gallery) -> Element<'a, Msg> {
         text("Components").size(22).color(fg),
         controls,
         heading("Colours"),
-        card(surfaces.into()),
+        card(column![surfaces, states].spacing(12).into()),
         heading("Buttons"),
         card(buttons.into()),
         heading("Fields"),
@@ -267,6 +294,74 @@ mod tests {
                 tokens::contrast(hex(light), tokens::DAYLIGHT.surface_0) >= 4.5,
                 "{name} on light"
             );
+        }
+    }
+
+    /// Draws the gallery without a window and compares the picture with the one on record. The
+    /// record is a hash of the pixels, kept in `tests/golden`; it is made on the first run. To accept
+    /// a change on purpose, delete the file and run the test again. Only Linux checks it: text is
+    /// drawn a little differently on each system.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_gallery_looks_the_same_as_before_in_both_themes() {
+        use iced::Settings;
+        use std::borrow::Cow;
+        for (dark, name) in [(true, "gallery-dark"), (false, "gallery-light")] {
+            let g = Gallery {
+                dark,
+                accent: 0,
+                corners: 1,
+                typed: "sample".into(),
+            };
+            let font = include_bytes!("../assets/fonts/SourceSans3-Variable.ttf").as_slice();
+            let settings = Settings {
+                fonts: vec![Cow::Borrowed(font)],
+                default_font: iced::Font::with_name("Source Sans 3"),
+                ..Settings::default()
+            };
+            let mut ui =
+                iced_test::Simulator::with_size(settings, iced::Size::new(900.0, 1100.0), view(&g));
+            let theme = theme_of(dark, 0);
+            let snapshot = ui.snapshot(&theme).expect("draw");
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/golden")
+                .join(name);
+            assert!(
+                snapshot.matches_hash(path).expect("compare"),
+                "{name} changed: delete crates/app/tests/golden/{name}-*.sha256 to accept"
+            );
+        }
+    }
+
+    /// Writes the gallery as PNG pictures into the folder named by `GALLERY_OUT`, to look at:
+    /// `GALLERY_OUT=/tmp/shots cargo test -p tessarum pictures -- --ignored`.
+    #[test]
+    #[ignore = "writes files; run by hand"]
+    fn pictures_of_the_gallery() {
+        use iced::Settings;
+        use std::borrow::Cow;
+        let Some(out) = std::env::var_os("GALLERY_OUT") else {
+            return;
+        };
+        for (dark, name) in [(true, "dark"), (false, "light")] {
+            let g = Gallery {
+                dark,
+                accent: 0,
+                corners: 1,
+                typed: "sample".into(),
+            };
+            let font = include_bytes!("../assets/fonts/SourceSans3-Variable.ttf").as_slice();
+            let settings = Settings {
+                fonts: vec![Cow::Borrowed(font)],
+                default_font: iced::Font::with_name("Source Sans 3"),
+                ..Settings::default()
+            };
+            let mut ui =
+                iced_test::Simulator::with_size(settings, iced::Size::new(900.0, 1100.0), view(&g));
+            let theme = theme_of(dark, 0);
+            let snapshot = ui.snapshot(&theme).expect("draw");
+            let path = std::path::Path::new(&out).join(name);
+            assert!(snapshot.matches_image(path).expect("write"));
         }
     }
 

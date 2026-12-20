@@ -33,6 +33,7 @@ tracing-subscriber.workspace = true
 sys-locale = "0.3.2"
 
 [dev-dependencies]
+iced_test = "0.14"
 tempfile.workspace = true
 
 [lints]
