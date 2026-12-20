@@ -249,6 +249,68 @@ async fn try_key_files(io: &Io, session: &mut client::Handle<Client>, target: &T
     false
 }
 
+/// What the server accepts after "none"; unknown when it does not say.
+async fn server_methods(
+    session: &mut client::Handle<Client>,
+    user: &str,
+) -> Option<Vec<russh::MethodKind>> {
+    match session.authenticate_none(user).await {
+        Ok(client::AuthResult::Failure {
+            remaining_methods, ..
+        }) => Some(remaining_methods.to_vec()),
+        _ => None,
+    }
+}
+
+/// Questions from the server (codes, one-time passwords, ...), asked in the terminal. Answers that
+/// are not echoed are never shown.
+async fn try_keyboard_interactive(
+    io: &Io,
+    session: &mut client::Handle<Client>,
+    user: &str,
+) -> bool {
+    use client::KeyboardInteractiveAuthResponse as R;
+    let Ok(mut reply) = session
+        .authenticate_keyboard_interactive_start(user, None)
+        .await
+    else {
+        return false;
+    };
+    // A server may ask several rounds; stop at a sensible number.
+    for _ in 0..6 {
+        match reply {
+            R::Success => return true,
+            R::Failure { .. } => return false,
+            R::InfoRequest {
+                name,
+                instructions,
+                prompts,
+            } => {
+                for text in [&name, &instructions] {
+                    if !text.trim().is_empty() {
+                        io.say(&format!("{}\n", text.trim()));
+                    }
+                }
+                let mut answers = Vec::with_capacity(prompts.len());
+                for p in &prompts {
+                    let Some(a) = io.ask(&p.prompt, p.echo).await else {
+                        return false;
+                    };
+                    answers.push(a.to_string());
+                }
+                let next = session
+                    .authenticate_keyboard_interactive_respond(answers)
+                    .await;
+                match next {
+                    Ok(r) => reply = r,
+                    Err(_) => return false,
+                }
+            }
+        }
+    }
+    false
+}
+
 async fn try_password(io: &Io, session: &mut client::Handle<Client>, target: &Target) -> bool {
     if let Some(pw) = &target.password {
         io.note("Using the password from the vault.");
@@ -389,9 +451,19 @@ fn open_session<'a>(
             .map_err(|e| format!("Cannot connect to {}:{}: {e}", target.host, target.port))?;
             (session, Vec::new())
         };
-        let signed_in = (target.use_agent && try_agent(io, &mut session, &target.user).await)
-            || try_key_files(io, &mut session, target).await
-            || try_password(io, &mut session, target).await;
+        let mut signed_in = (target.use_agent && try_agent(io, &mut session, &target.user).await)
+            || try_key_files(io, &mut session, target).await;
+        if !signed_in {
+            // Ask the server what it takes, so that we do not ask for a password it will not accept.
+            let methods = server_methods(&mut session, &target.user).await;
+            let allows = |m| methods.as_ref().is_none_or(|l| l.contains(&m));
+            if allows(russh::MethodKind::Password) {
+                signed_in = try_password(io, &mut session, target).await;
+            }
+            if !signed_in && allows(russh::MethodKind::KeyboardInteractive) {
+                signed_in = try_keyboard_interactive(io, &mut session, &target.user).await;
+            }
+        }
         if !signed_in {
             return Err(format!(
                 "Authentication failed. ({}:{})",

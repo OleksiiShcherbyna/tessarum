@@ -37,6 +37,43 @@ impl server::Server for Echo {
 impl server::Handler for Echo {
     type Error = russh::Error;
 
+    async fn auth_none(&mut self, user: &str) -> Result<Auth, Self::Error> {
+        // `kay` has no password login, only a verification code.
+        Ok(if user == "kay" {
+            Auth::Reject {
+                proceed_with_methods: Some(russh::MethodSet::from(
+                    &[russh::MethodKind::KeyboardInteractive][..],
+                )),
+                partial_success: false,
+            }
+        } else {
+            Auth::reject()
+        })
+    }
+
+    async fn auth_keyboard_interactive<'a>(
+        &'a mut self,
+        user: &str,
+        _submethods: &str,
+        response: Option<server::Response<'a>>,
+    ) -> Result<Auth, Self::Error> {
+        if user != "kay" {
+            return Ok(Auth::reject());
+        }
+        match response {
+            None => Ok(Auth::Partial {
+                name: "Two step login".into(),
+                instructions: "A code was sent to you.".into(),
+                prompts: std::borrow::Cow::Owned(vec![("Verification code: ".into(), false)]),
+            }),
+            Some(mut r) => Ok(if r.next().as_deref() == Some(b"123456".as_slice()) {
+                Auth::Accept
+            } else {
+                Auth::reject()
+            }),
+        }
+    }
+
     async fn auth_password(&mut self, user: &str, password: &str) -> Result<Auth, Self::Error> {
         Ok(if user == "ann" && password == "secret" {
             Auth::Accept
@@ -553,6 +590,21 @@ fn a_connection_can_go_through_a_jump_host() {
         std::thread::sleep(Duration::from_millis(20));
     }
     s.type_line("secret");
+    s.wait_for("welcome");
+    s.t.close();
+}
+
+#[test]
+fn a_server_that_asks_for_a_code_gets_it_and_is_not_asked_for_a_password() {
+    let dir = tempfile::tempdir().expect("dir");
+    let store = HostStore::new(dir.path().join("known_hosts"), None);
+    let port = start_server(host_key());
+    let s = open(port, "kay", &store);
+    s.wait_for("(yes/no)?");
+    s.type_line("yes");
+    s.wait_for("Verification code:");
+    assert!(!s.text().contains("password:"), "{}", s.text());
+    s.type_line("123456");
     s.wait_for("welcome");
     s.t.close();
 }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- SSH keyboard-interactive login (verification codes, one-time passwords): the questions appear in the terminal and secret answers are not echoed. The client asks the server which methods it takes first, so a server without password login no longer gets three useless password prompts.
 - Speed measurements (`term-core/tests/perf.rs`, run on demand) and a Speed section in the README with the first real numbers.
 - SSH jump hosts: `jump = "[user@]host[:port]"` in an SSH profile connects through that server first (a tunnel inside the first connection; both host keys are checked and both logins are asked for). Tested end to end.
 - The vault locks itself after 15 idle minutes (`[vault] autolock_minutes`, 0 turns it off) and wipes its secrets from memory.
