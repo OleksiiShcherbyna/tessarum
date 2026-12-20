@@ -33,6 +33,9 @@ const INITIAL_SIZE: Size = Size::new(960.0, 600.0);
 const TAB_BAR: f32 = 38.0;
 const SIDE_TABS: f32 = 190.0;
 const GAP: f32 = 4.0;
+/// Space the macOS traffic lights take at the left of the merged title bar.
+const TRAFFIC_LIGHTS: f32 = if cfg!(target_os = "macos") { 78.0 } else { 0.0 };
+const UI_FONT: Font = Font::with_name("Source Sans 3");
 const ACCENT: Color = Color::from_rgb(0.506, 0.635, 0.745);
 const MUTED: Color = Color::from_rgb(0.55, 0.57, 0.6);
 
@@ -40,10 +43,20 @@ pub fn run() -> iced::Result {
     iced::application(App::boot, App::update, App::view)
         .title(App::title)
         .subscription(App::subscription)
-        .theme(|_: &App| Theme::Dark)
+        .theme(App::theme)
+        .font(include_bytes!("../assets/fonts/SourceSans3-Variable.ttf").as_slice())
+        .font(include_bytes!("../assets/fonts/SymbolsNerdFontMono-Regular.ttf").as_slice())
+        .default_font(UI_FONT)
         .window(window::Settings {
             size: INITIAL_SIZE,
+            min_size: Some(Size::new(480.0, 280.0)),
             exit_on_close_request: false,
+            #[cfg(target_os = "macos")]
+            platform_specific: window::settings::PlatformSpecific {
+                title_hidden: true,
+                titlebar_transparent: true,
+                fullsize_content_view: true,
+            },
             ..window::Settings::default()
         })
         .antialiasing(false)
@@ -63,6 +76,7 @@ enum Msg {
     TabPress(usize),
     TabHover(usize),
     TabLeave,
+    DragWindow,
     TabPin(usize),
     CloseTab(usize),
     NewTab,
@@ -129,11 +143,45 @@ fn rgb(c: term_api::Color) -> Color {
     Color::from_rgb8(c.r, c.g, c.b)
 }
 
+/// `bg` mixed toward black: the tab strip is darker than the terminal, as the selected tab is
+/// the terminal's own colour.
+fn darken(bg: Color, amount: f32) -> Color {
+    Color::from_rgb(
+        bg.r * (1.0 - amount),
+        bg.g * (1.0 - amount),
+        bg.b * (1.0 - amount),
+    )
+}
+
 /// A color a little darker (dark schemes) or lighter (light schemes) than `bg`, for the chrome.
 fn shifted(bg: Color, amount: f32) -> Color {
     let target = if luma(bg) > 0.5 { 0.0 } else { 1.0 };
     let m = |c: f32| c + (target - c) * amount;
     Color::from_rgb(m(bg.r), m(bg.g), m(bg.b))
+}
+
+/// A button without chrome: transparent, with a soft highlight on hover. Used in the tab strip.
+fn flat(fg: Color) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let bg = match status {
+            button::Status::Hovered => Some(Background::Color(Color { a: 0.12, ..fg })),
+            button::Status::Pressed => Some(Background::Color(Color { a: 0.2, ..fg })),
+            _ => None,
+        };
+        button::Style {
+            background: bg,
+            text_color: if matches!(status, button::Status::Active) {
+                Color { a: 0.7, ..fg }
+            } else {
+                fg
+            },
+            border: Border {
+                radius: 5.0.into(),
+                ..Border::default()
+            },
+            ..button::Style::default()
+        }
+    }
 }
 
 fn luma(c: Color) -> f32 {
@@ -173,7 +221,11 @@ fn palette_of(scheme: &Scheme, min_contrast: f32) -> Palette {
 fn font_for(family: &str) -> Font {
     static NAMES: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
     if family.trim().is_empty() {
-        return Font::MONOSPACE;
+        return match () {
+            _ if cfg!(target_os = "macos") => Font::with_name("Menlo"),
+            _ if cfg!(target_os = "windows") => Font::with_name("Consolas"),
+            _ => Font::MONOSPACE,
+        };
     }
     let Ok(mut names) = NAMES.get_or_init(Default::default).lock() else {
         return Font::MONOSPACE;
@@ -271,6 +323,26 @@ impl App {
         (app, Task::none())
     }
 
+    fn theme(&self) -> Theme {
+        let look = self.look();
+        let fg = if luma(look.bg) > 0.5 {
+            Color::BLACK
+        } else {
+            Color::WHITE
+        };
+        Theme::custom(
+            "Tessarum".to_string(),
+            iced::theme::Palette {
+                background: look.bg,
+                text: fg,
+                primary: Color::from_rgb8(0x02, 0x75, 0xd8),
+                success: Color::from_rgb8(0x5c, 0xb8, 0x5c),
+                warning: Color::from_rgb8(0xf0, 0xad, 0x4e),
+                danger: Color::from_rgb8(0xd9, 0x53, 0x4f),
+            },
+        )
+    }
+
     fn title(&self) -> String {
         self.title.clone()
     }
@@ -282,7 +354,7 @@ impl App {
             .background);
         Look {
             bg,
-            chrome: shifted(bg, 0.22),
+            chrome: darken(bg, 0.3),
             divider: shifted(bg, 0.12),
         }
     }
@@ -573,6 +645,7 @@ impl App {
                 self.sync_title();
             }
             Msg::TabLeave => self.hover_tab = None,
+            Msg::DragWindow => return window::oldest().and_then(window::drag),
             Msg::TabPin(i) => self.workspace.toggle_pin(i),
             Msg::TabHover(j) => {
                 self.hover_tab = Some(j);
@@ -1008,9 +1081,9 @@ impl App {
             // The close button shows on hover or on the selected tab; pinned tabs have none.
             if !tab.pinned && (hovered || selected) {
                 label = label.push(
-                    button(text("×").size(15).color(dim))
+                    button(text("×").size(16))
                         .padding([0, 6])
-                        .style(button::text)
+                        .style(flat(fg))
                         .on_press(Msg::CloseTab(i)),
                 );
             }
@@ -1077,13 +1150,21 @@ impl App {
             );
         }
         let controls = row![
-            button(text("+").size(18).color(dim))
-                .style(button::text)
+            button(text("+").size(20).center())
+                .width(30)
+                .height(28)
+                .padding(0)
+                .style(flat(fg))
                 .on_press(Msg::NewTab),
-            button(text("▾").size(13).color(dim))
-                .style(button::text)
+            button(text("⌄").size(16).center())
+                .width(24)
+                .height(28)
+                .padding(0)
+                .style(flat(fg))
                 .on_press(Msg::ProfileMenu),
         ]
+        .spacing(2)
+        .padding([0, 6])
         .align_y(iced::Center);
         let strip: Element<'_, Msg> = if vertical {
             let mut col = Column::new().spacing(1);
@@ -1101,10 +1182,15 @@ impl App {
                 .into()
         } else {
             let mut r = Row::new().align_y(iced::Center).height(Fill);
+            r = r.push(container(text("")).width(TRAFFIC_LIGHTS));
             for c in cells {
                 r = r.push(c);
             }
-            container(r.push(controls))
+            r = r.push(controls);
+            // Empty strip space drags the window, as a title bar does.
+            let drag =
+                mouse_area(container(text("")).width(Fill).height(Fill)).on_press(Msg::DragWindow);
+            container(r.push(drag))
                 .width(Fill)
                 .height(TAB_BAR)
                 .style(move |_| container::Style {

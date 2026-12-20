@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Look: macOS title bar merged with the tab strip (traffic lights inside, empty space drags the window), tab strip darker than the terminal, flat hover buttons, theme built from the colour scheme, bundled UI font (Source Sans 3) and a symbols font so Powerline and icon glyphs show instead of boxes; Menlo/Consolas as default terminal fonts.
 - Search: whole-word and regular-expression modes next to case; an invalid pattern is reported instead of silently finding nothing.
 - Zoom text (`Cmd/Ctrl` with `+`, `-`, `0`), clear screen (`Cmd+K`, `Ctrl+Shift+K`), middle click pastes.
 - Tab bar redesign: equal-width tabs, number badge, close button on hover, accent bar for the selected tab, optional colour bar, activity mark for background output; right-click pins a tab, middle-click closes it. Panes that are not focused are dimmed.

@@ -1,0 +1,2 @@
+Source Sans 3 (c) Adobe, SIL Open Font License 1.1: https://github.com/adobe-fonts/source-sans
+Symbols Nerd Font Mono: Nerd Fonts project (MIT) bundling icon sets under their own open licenses: https://github.com/ryanoasis/nerd-fonts
