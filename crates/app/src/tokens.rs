@@ -108,6 +108,27 @@ pub const OK: Color = MIDNIGHT.success;
 pub const WARNING: Color = MIDNIGHT.warning;
 pub const DANGER: Color = MIDNIGHT.danger;
 
+/// The style of a raised layer (menu, dialog, floating bar): the theme's box with large corners
+/// and a soft shadow, as the design specification asks.
+pub fn raised(theme: &iced::Theme) -> iced::widget::container::Style {
+    let base = iced::widget::container::rounded_box(theme);
+    iced::widget::container::Style {
+        border: iced::Border {
+            radius: radius::LG.into(),
+            ..base.border
+        },
+        shadow: iced::Shadow {
+            color: Color::from_rgba(0.0, 0.0, 0.0, 0.45),
+            offset: iced::Vector::new(0.0, 8.0),
+            blur_radius: 24.0,
+        },
+        ..base
+    }
+}
+
+/// The dimming behind a modal dialog.
+pub const BACKDROP: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.5);
+
 /// Spacing, on a 4 px base.
 #[allow(dead_code)]
 pub mod space {

@@ -4,6 +4,7 @@
 
 - Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).
+- Menus, dialogs and floating bars are raised layers with large corners and a soft shadow; modal dialogs dim the window behind them.
 - Colour scheme preview in Settings, Appearance: the 16 colours, a selection, a cursor, an error and a dim line.
 - Notices that report something done (a received file, a sent file) go away by themselves after about 5 to 10 seconds; failures stay until clicked.
 - Interface languages: English, Russian and Ukrainian (`[appearance] language = "auto" | "en" | "ru" | "uk"`, Settings, Appearance, Language). Auto follows the system. Settings pages with their hints, the sidebar, search, the tab menu, the connection strip, dialogs, the command bar, the SFTP and Ports panels are translated; messages built from variable text stay in English.

@@ -2489,7 +2489,7 @@ impl App {
         )
         .padding(10)
         .max_width(720)
-        .style(container::rounded_box);
+        .style(crate::tokens::raised);
         Some(
             container(body)
                 .width(Fill)
@@ -2814,7 +2814,7 @@ impl App {
         let menu = container(col)
             .padding(6)
             .width(230)
-            .style(container::rounded_box);
+            .style(crate::tokens::raised);
         // Roughly under the tab: the tabs share the width up to 220 each.
         let tab_w = ((self.window.width - 200.0) / count.max(1) as f32).clamp(60.0, 220.0);
         let left = match self.settings.config.window.tab_position {
@@ -2865,7 +2865,7 @@ impl App {
         let menu = container(col)
             .padding(6)
             .width(240)
-            .style(container::rounded_box);
+            .style(crate::tokens::raised);
         let (pad_top, pad_left) = match self.settings.config.window.tab_position {
             TabPosition::Top => (TAB_BAR, 8.0),
             TabPosition::Left => (40.0, SIDE_TABS),
@@ -3231,7 +3231,7 @@ impl App {
             .align_y(iced::Center),
         )
         .padding(8)
-        .style(container::rounded_box);
+        .style(crate::tokens::raised);
         container(bar)
             .width(Fill)
             .padding([TAB_BAR + 8.0, 12.0])
@@ -3355,7 +3355,7 @@ fn zsend_bar(typed: &str) -> Element<'_, Msg> {
         .align_y(iced::Center),
     )
     .padding(8)
-    .style(container::rounded_box);
+    .style(crate::tokens::raised);
     container(bar)
         .width(Fill)
         .padding([TAB_BAR + 8.0, 12.0])
@@ -3382,7 +3382,7 @@ fn rename_bar(r: &Rename) -> Element<'_, Msg> {
         .align_y(iced::Center),
     )
     .padding(8)
-    .style(container::rounded_box);
+    .style(crate::tokens::raised);
     container(bar)
         .width(Fill)
         .padding([TAB_BAR + 8.0, 12.0])
@@ -3442,7 +3442,7 @@ fn palette_view(p: &CommandPalette) -> Element<'_, Msg> {
     )
     .padding(10)
     .width(560)
-    .style(container::rounded_box);
+    .style(crate::tokens::raised);
     container(panel)
         .width(Fill)
         .height(Fill)
@@ -3490,7 +3490,12 @@ fn unlock_dialog(u: &Unlock) -> Element<'_, Msg> {
         ]
         .spacing(10),
     );
-    center(container(col).padding(20).style(container::rounded_box)).into()
+    modal(
+        container(col)
+            .padding(20)
+            .style(crate::tokens::raised)
+            .into(),
+    )
 }
 
 fn paste_dialog(p: &PendingPaste) -> Element<'_, Msg> {
@@ -3523,8 +3528,20 @@ fn paste_dialog(p: &PendingPaste) -> Element<'_, Msg> {
         .max_width(560),
     )
     .padding(20)
-    .style(container::rounded_box);
-    center(dialog).into()
+    .style(crate::tokens::raised);
+    modal(dialog.into())
+}
+
+/// A dialog in the middle of the window over a dimmed backdrop.
+fn modal(dialog: Element<'_, Msg>) -> Element<'_, Msg> {
+    container(center(dialog))
+        .width(Fill)
+        .height(Fill)
+        .style(|_| container::Style {
+            background: Some(Background::Color(crate::tokens::BACKDROP)),
+            ..container::Style::default()
+        })
+        .into()
 }
 
 /// Shows control characters in a paste preview instead of acting on them.
