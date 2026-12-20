@@ -4,6 +4,7 @@
 
 - Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).
+- Tabs show a grab hand (a closed one while held), as the reference does for its drag handle. Confirmed by the user: with the system title bar the tabs drag; the reference app only lets the tab number be dragged on macOS because the rest of its strip is a window drag region.
 - Starship, Powerline and Nerd Font prompts: the separators (U+E0B0 to U+E0BF) are drawn as shapes that fill the cell, so coloured segments meet without gaps or broken glyphs; other private-use icons come from the bundled symbols font, one per cell.
 - Drop-down lists and menus are solid whatever the window opacity (the theme background no longer carries it).
 - macOS: the system title bar is used above the tabs by default (`window.native_titlebar`, a switch on the Window page, applies at the next start). With tabs in the title bar the system takes a press there as the start of a window drag, which is the likely reason tabs could not be dragged.

@@ -3712,7 +3712,12 @@ impl App {
                 .on_middle_press(Msg::CloseTab(i))
                 .on_right_press(Msg::TabMenu(i))
                 .on_enter(Msg::TabHover(i))
-                .on_exit(Msg::TabLeave);
+                .on_exit(Msg::TabLeave)
+                .interaction(if held {
+                    mouse::Interaction::Grabbing
+                } else {
+                    mouse::Interaction::Grab
+                });
             cells.push(
                 container(cell)
                     .width(
