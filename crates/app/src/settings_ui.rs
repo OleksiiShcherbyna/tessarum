@@ -86,6 +86,10 @@ pub enum Msg {
     VaultKind(String),
     VaultValue(String),
     VaultAdd,
+    VaultFile(String),
+    VaultFilePass(String),
+    VaultExport,
+    VaultImport,
     VaultDelete(String),
 }
 
@@ -106,7 +110,11 @@ pub struct VaultForm {
     pub name: String,
     pub kind: String,
     pub value: Zeroizing<String>,
+    /// Backup file path and its passphrase.
+    pub file: String,
+    pub file_pass: Zeroizing<String>,
     pub error: Option<String>,
+    pub info: Option<String>,
 }
 
 /// The vault as the page needs to see it. Never contains a secret.
@@ -551,8 +559,30 @@ pub fn view<'a>(
                             .spacing(8),
                         )
                         .push(secret("The secret", &f.value, Msg::VaultValue))
-                        .push(button(text("Add").size(14)).on_press(Msg::VaultAdd));
+                        .push(button(text("Add").size(14)).on_press(Msg::VaultAdd))
+                        .push(text("Backup and move").size(15))
+                        .push(
+                            text("Export writes a copy under its own passphrase. Import adds the entries of such a copy; entries you already have are kept.")
+                                .size(12)
+                                .color(muted(fg)),
+                        )
+                        .push(text_input("File, e.g. ~/vault-backup.bin", &f.file).on_input(Msg::VaultFile).width(300))
+                        .push(secret("Passphrase of the file", &f.file_pass, Msg::VaultFilePass))
+                        .push(
+                            row![
+                                button(text("Export").size(14)).on_press(Msg::VaultExport),
+                                button(text("Import").size(14)).style(button::secondary).on_press(Msg::VaultImport),
+                            ]
+                            .spacing(8),
+                        );
                 }
+            }
+            if let Some(i) = &f.info {
+                col = col.push(
+                    text(i.as_str())
+                        .size(13)
+                        .color(Color::from_rgb8(0x5c, 0xb8, 0x5c)),
+                );
             }
             if let Some(e) = &f.error {
                 col = col.push(

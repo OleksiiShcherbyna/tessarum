@@ -279,6 +279,33 @@ impl Vault {
         self.save()
     }
 
+    /// Writes a copy of the vault to `path`, encrypted under its own passphrase: for moving the
+    /// secrets to another machine or keeping a backup. Refuses to replace an existing file.
+    pub fn export_to(&self, path: &Path, passphrase: &str) -> Result<()> {
+        let mut copy = Vault::create(path, passphrase, self.cost)?;
+        copy.contents.entries.clone_from(&self.contents.entries);
+        copy.save()
+    }
+
+    /// Adds the entries of an exported vault. Entries that already exist here are kept as they are.
+    /// Returns how many were added and how many were skipped.
+    pub fn import_from(&mut self, path: &Path, passphrase: &str) -> Result<(usize, usize)> {
+        let other = Vault::open(path, passphrase)?;
+        let (mut added, mut skipped) = (0, 0);
+        for (name, entry) in &other.contents.entries {
+            if self.contents.entries.contains_key(name) {
+                skipped += 1;
+            } else {
+                self.contents.entries.insert(name.clone(), entry.clone());
+                added += 1;
+            }
+        }
+        if added > 0 {
+            self.save()?;
+        }
+        Ok((added, skipped))
+    }
+
     /// Re-encrypts the vault under a new passphrase (and a new salt).
     pub fn change_passphrase(&mut self, new: &str) -> Result<()> {
         if new.is_empty() {
@@ -319,6 +346,41 @@ mod tests {
         assert_eq!(v.get("work"), Some("s3cret ünï"));
         assert_eq!(v.kind("key"), Some(Kind::Passphrase));
         assert_eq!(v.get("absent"), None);
+    }
+
+    #[test]
+    fn an_export_opens_with_its_own_passphrase_and_imports_without_overwriting() {
+        let (d, p) = path();
+        let mut v = Vault::create(&p, "mine", KdfCost::TESTING).expect("create");
+        v.set("a", Kind::Password, "one").expect("set");
+        v.set("b", Kind::Note, "two").expect("set");
+        let out = d.path().join("backup.bin");
+        v.export_to(&out, "backup pass").expect("export");
+        assert!(matches!(
+            Vault::open(&out, "mine"),
+            Err(Error::WrongPassphrase)
+        ));
+        assert!(matches!(v.export_to(&out, "x"), Err(Error::Exists(_))));
+        let copy = Vault::open(&out, "backup pass").expect("open copy");
+        assert_eq!(copy.get("b"), Some("two"));
+
+        let other = d.path().join("other/vault.bin");
+        let mut w = Vault::create(&other, "theirs", KdfCost::TESTING).expect("create");
+        w.set("a", Kind::Password, "different").expect("set");
+        assert_eq!(w.import_from(&out, "backup pass").expect("import"), (1, 1));
+        assert_eq!(w.get("a"), Some("different"), "an existing entry is kept");
+        assert_eq!(w.get("b"), Some("two"));
+        drop(w);
+        assert_eq!(
+            Vault::open(&other, "theirs").expect("reopen").names(),
+            ["a", "b"]
+        );
+        assert!(w_import_fails(&other, &out));
+    }
+
+    fn w_import_fails(own: &Path, export: &Path) -> bool {
+        let mut v = Vault::open(own, "theirs").expect("open");
+        v.import_from(export, "wrong").is_err()
     }
 
     #[test]

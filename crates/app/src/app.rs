@@ -1632,6 +1632,32 @@ impl App {
                     }
                 }
             }
+            S::VaultFile(t) => f.file = t.clone(),
+            S::VaultFilePass(t) => *f.file_pass = t.clone(),
+            S::VaultExport | S::VaultImport => {
+                f.error = None;
+                f.info = None;
+                let file = expand_home(f.file.trim());
+                if f.file.trim().is_empty() || f.file_pass.is_empty() {
+                    f.error = Some("Give a file and a passphrase for it.".into());
+                } else if let Some(v) = &mut self.vault {
+                    let done = if matches!(m, S::VaultExport) {
+                        v.export_to(&file, &f.file_pass)
+                            .map(|()| "Exported.".to_string())
+                    } else {
+                        v.import_from(&file, &f.file_pass).map(|(a, s)| {
+                            format!("Imported {a} entries, kept {s} you already had.")
+                        })
+                    };
+                    match done {
+                        Ok(msg) => {
+                            f.info = Some(msg);
+                            *f.file_pass = String::new();
+                        }
+                        Err(e) => f.error = Some(e.to_string()),
+                    }
+                }
+            }
             S::VaultDelete(name) => {
                 if let Some(v) = &mut self.vault
                     && let Err(e) = v.remove(name)
