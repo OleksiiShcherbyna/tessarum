@@ -319,6 +319,8 @@ enum TabAction {
     CopyPath,
     Export,
     Broadcast,
+    SaveAsProfile,
+    NewWithProfile,
     SplitColumns,
     SplitRows,
 }
@@ -2341,12 +2343,47 @@ impl App {
         Task::none()
     }
 
+    /// Keeps the pane's connection as a profile of its own: the profile it was opened from, with
+    /// the folder it is in now.
+    fn save_as_profile(&mut self, pane: PaneId) {
+        let Some(p) = self.panes.get(&pane) else {
+            return;
+        };
+        let Some(mut profile) = self.settings.profile(&p.profile).cloned() else {
+            return;
+        };
+        if profile.kind == "local"
+            && let Some(dir) = p.session.cwd()
+        {
+            profile.cwd = Some(dir.to_string_lossy().into_owned());
+        }
+        let base = p
+            .profile
+            .trim_end_matches(term_config::SSH_CONFIG_SUFFIX)
+            .to_string();
+        let mut name = format!("{base} (saved)");
+        let mut n = 2;
+        while self.settings.config.profiles.contains_key(&name) {
+            name = format!("{base} (saved {n})");
+            n += 1;
+        }
+        self.settings.config.profiles.insert(name.clone(), profile);
+        self.save_config();
+        self.notice = Some(crate::i18n::trf("Saved as the profile `{}`.", &[&name]));
+    }
+
     fn tab_action(&mut self, i: usize, action: TabAction) -> Task<Msg> {
         let count = self.workspace.tabs().len();
         let Some(pane) = self.workspace.tabs().get(i).map(|t| t.active) else {
             return Task::none();
         };
         match action {
+            TabAction::NewWithProfile => {
+                self.profile_menu = true;
+                self.picker.clear();
+                return iced::widget::operation::focus(iced::widget::Id::new("picker"));
+            }
+            TabAction::SaveAsProfile => self.save_as_profile(pane),
             TabAction::Export => return self.command(pane, Command::ExportOutput),
             TabAction::Broadcast => return self.command(pane, Command::Broadcast),
             TabAction::Close => return self.close_tabs(&[i]),
@@ -3548,6 +3585,7 @@ impl App {
             .push(item("Split side by side", TabAction::SplitColumns))
             .push(item("Split top and bottom", TabAction::SplitRows))
             .push(item("New terminal", TabAction::NewTerminal))
+            .push(item("New with profile", TabAction::NewWithProfile))
             .push(line())
             .push(item("Close", TabAction::Close));
         if count > 1 {
@@ -3563,6 +3601,7 @@ impl App {
             .push(line())
             .push(item("Copy current path", TabAction::CopyPath))
             .push(line())
+            .push(item("Save as profile", TabAction::SaveAsProfile))
             .push(item("Save output to a file", TabAction::Export))
             .push(item("Type into all panes", TabAction::Broadcast));
         let menu = container(col)

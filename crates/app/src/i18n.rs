@@ -557,6 +557,17 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Parity", "Чётность", "Парність"),
     ("Stop bits", "Стоп-биты", "Стоп-біти"),
     ("Flow control", "Управление потоком", "Керування потоком"),
+    ("New with profile", "Новый с профилем", "Новий з профілем"),
+    (
+        "Save as profile",
+        "Сохранить как профиль",
+        "Зберегти як профіль",
+    ),
+    (
+        "Saved as the profile `{}`.",
+        "Сохранено как профиль `{}`.",
+        "Збережено як профіль `{}`.",
+    ),
     ("Tab width", "Ширина вкладок", "Ширина вкладок"),
     (
         "fill shares the strip, fixed gives every tab the same width, dynamic fits the title.",
