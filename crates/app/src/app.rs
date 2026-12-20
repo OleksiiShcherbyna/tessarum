@@ -4108,7 +4108,6 @@ impl App {
     fn subscription(&self) -> Subscription<Msg> {
         let mut subs = vec![
             iced::system::theme_changes().map(Msg::SystemTheme),
-            window::frames().map(|_| Msg::Frame),
             window::resize_events().map(|(_, size)| Msg::Resized(size)),
             window::close_requests().map(|_| Msg::CloseRequested),
             iced::time::every(Duration::from_secs(5)).map(|_| Msg::Autosave),
@@ -4124,6 +4123,11 @@ impl App {
                 _ => None,
             }),
         ];
+        // Frames tick only while some pane has output waiting to be drawn; an idle window
+        // does no work at all.
+        if !self.dirty.is_empty() {
+            subs.push(window::frames().map(|_| Msg::Frame));
+        }
         subs.push(iced::event::listen_with(|event, _, _| match event {
             iced::Event::Window(window::Event::FileDropped(p)) => Some(Msg::Dropped(p)),
             _ => None,

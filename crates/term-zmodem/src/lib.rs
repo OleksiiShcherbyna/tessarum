@@ -82,14 +82,21 @@ impl Detector {
     /// the pattern to the end of `data`. `screen_end` is how much of `data` is ordinary text
     /// (0 when the pattern began in an earlier chunk, whose few bytes were already shown).
     pub fn feed(&mut self, data: &[u8]) -> Option<Found> {
-        let mut joined = std::mem::take(&mut self.tail);
-        let carried = joined.len();
-        joined.extend_from_slice(data);
+        // Almost always nothing is carried over: look at the chunk where it is, without copying.
+        let mut joined_store;
+        let (joined, carried): (&[u8], usize) = if self.tail.is_empty() {
+            (data, 0)
+        } else {
+            joined_store = std::mem::take(&mut self.tail);
+            let carried = joined_store.len();
+            joined_store.extend_from_slice(data);
+            (&joined_store, carried)
+        };
         for (pat, dir) in [
             (RECEIVE_START, Direction::Receive),
             (SEND_START, Direction::Send),
         ] {
-            if let Some(at) = find(&joined, pat) {
+            if let Some(at) = find(joined, pat) {
                 return Some(Found {
                     direction: dir,
                     screen_end: at.saturating_sub(carried),
@@ -97,9 +104,15 @@ impl Detector {
                 });
             }
         }
-        let keep = RECEIVE_START.len() - 1;
-        let from = joined.len().saturating_sub(keep);
-        self.tail = joined[from..].to_vec();
+        // Keep only an end that could still grow into a pattern.
+        let max = RECEIVE_START.len() - 1;
+        let from = joined.len().saturating_sub(max);
+        let keep = (from..joined.len()).find(|&i| {
+            RECEIVE_START.starts_with(&joined[i..]) || SEND_START.starts_with(&joined[i..])
+        });
+        if let Some(i) = keep {
+            self.tail = joined[i..].to_vec();
+        }
         None
     }
 }
@@ -115,8 +128,18 @@ pub struct Found {
     pub transfer: Vec<u8>,
 }
 
+/// Jumps from one first byte to the next (a vectorised search) rather than comparing everywhere.
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
-    hay.windows(needle.len()).position(|w| w == needle)
+    let first = *needle.first()?;
+    let mut at = 0;
+    while let Some(rel) = hay[at..].iter().position(|b| *b == first) {
+        let i = at + rel;
+        if hay[i..].starts_with(needle) {
+            return Some(i);
+        }
+        at = i + 1;
+    }
+    None
 }
 
 /// Live numbers for the screen, shared with the thread that runs the transfer.

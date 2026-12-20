@@ -35,6 +35,14 @@ impl Scanner {
 
     /// Feeds output; returns the reports found, oldest first.
     pub fn feed(&mut self, data: &[u8]) -> Vec<Progress> {
+        // Most chunks hold nothing: no report, and no start cut off at the end. Skip the copy.
+        if self.tail.is_empty()
+            && find(data, START).is_none()
+            && !(1..START.len())
+                .any(|n| data.len() >= n && START.starts_with(&data[data.len() - n..]))
+        {
+            return Vec::new();
+        }
         let mut buf = std::mem::take(&mut self.tail);
         buf.extend_from_slice(data);
         let mut found = Vec::new();
@@ -77,8 +85,19 @@ impl Scanner {
     }
 }
 
+/// Where `needle` first appears. Jumps from one ESC to the next (a vectorised byte search)
+/// instead of comparing at every offset: most output has few escapes, and this runs on all of it.
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
-    hay.windows(needle.len()).position(|w| w == needle)
+    let first = *needle.first()?;
+    let mut at = 0;
+    while let Some(rel) = hay[at..].iter().position(|b| *b == first) {
+        let i = at + rel;
+        if hay[i..].starts_with(needle) {
+            return Some(i);
+        }
+        at = i + 1;
+    }
+    None
 }
 
 fn parse(body: &[u8]) -> Option<Progress> {

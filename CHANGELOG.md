@@ -4,6 +4,7 @@
 
 - Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).
+- Speed: an idle window no longer redraws 60 times a second (frames tick only while a pane has output to draw); the progress and ZMODEM scanners no longer copy or window-scan every chunk of output.
 - Tabs are 200 pt wide and show the whole title; the three dots and the cross appear over its right end on hover, as in a browser. The tab menu gained "Save output to a file" and "Type into all panes".
 - Split dividers: an 8 pt gap with a thin rounded line that lights up under the pointer.
 - New commands (palette, `[keys]`, no-conflict defaults): `pane.maximize` (Ctrl+Shift+M or Cmd+Shift+M), `broadcast` typing to all panes of a tab (…+I), `fullscreen` (also F11), `export` the scrollback to a private text file under `exports/` in the config folder.
