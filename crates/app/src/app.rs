@@ -115,6 +115,7 @@ enum Msg {
     RenameDone,
     ZsendInput(String),
     ZsendDone,
+    Tick,
     ZsendCancel,
     TabMenu(usize),
     TabAction(usize, TabAction),
@@ -381,6 +382,8 @@ struct App {
     rename: Option<Rename>,
     /// A ZMODEM send waits for file paths: the pane and what is typed.
     zsend: Option<(PaneId, String)>,
+    /// Panes with a ZMODEM transfer running, for the progress line.
+    transfers: std::collections::HashSet<PaneId>,
     palette: Option<CommandPalette>,
     tab_menu: Option<usize>,
     plugins: Vec<term_plugin::Plugin>,
@@ -460,6 +463,7 @@ impl App {
             settings_page: None,
             rename: None,
             zsend: None,
+            transfers: std::collections::HashSet::new(),
             palette: None,
             tab_menu: None,
             plugins: Vec::new(),
@@ -882,14 +886,22 @@ impl App {
                 }
             }
             Msg::Session(_, SessionEvent::Bell) => {}
-            Msg::Session(_, SessionEvent::Zmodem(term_core::ZmodemEvent::Finished(text))) => {
+            Msg::Session(pane, SessionEvent::Zmodem(term_core::ZmodemEvent::Finished(text))) => {
+                self.transfers.remove(&pane);
                 self.notice = Some(text);
             }
             Msg::Session(pane, SessionEvent::Zmodem(term_core::ZmodemEvent::SendWanted)) => {
                 self.zsend = Some((pane, String::new()));
                 return iced::widget::operation::focus(iced::widget::Id::new("zsend"));
             }
-            Msg::Session(_, SessionEvent::Zmodem(_)) => {}
+            Msg::Session(
+                pane,
+                SessionEvent::Zmodem(
+                    term_core::ZmodemEvent::Receiving | term_core::ZmodemEvent::Sending,
+                ),
+            ) => {
+                self.transfers.insert(pane);
+            }
             Msg::Session(pane, SessionEvent::Exited(code)) => {
                 tracing::info!(pane, ?code, "shell exited");
                 // Remote connections stay on screen so they can be reconnected.
@@ -906,6 +918,7 @@ impl App {
                 self.save();
             }
             Msg::Blink => self.blink_on = !self.blink_on,
+            Msg::Tick => {}
             Msg::Frame => {
                 let dirty: Vec<PaneId> = self.dirty.iter().copied().collect();
                 for pane in dirty {
@@ -2305,6 +2318,23 @@ impl App {
     fn banner(&self) -> Option<Element<'_, Msg>> {
         let mut lines: Vec<String> = self.problems.clone();
         lines.extend(self.notice.clone());
+        for pane in &self.transfers {
+            if let Some(p) = self
+                .panes
+                .get(pane)
+                .and_then(|p| p.session.zmodem_progress())
+            {
+                let name = p.name.lock().map(|n| n.clone()).unwrap_or_default();
+                let done = p.done.load(std::sync::atomic::Ordering::Relaxed);
+                let total = p.total.load(std::sync::atomic::Ordering::Relaxed);
+                let percent = (done * 100).checked_div(total).unwrap_or(0);
+                lines.push(format!(
+                    "ZMODEM {name}: {} of {} KiB ({percent}%)",
+                    done / 1024,
+                    total / 1024
+                ));
+            }
+        }
         if lines.is_empty() {
             return None;
         }
@@ -3083,6 +3113,9 @@ impl App {
                 ConfigWatch(paths.clone()),
                 config_events,
             ));
+        }
+        if !self.transfers.is_empty() {
+            subs.push(iced::time::every(Duration::from_millis(400)).map(|_| Msg::Tick));
         }
         if self.settings.config.terminal.cursor_blink {
             subs.push(iced::time::every(Duration::from_millis(530)).map(|_| Msg::Blink));
