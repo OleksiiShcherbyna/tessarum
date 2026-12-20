@@ -589,9 +589,9 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Розмиття за вікном",
     ),
     (
-        "Blurs the desktop showing through a see-through window. Works on macOS and Windows; on other systems it does nothing.",
-        "Размывает рабочий стол, видимый сквозь прозрачное окно. Работает на macOS и Windows; в других системах ничего не делает.",
-        "Розмиває робочий стіл, видимий крізь прозоре вікно. Працює на macOS і Windows; в інших системах нічого не робить.",
+        "Blurs the desktop showing through a see-through window. Takes effect the next time the app starts. Works on macOS and on KDE Wayland; elsewhere it does nothing.",
+        "Размывает рабочий стол, видимый сквозь прозрачное окно. Вступает в силу при следующем запуске. Работает на macOS и в KDE Wayland; в других системах ничего не делает.",
+        "Розмиває робочий стіл, видимий крізь прозоре вікно. Набуває чинності під час наступного запуску. Працює на macOS і в KDE Wayland; в інших системах нічого не робить.",
     ),
     ("Tab width", "Ширина вкладок", "Ширина вкладок"),
     (

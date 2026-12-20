@@ -1153,7 +1153,7 @@ fn page_for<'a>(
             setting(
                 fg,
                 "Blur behind the window",
-                "Blurs the desktop showing through a see-through window. Works on macOS and Windows; on other systems it does nothing.",
+                "Blurs the desktop showing through a see-through window. Takes effect the next time the app starts. Works on macOS and on KDE Wayland; elsewhere it does nothing.",
                 iced::widget::toggler(a.blur).on_toggle(Msg::Blur),
             ),
             setting(

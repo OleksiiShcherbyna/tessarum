@@ -149,6 +149,7 @@ pub fn run() -> iced::Result {
             min_size: Some(Size::new(480.0, 280.0)),
             exit_on_close_request: false,
             transparent: true,
+            blur: startup_blur(),
             icon: window_icon(),
             #[cfg(target_os = "macos")]
             platform_specific: window::settings::PlatformSpecific {
@@ -382,42 +383,13 @@ fn shifted(bg: Color, amount: f32) -> Color {
 }
 
 /// A button without chrome: transparent, with a soft highlight on hover. Used in the tab strip.
-/// Blurs (or stops blurring) the desktop behind the window. Only macOS and Windows have a system
-/// call for it; elsewhere nothing happens.
-fn blur_task(on: bool) -> Task<Msg> {
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
-    {
-        window::oldest().and_then(move |id| {
-            window::run(id, move |w| {
-                #[cfg(target_os = "macos")]
-                let result = if on {
-                    window_vibrancy::apply_vibrancy(
-                        w,
-                        window_vibrancy::NSVisualEffectMaterial::HudWindow,
-                        None,
-                        None,
-                    )
-                } else {
-                    window_vibrancy::clear_vibrancy(w).map(|_| ())
-                };
-                #[cfg(target_os = "windows")]
-                let result = if on {
-                    window_vibrancy::apply_blur(w, Some((0, 0, 0, 20)))
-                } else {
-                    window_vibrancy::clear_blur(w)
-                };
-                if let Err(e) = result {
-                    tracing::debug!(%e, "window blur is not available");
-                }
-            })
-            .discard()
-        })
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    {
-        let _ = on;
-        Task::none()
-    }
+/// Whether the window should blur the desktop behind it. The toolkit takes this only when the
+/// window is created, so it is read from the settings file before the app starts.
+fn startup_blur() -> bool {
+    Paths::default_location()
+        .ok()
+        .map(|p| load(&p, None).settings.config.appearance.blur)
+        .unwrap_or(false)
 }
 
 /// Things that fade in and out.
@@ -545,8 +517,6 @@ struct App {
     picker: String,
     /// The highlighted line of the picker (counted over the lines it shows).
     picker_sel: usize,
-    /// What the window's blur was last set to.
-    blur_applied: bool,
     /// Profiles opened lately, newest first.
     recent: Vec<String>,
     hover_tab: Option<usize>,
@@ -667,7 +637,6 @@ impl App {
             profile_menu: false,
             picker: String::new(),
             picker_sel: 0,
-            blur_applied: false,
             recent: Vec::new(),
             hover_tab: None,
             anim: crate::anim::Anims::default(),
@@ -709,12 +678,7 @@ impl App {
             let profile = app.settings.config.default_profile.clone();
             app.new_tab(&profile, None);
         }
-        let blur = app.settings.config.appearance.blur;
-        let first = if blur { blur_task(true) } else { Task::none() };
-        (
-            app,
-            Task::batch([iced::system::theme().map(Msg::SystemTheme), first]),
-        )
+        (app, iced::system::theme().map(Msg::SystemTheme))
     }
 
     /// The window itself is clear; every surface paints its own background (with its opacity).
@@ -1157,11 +1121,6 @@ impl App {
         let task = self.update_inner(msg);
         self.anim
             .aim(AnimKey::Picker, if self.profile_menu { 1.0 } else { 0.0 });
-        let blur = self.settings.config.appearance.blur;
-        if blur != self.blur_applied {
-            self.blur_applied = blur;
-            return Task::batch([task, blur_task(blur)]);
-        }
         task
     }
 
@@ -3601,7 +3560,16 @@ impl App {
                 })
                 .into()
         };
-        strip
+        // The strip itself reports where the pointer is, so a held tab follows it whether or not
+        // the window-wide pointer subscription is delivering.
+        if vertical {
+            strip
+        } else {
+            mouse_area(strip)
+                .on_move(Msg::PointerMoved)
+                .on_release(Msg::PointerReleased)
+                .into()
+        }
     }
 
     fn tab_menu_view(&self, index: usize) -> Element<'_, Msg> {
@@ -4893,6 +4861,33 @@ fn config_events(w: &ConfigWatch) -> impl iced::futures::Stream<Item = Msg> + us
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn a_held_tab_follows_the_pointer() {
+        let (mut app, _) = App::boot();
+        for _ in 0..2 {
+            app.workspace.open_tab("shell");
+        }
+        let ids: Vec<_> = app.workspace.tabs().iter().map(|t| t.id).collect();
+        assert_eq!(ids.len(), 3);
+        let _ = app.update(Msg::TabPress(0));
+        assert_eq!(app.tab_drag, Some(0));
+        let _ = app.update(Msg::PointerMoved(Point::new(
+            TRAFFIC_LIGHTS + TAB_WIDTH * 2.5,
+            12.0,
+        )));
+        let after: Vec<_> = app.workspace.tabs().iter().map(|t| t.id).collect();
+        assert_eq!(
+            after,
+            vec![ids[1], ids[2], ids[0]],
+            "moved to the third place"
+        );
+        assert_eq!(app.tab_drag, Some(2));
+        let _ = app.update(Msg::PointerReleased);
+        assert_eq!(app.tab_drag, None);
+    }
+
     #[test]
     fn an_address_becomes_an_ssh_profile_and_other_text_does_not() {
         let p = super::profile_from_address("root@10.0.0.5:2222").expect("address");

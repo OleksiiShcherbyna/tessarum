@@ -145,7 +145,7 @@
       "type": "object",
       "properties": {
         "blur": {
-          "description": "Blur what is behind a see-through window (macOS and Windows; ignored elsewhere).",
+          "description": "Blur what is behind a see-through window. Read at start-up. Works on macOS and KDE Wayland; ignored elsewhere.",
           "type": "boolean",
           "default": false
         },

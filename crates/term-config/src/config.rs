@@ -141,7 +141,7 @@ pub struct Appearance {
     pub bold_weight: String,
     /// How opaque the window is, 0.2 (see-through) to 1 (solid).
     pub opacity: f32,
-    /// Blur what is behind a see-through window (macOS and Windows; ignored elsewhere).
+    /// Blur what is behind a see-through window. Read at start-up. Works on macOS and KDE Wayland; ignored elsewhere.
     pub blur: bool,
 }
 
