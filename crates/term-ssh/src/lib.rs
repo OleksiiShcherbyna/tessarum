@@ -15,4 +15,4 @@ pub use forward::Forward;
 pub use hosts::{HostStore, Verdict, fingerprint};
 pub use module::SshModule;
 pub use prompt::{Fed, LineReader};
-pub use transport::{SftpStream, SshTransport, Target};
+pub use transport::{ForwardStatus, SftpStream, SshTransport, Target};

@@ -47,8 +47,26 @@ pub struct Target {
     pub jump: Option<Box<Target>>,
 }
 
+/// A forward on a live connection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForwardStatus {
+    /// What was asked for.
+    pub forward: Forward,
+    /// Why it is not listening, if it is not.
+    pub error: Option<String>,
+}
+
+struct ForwardEntry {
+    status: ForwardStatus,
+    stop: Option<tokio::task::AbortHandle>,
+}
+
+type Forwards = Arc<Mutex<Vec<ForwardEntry>>>;
+
 enum Cmd {
     Input(Vec<u8>),
+    AddForward(Forward, std::sync::mpsc::Sender<Result<(), String>>),
+    RemoveForward(usize),
     Sftp(std::sync::mpsc::Sender<Result<SftpStream, String>>),
     Resize(u16, u16),
     Close,
@@ -59,6 +77,7 @@ struct Io {
     out: Sender<Vec<u8>>,
     input: tokio::sync::Mutex<UnboundedReceiver<Cmd>>,
     size: Mutex<(u16, u16)>,
+    forwards: Forwards,
 }
 
 impl Io {
@@ -99,6 +118,10 @@ impl Io {
                 Cmd::Sftp(reply) => {
                     let _ = reply.send(Err("still signing in".to_string()));
                 }
+                Cmd::AddForward(_, reply) => {
+                    let _ = reply.send(Err("still signing in".to_string()));
+                }
+                Cmd::RemoveForward(_) => {}
                 Cmd::Resize(c, r) => {
                     if let Ok(mut s) = self.size.lock() {
                         *s = (c, r);
@@ -345,11 +368,11 @@ async fn start_forward(
     io: Arc<Io>,
     session: Arc<client::Handle<Client>>,
     f: Forward,
-) -> Result<(), String> {
+) -> Result<tokio::task::AbortHandle, String> {
     let listener = tokio::net::TcpListener::bind((f.bind.as_str(), f.listen))
         .await
         .map_err(|e| e.to_string())?;
-    tokio::spawn(async move {
+    let task = tokio::spawn(async move {
         loop {
             let Ok((mut socket, peer)) = listener.accept().await else {
                 break;
@@ -376,7 +399,34 @@ async fn start_forward(
             });
         }
     });
-    Ok(())
+    Ok(task.abort_handle())
+}
+
+/// Starts a forward and records it, with the reason when it could not start.
+async fn add_forward(
+    io: &Arc<Io>,
+    session: &Arc<client::Handle<Client>>,
+    f: Forward,
+) -> Result<(), String> {
+    let started = start_forward(Arc::clone(io), Arc::clone(session), f.clone()).await;
+    let (stop, error) = match started {
+        Ok(handle) => {
+            io.note(&format!("Forwarding {f}"));
+            (Some(handle), None)
+        }
+        Err(e) => {
+            io.fail(&format!("Cannot forward {f}: {e}"));
+            (None, Some(e))
+        }
+    };
+    let result = error.clone().map_or(Ok(()), Err);
+    if let Ok(mut list) = io.forwards.lock() {
+        list.push(ForwardEntry {
+            status: ForwardStatus { forward: f, error },
+            stop,
+        });
+    }
+    result
 }
 
 async fn open_sftp(session: &client::Handle<Client>) -> Result<SftpStream, String> {
@@ -494,10 +544,7 @@ async fn run(
 
     let session = Arc::new(session);
     for f in &target.forwards {
-        match start_forward(Arc::clone(&io), Arc::clone(&session), f.clone()).await {
-            Ok(()) => io.note(&format!("Forwarding {f}")),
-            Err(e) => io.fail(&format!("Cannot forward {f}: {e}")),
-        }
+        add_forward(&io, &session, f.clone()).await.ok();
     }
     let mut channel = session
         .channel_open_session()
@@ -527,6 +574,19 @@ async fn run(
             cmd = input.recv() => match cmd {
                 Some(Cmd::Input(data)) => {
                     channel.data(&data[..]).await.map_err(|e| e.to_string())?;
+                }
+                Some(Cmd::AddForward(f, reply)) => {
+                    let _ = reply.send(add_forward(&io, &session, f).await);
+                }
+                Some(Cmd::RemoveForward(i)) => {
+                    if let Ok(mut list) = io.forwards.lock()
+                        && i < list.len()
+                    {
+                        let gone = list.remove(i);
+                        if let Some(stop) = gone.stop {
+                            stop.abort();
+                        }
+                    }
                 }
                 Some(Cmd::Sftp(reply)) => {
                     let _ = reply.send(open_sftp(&session).await);
@@ -562,6 +622,7 @@ pub struct SshTransport {
     leftover: Mutex<VecDeque<u8>>,
     commands: UnboundedSender<Cmd>,
     exit: Arc<Mutex<Option<u32>>>,
+    forwards: Forwards,
 }
 
 impl SshTransport {
@@ -574,7 +635,9 @@ impl SshTransport {
             out: out_tx,
             input: tokio::sync::Mutex::new(cmd_rx),
             size: Mutex::new((cols, rows)),
+            forwards: Arc::default(),
         });
+        let forwards = Arc::clone(&io.forwards);
         let exit = Arc::new(Mutex::new(None));
         let worker_exit = Arc::clone(&exit);
         std::thread::Builder::new()
@@ -602,6 +665,7 @@ impl SshTransport {
             leftover: Mutex::new(VecDeque::new()),
             commands: cmd_tx,
             exit,
+            forwards,
         })
     }
 
@@ -611,6 +675,30 @@ impl SshTransport {
         self.send(Cmd::Sftp(tx)).map_err(|e| e.to_string())?;
         rx.recv_timeout(Duration::from_secs(20))
             .map_err(|_| "the server did not answer".to_string())?
+    }
+
+    /// The forwards of this connection and whether each is listening.
+    pub fn forwards(&self) -> Vec<ForwardStatus> {
+        self.forwards
+            .lock()
+            .map(|l| l.iter().map(|e| e.status.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    /// Starts forwarding a local port while connected.
+    pub fn add_forward(&self, forward: Forward) -> Result<(), String> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.send(Cmd::AddForward(forward, tx))
+            .map_err(|e| e.to_string())?;
+        rx.recv_timeout(Duration::from_secs(10))
+            .map_err(|_| "the connection did not answer".to_string())?
+    }
+
+    /// Stops listening for the forward at this position in [`SshTransport::forwards`]. Transfers
+    /// already running finish.
+    pub fn remove_forward(&self, index: usize) -> Result<(), String> {
+        self.send(Cmd::RemoveForward(index))
+            .map_err(|e| e.to_string())
     }
 
     fn send(&self, cmd: Cmd) -> io::Result<()> {

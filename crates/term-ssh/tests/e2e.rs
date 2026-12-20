@@ -631,3 +631,72 @@ fn a_server_that_asks_for_a_code_gets_it_and_is_not_asked_for_a_password() {
     s.wait_for("welcome");
     s.t.close();
 }
+
+#[test]
+fn forwards_can_be_added_listed_and_removed_while_connected() {
+    use std::io::{Read, Write};
+    let service = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let service_port = service.local_addr().expect("addr").port();
+    std::thread::spawn(move || {
+        for mut conn in service.incoming().flatten() {
+            let mut buf = [0u8; 16];
+            if conn.read(&mut buf).is_ok() {
+                let _ = conn.write_all(b"pong");
+            }
+        }
+    });
+    let free = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let local_port = free.local_addr().expect("addr").port();
+    drop(free);
+
+    let dir = tempfile::tempdir().expect("dir");
+    let store = HostStore::new(dir.path().join("known_hosts"), None);
+    let port = start_server(host_key());
+    let s =
+        Screen::new(SshTransport::connect(target(port, "ann"), store, 80, 24).expect("connect"));
+    s.wait_for("(yes/no)?");
+    s.type_line("yes");
+    s.wait_for("password:");
+    s.type_line("secret");
+    s.wait_for("welcome");
+    assert!(s.t.forwards().is_empty());
+
+    // Nothing listens until the forward is added.
+    assert!(std::net::TcpStream::connect(("127.0.0.1", local_port)).is_err());
+    let f = term_ssh::Forward::parse(&format!("{local_port}:127.0.0.1:{service_port}"))
+        .expect("forward");
+    s.t.add_forward(f.clone()).expect("add");
+    let list = s.t.forwards();
+    assert_eq!(
+        (list.len(), list[0].forward.clone(), list[0].error.clone()),
+        (1, f.clone(), None)
+    );
+    let ask = || {
+        let mut c = std::net::TcpStream::connect(("127.0.0.1", local_port)).expect("connect");
+        c.set_read_timeout(Some(Duration::from_secs(10)))
+            .expect("timeout");
+        c.write_all(b"ping").expect("write");
+        let mut got = [0u8; 4];
+        c.read_exact(&mut got).expect("read");
+        got
+    };
+    assert_eq!(&ask(), b"pong");
+
+    // The same port again cannot be taken: the entry says why.
+    assert!(s.t.add_forward(f).is_err());
+    assert!(s.t.forwards()[1].error.is_some());
+
+    // Removing stops the listening.
+    s.t.remove_forward(1).expect("remove");
+    s.t.remove_forward(0).expect("remove");
+    let started = Instant::now();
+    while std::net::TcpStream::connect(("127.0.0.1", local_port)).is_ok() {
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "still listening"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(s.t.forwards().is_empty());
+    s.t.close();
+}

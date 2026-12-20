@@ -107,7 +107,9 @@ enum Msg {
     Settings(settings_ui::Msg),
     RenameInput(String),
     RenameDone,
-    TabPin(usize),
+    TabMenu(usize),
+    TabAction(usize, TabAction),
+    CloseTabMenu,
     CloseTab(usize),
     NewTab,
     ProfileMenu,
@@ -194,6 +196,24 @@ struct Unlock {
     then: Option<Pending>,
 }
 
+/// What the tab menu can do to a tab.
+#[derive(Debug, Clone)]
+enum TabAction {
+    Rename,
+    Duplicate,
+    TogglePin,
+    Color(Option<String>),
+    OpenSftp,
+    NewTerminal,
+    Close,
+    CloseOthers,
+    CloseRight,
+    CloseLeft,
+    CopyPath,
+    SplitColumns,
+    SplitRows,
+}
+
 struct CommandPalette {
     query: String,
     selected: usize,
@@ -240,6 +260,17 @@ fn shifted(bg: Color, amount: f32) -> Color {
 }
 
 /// A button without chrome: transparent, with a soft highlight on hover. Used in the tab strip.
+/// Colors offered for tabs.
+const TAB_COLORS: [(&str, &str); 7] = [
+    ("blue", "#0275d8"),
+    ("green", "#5cb85c"),
+    ("orange", "#f0ad4e"),
+    ("red", "#d9534f"),
+    ("purple", "#8e5bd6"),
+    ("teal", "#20b2aa"),
+    ("gray", "#8a8f98"),
+];
+
 fn flat(fg: Color) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
         let bg = match status {
@@ -340,6 +371,7 @@ struct App {
     settings_page: Option<settings_ui::State>,
     rename: Option<Rename>,
     palette: Option<CommandPalette>,
+    tab_menu: Option<usize>,
     plugins: Vec<term_plugin::Plugin>,
     vault: Option<term_vault::Vault>,
     unlock: Option<Unlock>,
@@ -415,6 +447,7 @@ impl App {
             settings_page: None,
             rename: None,
             palette: None,
+            tab_menu: None,
             plugins: Vec::new(),
             vault: None,
             unlock: None,
@@ -963,7 +996,12 @@ impl App {
                 self.on_settings(m);
             }
             Msg::DragWindow => return window::oldest().and_then(window::drag),
-            Msg::TabPin(i) => self.workspace.toggle_pin(i),
+            Msg::TabMenu(i) => self.tab_menu = Some(i),
+            Msg::CloseTabMenu => self.tab_menu = None,
+            Msg::TabAction(i, action) => {
+                self.tab_menu = None;
+                return self.tab_action(i, action);
+            }
             Msg::TabHover(j) => {
                 self.hover_tab = Some(j);
                 if let Some(i) = self.tab_drag
@@ -973,19 +1011,7 @@ impl App {
                     self.tab_drag = Some(j);
                 }
             }
-            Msg::CloseTab(i) => {
-                self.remember_tab(i);
-                for pane in self.workspace.close_tab(i) {
-                    self.panes.remove(&pane);
-                    self.dirty.remove(&pane);
-                }
-                self.search = None;
-                if self.workspace.tabs().is_empty() {
-                    return self.quit();
-                }
-                self.sync_title();
-                self.save();
-            }
+            Msg::CloseTab(i) => return self.close_tabs(&[i]),
             Msg::NewTab => {
                 let (profile, cwd) = (
                     self.settings.config.default_profile.clone(),
@@ -1049,6 +1075,7 @@ impl App {
                     self.search = None;
                     self.rename = None;
                     self.profile_menu = false;
+                    self.tab_menu = None;
                 }
             }
             Msg::ConfigChanged => self.reload(),
@@ -1474,6 +1501,81 @@ impl App {
             }
             Err(e) => self.notice = Some(e.to_string()),
         }
+    }
+
+    /// Closes the tabs at these indexes (highest first so the others keep their places).
+    fn close_tabs(&mut self, indexes: &[usize]) -> Task<Msg> {
+        let mut sorted = indexes.to_vec();
+        sorted.sort_unstable_by(|a, b| b.cmp(a));
+        for i in sorted {
+            if i >= self.workspace.tabs().len() {
+                continue;
+            }
+            self.remember_tab(i);
+            for pane in self.workspace.close_tab(i) {
+                self.panes.remove(&pane);
+                self.dirty.remove(&pane);
+            }
+        }
+        self.search = None;
+        if self.workspace.tabs().is_empty() {
+            return self.quit();
+        }
+        self.sync_title();
+        self.save();
+        Task::none()
+    }
+
+    fn tab_action(&mut self, i: usize, action: TabAction) -> Task<Msg> {
+        let count = self.workspace.tabs().len();
+        let Some(pane) = self.workspace.tabs().get(i).map(|t| t.active) else {
+            return Task::none();
+        };
+        match action {
+            TabAction::Close => return self.close_tabs(&[i]),
+            TabAction::CloseOthers => {
+                return self.close_tabs(&(0..count).filter(|k| *k != i).collect::<Vec<_>>());
+            }
+            TabAction::CloseRight => return self.close_tabs(&((i + 1)..count).collect::<Vec<_>>()),
+            TabAction::CloseLeft => return self.close_tabs(&(0..i).collect::<Vec<_>>()),
+            TabAction::TogglePin => self.workspace.toggle_pin(i),
+            TabAction::Color(c) => self.workspace.set_tab_color(i, c),
+            TabAction::Duplicate => {
+                let profile = self.panes.get(&pane).map_or_else(
+                    || self.settings.config.default_profile.clone(),
+                    |p| p.profile.clone(),
+                );
+                let cwd = self.panes.get(&pane).and_then(|p| p.session.cwd());
+                return self.begin(Pending::NewTab(profile, cwd));
+            }
+            TabAction::NewTerminal => {
+                let profile = self.settings.config.default_profile.clone();
+                return self.begin(Pending::NewTab(profile, None));
+            }
+            TabAction::OpenSftp => {
+                self.settings_active = false;
+                self.workspace.activate(i);
+                return self.sftp_toggle(pane);
+            }
+            TabAction::CopyPath => {
+                if let Some(path) = self.panes.get(&pane).and_then(|p| p.session.cwd()) {
+                    return clipboard::write(path.display().to_string());
+                }
+                self.notice = Some("This tab does not know its folder.".into());
+            }
+            TabAction::Rename | TabAction::SplitColumns | TabAction::SplitRows => {
+                self.settings_active = false;
+                self.workspace.activate(i);
+                let cmd = match action {
+                    TabAction::Rename => Command::RenameTab,
+                    TabAction::SplitColumns => Command::SplitColumns,
+                    _ => Command::SplitRows,
+                };
+                return self.command(pane, cmd);
+            }
+        }
+        self.save();
+        Task::none()
     }
 
     fn profile_needs_vault(&self, profile: &str) -> bool {
@@ -1995,6 +2097,9 @@ impl App {
         if self.profile_menu {
             layers.push(self.profile_menu_view());
         }
+        if let Some(i) = self.tab_menu {
+            layers.push(self.tab_menu_view(i));
+        }
         if let Some(search) = &self.search {
             layers.push(self.search_bar(search));
         }
@@ -2139,7 +2244,7 @@ impl App {
             let cell = mouse_area(stack_item)
                 .on_press(Msg::TabPress(i))
                 .on_middle_press(Msg::CloseTab(i))
-                .on_right_press(Msg::TabPin(i))
+                .on_right_press(Msg::TabMenu(i))
                 .on_enter(Msg::TabHover(i))
                 .on_exit(Msg::TabLeave);
             cells.push(
@@ -2258,6 +2363,128 @@ impl App {
                 .into()
         };
         strip
+    }
+
+    fn tab_menu_view(&self, index: usize) -> Element<'_, Msg> {
+        let Some(tab) = self.workspace.tabs().get(index) else {
+            return container(text("")).into();
+        };
+        let count = self.workspace.tabs().len();
+        let is_ssh = self
+            .panes
+            .get(&tab.active)
+            .is_some_and(|p| p.kind == "ssh" && !p.ended);
+        let item = |label: &str, action: TabAction| -> Element<'_, Msg> {
+            button(text(label.to_string()).size(13))
+                .width(Fill)
+                .padding([5, 10])
+                .style(button::text)
+                .on_press(Msg::TabAction(index, action))
+                .into()
+        };
+        let line = || -> Element<'_, Msg> {
+            container(text(""))
+                .width(Fill)
+                .height(1)
+                .style(|_| container::Style {
+                    background: Some(Background::Color(Color::from_rgba(1.0, 1.0, 1.0, 0.1))),
+                    ..container::Style::default()
+                })
+                .into()
+        };
+        let mut swatches = Row::new().spacing(6).padding([2, 10]);
+        for (name, hex) in TAB_COLORS {
+            let c = parse_hex(hex).unwrap_or(Color::WHITE);
+            swatches = swatches.push(
+                button(text(""))
+                    .width(16)
+                    .height(16)
+                    .padding(0)
+                    .style(move |_: &Theme, status| button::Style {
+                        background: Some(Background::Color(c)),
+                        border: Border {
+                            radius: 8.0.into(),
+                            width: if matches!(status, button::Status::Hovered) {
+                                2.0
+                            } else {
+                                0.0
+                            },
+                            color: Color::WHITE,
+                        },
+                        ..button::Style::default()
+                    })
+                    .on_press(Msg::TabAction(
+                        index,
+                        TabAction::Color(Some((*hex).to_string())),
+                    )),
+            );
+            let _ = name;
+        }
+        swatches = swatches.push(
+            button(text("none").size(11))
+                .padding([0, 6])
+                .style(button::text)
+                .on_press(Msg::TabAction(index, TabAction::Color(None))),
+        );
+        let mut col = Column::new()
+            .spacing(1)
+            .push(item("Rename", TabAction::Rename))
+            .push(item("Duplicate", TabAction::Duplicate))
+            .push(item(
+                if tab.pinned { "Unpin" } else { "Pin" },
+                TabAction::TogglePin,
+            ));
+        col = col.push(text("Color").size(11).color(MUTED)).push(swatches);
+        if is_ssh {
+            col = col
+                .push(line())
+                .push(item("Open SFTP panel", TabAction::OpenSftp));
+        }
+        col = col
+            .push(line())
+            .push(item("Split side by side", TabAction::SplitColumns))
+            .push(item("Split top and bottom", TabAction::SplitRows))
+            .push(item("New terminal", TabAction::NewTerminal))
+            .push(line())
+            .push(item("Close", TabAction::Close));
+        if count > 1 {
+            col = col.push(item("Close other tabs", TabAction::CloseOthers));
+        }
+        if index + 1 < count {
+            col = col.push(item("Close tabs to the right", TabAction::CloseRight));
+        }
+        if index > 0 {
+            col = col.push(item("Close tabs to the left", TabAction::CloseLeft));
+        }
+        col = col
+            .push(line())
+            .push(item("Copy current path", TabAction::CopyPath));
+        let menu = container(col)
+            .padding(6)
+            .width(230)
+            .style(container::rounded_box);
+        // Roughly under the tab: the tabs share the width up to 220 each.
+        let tab_w = ((self.window.width - 200.0) / count.max(1) as f32).clamp(60.0, 220.0);
+        let left = match self.settings.config.window.tab_position {
+            TabPosition::Top | TabPosition::Bottom => 90.0 + tab_w * index as f32,
+            _ => SIDE_TABS,
+        };
+        let top = match self.settings.config.window.tab_position {
+            TabPosition::Bottom => 80.0,
+            _ => TAB_BAR,
+        };
+        let backdrop = mouse_area(container(text("")).width(Fill).height(Fill))
+            .on_press(Msg::CloseTabMenu)
+            .on_right_press(Msg::CloseTabMenu);
+        stack![
+            backdrop,
+            container(menu).padding(iced::Padding {
+                top,
+                left: left.min((self.window.width - 240.0).max(0.0)),
+                ..iced::Padding::ZERO
+            }),
+        ]
+        .into()
     }
 
     fn profile_menu_view(&self) -> Element<'_, Msg> {
