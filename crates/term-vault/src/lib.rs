@@ -324,6 +324,67 @@ impl Drop for Vault {
     }
 }
 
+/// Somewhere to keep the vault passphrase so that unlocking needs no typing: the system keychain
+/// in the app, memory in tests.
+pub trait PassphraseStore {
+    /// The saved passphrase, if there is one.
+    fn load(&self) -> Option<Zeroizing<String>>;
+    /// Saves it.
+    fn save(&self, passphrase: &str) -> Result<()>;
+    /// Forgets it.
+    fn forget(&self);
+}
+
+/// The system keychain (macOS Keychain, Windows Credential Manager, the Secret Service on Linux).
+pub struct Keychain {
+    account: String,
+}
+
+impl Keychain {
+    /// The entry for the vault at `path`: one per vault file.
+    pub fn for_vault(path: &Path) -> Keychain {
+        Keychain {
+            account: path.display().to_string(),
+        }
+    }
+
+    fn entry(&self) -> std::result::Result<keyring::Entry, keyring::Error> {
+        keyring::Entry::new("Tessarum vault", &self.account)
+    }
+}
+
+impl PassphraseStore for Keychain {
+    fn load(&self) -> Option<Zeroizing<String>> {
+        self.entry().ok()?.get_password().ok().map(Zeroizing::new)
+    }
+
+    fn save(&self, passphrase: &str) -> Result<()> {
+        self.entry()
+            .and_then(|e| e.set_password(passphrase))
+            .map_err(|e| Error::Crypto(format!("the system keychain refused it: {e}")))
+    }
+
+    fn forget(&self) {
+        if let Ok(e) = self.entry() {
+            let _ = e.delete_credential();
+        }
+    }
+}
+
+/// Opens the vault with the passphrase from the store. A saved passphrase that no longer fits (the
+/// vault was changed elsewhere) is forgotten. `None` when nothing was saved or it did not fit.
+pub fn open_with_store(path: &Path, store: &dyn PassphraseStore) -> Option<Vault> {
+    let pass = store.load()?;
+    match Vault::open(path, &pass) {
+        Ok(v) => Some(v),
+        Err(Error::WrongPassphrase) => {
+            store.forget();
+            None
+        }
+        Err(_) => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -381,6 +442,39 @@ mod tests {
     fn w_import_fails(own: &Path, export: &Path) -> bool {
         let mut v = Vault::open(own, "theirs").expect("open");
         v.import_from(export, "wrong").is_err()
+    }
+
+    #[derive(Default)]
+    struct Memory(std::sync::Mutex<Option<String>>);
+
+    impl PassphraseStore for Memory {
+        fn load(&self) -> Option<Zeroizing<String>> {
+            self.0.lock().expect("lock").clone().map(Zeroizing::new)
+        }
+        fn save(&self, p: &str) -> Result<()> {
+            *self.0.lock().expect("lock") = Some(p.to_string());
+            Ok(())
+        }
+        fn forget(&self) {
+            *self.0.lock().expect("lock") = None;
+        }
+    }
+
+    #[test]
+    fn a_saved_passphrase_opens_the_vault_and_a_stale_one_is_forgotten() {
+        let (_d, p) = path();
+        Vault::create(&p, "right", KdfCost::TESTING).expect("create");
+        let store = Memory::default();
+        assert!(open_with_store(&p, &store).is_none(), "nothing saved yet");
+        store.save("right").expect("save");
+        assert!(open_with_store(&p, &store).is_some());
+        store.save("stale").expect("save");
+        assert!(open_with_store(&p, &store).is_none());
+        assert!(store.load().is_none(), "the stale passphrase is gone");
+        // A missing file does not wipe a good passphrase.
+        store.save("right").expect("save");
+        assert!(open_with_store(&p.with_file_name("absent.bin"), &store).is_none());
+        assert!(store.load().is_some());
     }
 
     #[test]

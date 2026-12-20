@@ -62,6 +62,7 @@ kind = "local"
 
 # [vault]
 # autolock_minutes = 15      # 0 keeps the vault open until you lock it
+# use_keychain = false       # keep the passphrase in the system keychain (no typing to unlock)
 
 # [keys]
 # "split.columns" = "ctrl+shift+d"

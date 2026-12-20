@@ -103,6 +103,8 @@ pub enum Msg {
     VaultKind(String),
     VaultValue(String),
     VaultAdd,
+    VaultKeychain(bool),
+    VaultAutolock(String),
     VaultFile(String),
     VaultFilePass(String),
     VaultExport,
@@ -198,6 +200,14 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         Msg::WordSeparators(v) => config.terminal.word_separators.clone_from(v),
         Msg::TrimPaste(v) => config.terminal.trim_paste = *v,
         Msg::PasteNewlines(v) => config.terminal.paste_newlines_as_spaces = *v,
+        Msg::VaultKeychain(v) => config.vault.use_keychain = *v,
+        Msg::VaultAutolock(v) => {
+            config.vault.autolock_minutes = v
+                .split_whitespace()
+                .next()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(0);
+        }
         Msg::RestoreSession(v) => config.window.restore_session = Some(*v),
         // The page itself and the vault are handled by the window.
         _ => {}
@@ -219,6 +229,23 @@ fn muted(fg: Color) -> Color {
 }
 
 /// One setting: title and description on the left, the control on the right.
+/// The choices for the vault's idle lock, as shown.
+const AUTOLOCK_CHOICES: [&str; 5] = [
+    "never",
+    "5 minutes",
+    "15 minutes",
+    "30 minutes",
+    "60 minutes",
+];
+
+fn autolock_label(minutes: u32) -> String {
+    if minutes == 0 {
+        "never".into()
+    } else {
+        format!("{minutes} minutes")
+    }
+}
+
 fn setting<'a>(
     fg: Color,
     title: &'a str,
@@ -535,6 +562,24 @@ pub fn view<'a>(
                     .size(12)
                     .color(muted(fg)),
             );
+            col = col
+                .push(setting(
+                    fg,
+                    "Lock after",
+                    "The vault locks itself after this much time without use.",
+                    pick_list(
+                        AUTOLOCK_CHOICES.map(String::from).to_vec(),
+                        Some(autolock_label(config.vault.autolock_minutes)),
+                        Msg::VaultAutolock,
+                    )
+                    .width(150),
+                ))
+                .push(setting(
+                    fg,
+                    "Use the system keychain",
+                    "Saves the passphrase at your next unlock, so later unlocks need no typing. Anyone who can use your account can then open the vault.",
+                    toggler(config.vault.use_keychain).on_toggle(Msg::VaultKeychain),
+                ));
             match vault {
                 VaultInfo::Missing => {
                     col = col
@@ -731,6 +776,22 @@ mod tests {
             ("beam", true, " ,")
         );
         assert!(!t.trim_paste && t.paste_newlines_as_spaces);
+    }
+
+    #[test]
+    fn vault_settings_change_through_their_messages() {
+        let mut c = Config::default();
+        assert!(!c.vault.use_keychain);
+        change(&mut c, &Msg::VaultKeychain(true));
+        assert!(c.vault.use_keychain);
+        change(&mut c, &Msg::VaultAutolock("30 minutes".into()));
+        assert_eq!(c.vault.autolock_minutes, 30);
+        change(&mut c, &Msg::VaultAutolock("never".into()));
+        assert_eq!(c.vault.autolock_minutes, 0);
+        for m in [5, 15, 30, 60] {
+            assert_eq!(autolock_label(m), format!("{m} minutes"));
+        }
+        assert!(AUTOLOCK_CHOICES.contains(&autolock_label(15).as_str()));
     }
 
     #[test]

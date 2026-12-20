@@ -228,12 +228,15 @@ pub struct Config {
 pub struct VaultSettings {
     /// Lock the vault after this many idle minutes. 0 keeps it open until you lock it.
     pub autolock_minutes: u32,
+    /// Keep the passphrase in the system keychain so that unlocking needs no typing.
+    pub use_keychain: bool,
 }
 
 impl Default for VaultSettings {
     fn default() -> Self {
         Self {
             autolock_minutes: 15,
+            use_keychain: false,
         }
     }
 }

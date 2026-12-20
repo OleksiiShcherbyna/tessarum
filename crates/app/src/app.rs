@@ -1204,6 +1204,12 @@ impl App {
         }
         let mut config = self.settings.config.clone();
         if settings_ui::change(&mut config, &m) {
+            if self.settings.config.vault.use_keychain
+                && !config.vault.use_keychain
+                && let Some(path) = self.paths.as_ref().map(Paths::vault)
+            {
+                term_vault::PassphraseStore::forget(&term_vault::Keychain::for_vault(&path));
+            }
             self.settings.config = config;
             self.save_config();
         }
@@ -1691,7 +1697,20 @@ impl App {
             Pending::Split(_) => Some(self.active_profile()),
             Pending::Reconnect(pane) => self.panes.get(pane).map(|p| p.profile.clone()),
         };
-        let locked = self.vault.is_none() && self.vault_exists();
+        let mut locked = self.vault.is_none() && self.vault_exists();
+        if locked
+            && self.settings.config.vault.use_keychain
+            && profile
+                .as_deref()
+                .is_some_and(|p| self.profile_needs_vault(p))
+            && let Some(path) = self.paths.as_ref().map(Paths::vault)
+            && let Some(v) =
+                term_vault::open_with_store(&path, &term_vault::Keychain::for_vault(&path))
+        {
+            self.vault = Some(v);
+            self.vault_used = std::time::Instant::now();
+            locked = false;
+        }
         if locked && profile.is_some_and(|p| self.profile_needs_vault(&p)) {
             self.unlock = Some(Unlock {
                 pass: Zeroizing::new(String::new()),
@@ -1731,6 +1750,14 @@ impl App {
             Ok(v) => {
                 self.vault = Some(v);
                 self.vault_used = std::time::Instant::now();
+                if self.settings.config.vault.use_keychain
+                    && let Err(e) = term_vault::PassphraseStore::save(
+                        &term_vault::Keychain::for_vault(&path),
+                        &u.pass,
+                    )
+                {
+                    self.notice = Some(e.to_string());
+                }
                 if let Some(u) = self.unlock.take()
                     && let Some(action) = u.then
                 {

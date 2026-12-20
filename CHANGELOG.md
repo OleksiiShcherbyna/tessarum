@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- SFTP uploads resume: the data goes to `name.part` on the server and is renamed when done; an interrupted upload continues from the part file after the end of it is checked against the local file.
+- Vault and the system keychain (`[vault] use_keychain`, Settings, Vault): the passphrase is saved at the next unlock in the macOS Keychain, the Windows Credential Manager or the Secret Service, and later unlocks need no typing. Off by default. The idle lock can now be chosen in Settings, Vault.
 - Settings look: icons in the sidebar, the selected page filled with the accent color, softer +/- buttons, primary buttons in the accent instead of bright blue, and a title with the version on the Application page.
 - Hosts from `~/.ssh/config` appear in the profile menu and the command palette as `name (.ssh/config)` (HostName, User, Port, IdentityFile, one-hop ProxyJump, defaults from `Host *`). They are read when the app starts and when the config changes, and are never written to `config.toml`.
 - Tab menu (right click on a tab): rename, duplicate, pin, color, open the SFTP panel, split, new terminal, close, close others / to the right / to the left, copy the folder path.
