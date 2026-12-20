@@ -503,8 +503,9 @@ mod tests {
         let schema = json_schema();
         assert!(schema.contains("\"scrollback\"") && schema.contains("\"use_keychain\""));
         let committed = include_str!("../../../schema/tessarum.schema.json");
+        // Windows checkouts may turn line ends into CRLF.
         assert_eq!(
-            committed.trim(),
+            committed.replace("\r\n", "\n").trim(),
             schema.trim(),
             "run: cargo run -q -p tessarum -- --schema > schema/tessarum.schema.json"
         );
