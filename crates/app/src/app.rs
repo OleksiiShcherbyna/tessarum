@@ -28,6 +28,7 @@ use term_ui::workspace::{Closed, PaneId, Rect, Split, TabId, Workspace};
 use term_ui::{Bindings, CellMetrics, Message as TermMessage, Selection, TerminalView};
 
 use crate::icons::{Icon, icon};
+use crate::palette;
 use crate::persist::Saved;
 use crate::settings_ui;
 use crate::sftp_panel;
@@ -83,6 +84,9 @@ enum Msg {
     TabHover(usize),
     TabLeave,
     DragWindow,
+    PaletteInput(String),
+    PaletteMove(i32),
+    PaletteRun(Option<usize>),
     UnlockInput(String),
     UnlockSubmit,
     UnlockCancel,
@@ -187,6 +191,12 @@ struct Unlock {
     pass: Zeroizing<String>,
     error: Option<String>,
     then: Option<Pending>,
+}
+
+struct CommandPalette {
+    query: String,
+    selected: usize,
+    items: Vec<palette::Item>,
 }
 
 struct Rename {
@@ -325,6 +335,8 @@ struct App {
     /// The settings page, when open as a tab.
     settings_page: Option<settings_ui::State>,
     rename: Option<Rename>,
+    palette: Option<CommandPalette>,
+    plugins: Vec<term_plugin::Plugin>,
     vault: Option<term_vault::Vault>,
     unlock: Option<Unlock>,
     sftp: HashMap<PaneId, sftp_panel::Panel>,
@@ -393,6 +405,8 @@ impl App {
             hover_tab: None,
             settings_page: None,
             rename: None,
+            palette: None,
+            plugins: Vec::new(),
             vault: None,
             unlock: None,
             sftp: HashMap::new(),
@@ -403,6 +417,7 @@ impl App {
             problems: all_problems,
             notice,
         };
+        app.load_plugins();
         let fresh = std::env::args().any(|a| a == "--fresh")
             || app.settings.config.window.restore_session == Some(false);
         let saved = paths.as_ref().filter(|_| !fresh).and_then(Saved::load);
@@ -474,6 +489,7 @@ impl App {
         for id in ids {
             self.dirty.insert(id);
         }
+        self.load_plugins();
     }
 
     // ---- sessions ---------------------------------------------------------------------------
@@ -748,6 +764,7 @@ impl App {
             || self.search.is_some()
             || self.rename.is_some()
             || self.unlock.is_some()
+            || self.palette.is_some()
             || self.settings_active
     }
 
@@ -848,6 +865,21 @@ impl App {
                 }
             }
             Msg::Reconnect(pane) => return self.begin(Pending::Reconnect(pane)),
+            Msg::PaletteInput(q) => {
+                if let Some(p) = &mut self.palette {
+                    p.query = q;
+                    p.selected = 0;
+                }
+            }
+            Msg::PaletteMove(d) => {
+                if let Some(p) = &mut self.palette {
+                    let n = palette::filter(&p.items, &p.query).len() as i32;
+                    if n > 0 {
+                        p.selected = (p.selected as i32 + d).rem_euclid(n) as usize;
+                    }
+                }
+            }
+            Msg::PaletteRun(choice) => return self.run_palette(choice),
             Msg::UnlockInput(t) => {
                 if let Some(u) = &mut self.unlock {
                     *u.pass = t;
@@ -994,6 +1026,7 @@ impl App {
             Msg::SearchClose => self.search = None,
             Msg::Escape => {
                 if self.pending_paste.take().is_none() {
+                    self.palette = None;
                     self.search = None;
                     self.rename = None;
                     self.profile_menu = false;
@@ -1313,6 +1346,104 @@ impl App {
             }
         }
         Task::none()
+    }
+
+    fn load_plugins(&mut self) {
+        let Some(paths) = &self.paths else { return };
+        let rights = self.settings.config.plugins.clone();
+        let (plugins, problems) = term_plugin::load_all(&paths.plugins_dir(), |id| {
+            rights.get(id).map(|r| r.allow.clone()).unwrap_or_default()
+        });
+        self.plugins = plugins;
+        self.problems.extend(problems);
+    }
+
+    fn palette_items(&self) -> Vec<palette::Item> {
+        let mut items = Vec::new();
+        for (id, cmd) in Command::all() {
+            if matches!(
+                cmd,
+                Command::SelectTab(_)
+                    | Command::FocusPane(_)
+                    | Command::ScrollPage(_)
+                    | Command::Palette
+            ) {
+                continue;
+            }
+            items.push(palette::Item {
+                title: cmd.title().to_string(),
+                hint: id.to_string(),
+                action: palette::Action::Builtin(cmd),
+            });
+        }
+        for (name, p) in &self.settings.config.profiles {
+            items.push(palette::Item {
+                title: format!("New tab: {name}"),
+                hint: p.kind.clone(),
+                action: palette::Action::Profile(name.clone()),
+            });
+        }
+        for (i, plugin) in self.plugins.iter().enumerate() {
+            for c in plugin.commands() {
+                items.push(palette::Item {
+                    title: format!("{}: {}", plugin.manifest().name, c.title),
+                    hint: format!("plugin.{}.{}", plugin.manifest().id, c.id),
+                    action: palette::Action::Plugin {
+                        plugin: i,
+                        command: c.id.clone(),
+                    },
+                });
+            }
+        }
+        items
+    }
+
+    fn run_palette(&mut self, choice: Option<usize>) -> Task<Msg> {
+        let Some(p) = self.palette.take() else {
+            return Task::none();
+        };
+        let shown = palette::filter(&p.items, &p.query);
+        let pick = choice.unwrap_or(p.selected);
+        let Some(item) = shown.get(pick).and_then(|i| p.items.get(*i)) else {
+            return Task::none();
+        };
+        let pane = self.workspace.active_pane();
+        match item.action.clone() {
+            palette::Action::Builtin(cmd) => match pane {
+                Some(pane) => self.command(pane, cmd),
+                None => Task::none(),
+            },
+            palette::Action::Profile(name) => self.begin(Pending::NewTab(name, None)),
+            palette::Action::Plugin { plugin, command } => {
+                self.run_plugin(plugin, &command);
+                Task::none()
+            }
+        }
+    }
+
+    fn run_plugin(&mut self, plugin: usize, command: &str) {
+        let Some(p) = self.plugins.get_mut(plugin) else {
+            return;
+        };
+        let name = p.manifest().name.clone();
+        match p.invoke(command) {
+            Ok(effects) => {
+                for e in effects {
+                    match e {
+                        term_plugin::Effect::SendText(t) => {
+                            if let Some(pane) = self.workspace.active_pane() {
+                                self.send(pane, t.as_bytes());
+                            }
+                        }
+                        term_plugin::Effect::Notify(m) => {
+                            self.notice = Some(format!("{name}: {m}"))
+                        }
+                        term_plugin::Effect::Log(l) => tracing::info!(plugin = %name, "{l}"),
+                    }
+                }
+            }
+            Err(e) => self.notice = Some(e.to_string()),
+        }
     }
 
     fn profile_needs_vault(&self, profile: &str) -> bool {
@@ -1695,6 +1826,14 @@ impl App {
             }
             Command::Clear => self.send(pane, b"\x0c"),
             Command::Settings => self.open_settings(),
+            Command::Palette => {
+                self.palette = Some(CommandPalette {
+                    query: String::new(),
+                    selected: 0,
+                    items: self.palette_items(),
+                });
+                return iced::widget::operation::focus(iced::widget::Id::new("palette"));
+            }
             Command::ReopenTab => {
                 self.reopen_tab();
                 self.save();
@@ -1805,6 +1944,9 @@ impl App {
         }
         if let Some(p) = &self.pending_paste {
             layers.push(paste_dialog(p));
+        }
+        if let Some(p) = &self.palette {
+            layers.push(palette_view(p));
         }
         if let Some(u) = &self.unlock {
             layers.push(unlock_dialog(u));
@@ -2404,6 +2546,19 @@ impl App {
                 config_events,
             ));
         }
+        if self.palette.is_some() {
+            subs.push(iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::ArrowDown),
+                    ..
+                }) => Some(Msg::PaletteMove(1)),
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::ArrowUp),
+                    ..
+                }) => Some(Msg::PaletteMove(-1)),
+                _ => None,
+            }));
+        }
         if self.divider_drag.is_some() || self.tab_drag.is_some() {
             subs.push(iced::event::listen_with(|event, _, _| match event {
                 iced::Event::Mouse(mouse::Event::CursorMoved { position }) => {
@@ -2465,6 +2620,62 @@ fn rename_bar(r: &Rename) -> Element<'_, Msg> {
         .padding([TAB_BAR + 8.0, 12.0])
         .center_x(Fill)
         .align_top(Fill)
+        .into()
+}
+
+fn palette_view(p: &CommandPalette) -> Element<'_, Msg> {
+    let shown = palette::filter(&p.items, &p.query);
+    let mut list = Column::new().spacing(1);
+    for (row_index, i) in shown.iter().take(12).enumerate() {
+        let item = &p.items[*i];
+        let selected = row_index == p.selected;
+        list = list.push(
+            button(
+                row![
+                    text(item.title.as_str()).size(14).width(Fill),
+                    text(item.hint.as_str()).size(11).color(MUTED),
+                ]
+                .spacing(12)
+                .align_y(iced::Center),
+            )
+            .width(Fill)
+            .padding([6, 10])
+            .style(move |_: &Theme, status| button::Style {
+                background: (selected || matches!(status, button::Status::Hovered))
+                    .then(|| Background::Color(Color::from_rgba(1.0, 1.0, 1.0, 0.1))),
+                text_color: Color::WHITE,
+                border: Border {
+                    radius: 5.0.into(),
+                    ..Border::default()
+                },
+                ..button::Style::default()
+            })
+            .on_press(Msg::PaletteRun(Some(row_index))),
+        );
+    }
+    if shown.is_empty() {
+        list = list.push(text("Nothing matches").size(13).color(MUTED));
+    }
+    let panel = container(
+        column![
+            text_input("Type a command", &p.query)
+                .id(iced::widget::Id::new("palette"))
+                .on_input(Msg::PaletteInput)
+                .on_submit(Msg::PaletteRun(None))
+                .size(15)
+                .padding(8),
+            list,
+        ]
+        .spacing(8),
+    )
+    .padding(10)
+    .width(560)
+    .style(container::rounded_box);
+    container(panel)
+        .width(Fill)
+        .height(Fill)
+        .center_x(Fill)
+        .padding([TAB_BAR + 24.0, 0.0])
         .into()
 }
 

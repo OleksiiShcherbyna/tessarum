@@ -3,6 +3,7 @@
 
 mod app;
 mod icons;
+mod palette;
 mod persist;
 mod settings_ui;
 mod sftp_panel;

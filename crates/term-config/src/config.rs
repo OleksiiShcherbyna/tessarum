@@ -198,6 +198,16 @@ pub struct Config {
     pub profiles: BTreeMap<String, Profile>,
     /// Shortcut overrides: command id to key (`"split.columns" = "ctrl+shift+d"`).
     pub keys: BTreeMap<String, String>,
+    /// What each plugin may do, by plugin id.
+    pub plugins: BTreeMap<String, PluginRights>,
+}
+
+/// The rights the user gave one plugin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct PluginRights {
+    /// Permissions granted, such as `terminal.write` and `notify`.
+    pub allow: Vec<String>,
 }
 
 impl Default for Config {
@@ -235,6 +245,7 @@ impl Default for Config {
             default_profile: "shell".into(),
             profiles,
             keys: BTreeMap::new(),
+            plugins: BTreeMap::new(),
         }
     }
 }

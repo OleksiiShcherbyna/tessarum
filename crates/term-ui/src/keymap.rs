@@ -55,6 +55,8 @@ pub enum Command {
     RenameTab,
     /// Open the tab that was closed last.
     ReopenTab,
+    /// Open the command palette.
+    Palette,
     /// Open the settings page.
     Settings,
     /// Clear the screen (the shell redraws its prompt).
@@ -142,6 +144,7 @@ fn mac_binding(key: &Key, m: Modifiers) -> Option<Command> {
         ("k", false) => Some(Command::Clear),
         ("r", false) => Some(Command::RenameTab),
         ("t", true) => Some(Command::ReopenTab),
+        ("p", true) => Some(Command::Palette),
         (",", false) => Some(Command::Settings),
         ("]" | "}", true) => Some(Command::NextTab),
         ("[" | "{", true) => Some(Command::PrevTab),
@@ -184,12 +187,44 @@ fn other_binding(key: &Key, m: Modifiers) -> Option<Command> {
         "k" => Some(Command::Clear),
         "r" => Some(Command::RenameTab),
         "z" => Some(Command::ReopenTab),
+        "p" => Some(Command::Palette),
         "," | "<" => Some(Command::Settings),
         _ => None,
     }
 }
 
 impl Command {
+    /// What the command palette shows.
+    pub fn title(self) -> &'static str {
+        match self {
+            Command::NewTab => "New tab",
+            Command::ClosePane => "Close pane",
+            Command::SplitColumns => "Split pane side by side",
+            Command::SplitRows => "Split pane top and bottom",
+            Command::NextTab => "Next tab",
+            Command::PrevTab => "Previous tab",
+            Command::SelectTab(_) => "Go to tab",
+            Command::MoveTabLeft => "Move tab left",
+            Command::MoveTabRight => "Move tab right",
+            Command::FocusPane(_) => "Focus pane",
+            Command::NextPane => "Next pane",
+            Command::Find => "Find in scrollback",
+            Command::Copy => "Copy",
+            Command::Paste => "Paste",
+            Command::ScrollPage(_) => "Scroll page",
+            Command::ScrollTop => "Scroll to top",
+            Command::ScrollBottom => "Scroll to bottom",
+            Command::ZoomIn => "Zoom in",
+            Command::ZoomOut => "Zoom out",
+            Command::ZoomReset => "Reset zoom",
+            Command::Clear => "Clear screen",
+            Command::RenameTab => "Rename tab",
+            Command::ReopenTab => "Reopen closed tab",
+            Command::Palette => "Command palette",
+            Command::Settings => "Open settings",
+        }
+    }
+
     /// Every command with its stable id, as used in the `[keys]` table of the config.
     pub fn all() -> Vec<(&'static str, Command)> {
         let mut v = vec![
@@ -218,6 +253,7 @@ impl Command {
             ("zoom.reset", Command::ZoomReset),
             ("clear", Command::Clear),
             ("settings", Command::Settings),
+            ("palette", Command::Palette),
             ("tab.rename", Command::RenameTab),
             ("tab.reopen", Command::ReopenTab),
         ];

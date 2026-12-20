@@ -94,6 +94,27 @@ device = "/dev/ttyUSB0"   # COM3 on Windows, /dev/cu.usbserial-... on macOS
 baud = 115200             # also: data_bits, parity, stop_bits, flow
 ```
 
+## Command palette and plugins
+
+`Cmd+Shift+P` (`Ctrl+Shift+P`) lists every command, profile and plugin command; type a few letters to narrow it.
+
+A plugin is a folder in the `plugins` directory (next to `config.toml`) with `plugin.toml` and a WebAssembly file:
+
+```toml
+id = "my-plugin"
+name = "My plugin"
+version = "0.1.0"
+permissions = ["notify"]     # what it asks for; nothing works until you grant it
+```
+
+```toml
+# config.toml
+[plugins.my-plugin]
+allow = ["notify"]           # terminal.write lets it type into the terminal
+```
+
+Plugins run in a sandbox: no files, network or processes, 16 MB of memory, and a limit on work per call. The interface (exports `memory`, `alloc`, `init`, `on_command`; imports `register_command`, `log`, `send_text`, `notify` from the module `tessarum`) is described in `crates/term-plugin/src/lib.rs`.
+
 ## Credits
 
 Bundled fonts: Source Sans 3 (SIL OFL 1.1, Adobe) and Symbols Nerd Font Mono (Nerd Fonts project). See `crates/app/assets/fonts/NOTICE.txt`.

@@ -39,6 +39,7 @@ term-ssh = { path = "crates/term-ssh" }
 term-serial = { path = "crates/term-serial" }
 term-sftp = { path = "crates/term-sftp" }
 term-vault = { path = "crates/term-vault" }
+term-plugin = { path = "crates/term-plugin" }
 serde_json = "1"
 regex = "1"
 zeroize = "1"

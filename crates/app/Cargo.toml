@@ -19,6 +19,7 @@ toml.workspace = true
 term-api.workspace = true
 term-config.workspace = true
 term-core.workspace = true
+term-plugin.workspace = true
 term-serial.workspace = true
 term-sftp.workspace = true
 term-ssh.workspace = true

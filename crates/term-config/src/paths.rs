@@ -41,6 +41,11 @@ impl Paths {
         self.root.join("schemes")
     }
 
+    /// Folder with one subfolder per plugin.
+    pub fn plugins_dir(&self) -> PathBuf {
+        self.root.join("plugins")
+    }
+
     /// The encrypted vault.
     pub fn vault(&self) -> PathBuf {
         self.root.join("vault.bin")

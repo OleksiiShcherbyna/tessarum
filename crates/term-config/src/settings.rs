@@ -54,6 +54,10 @@ kind = "local"
 # identity = ["~/.ssh/id_ed25519"]
 # vault_password = "work-server"   # name of an entry in the encrypted vault (Settings, Vault)
 
+# Plugins live in the plugins folder; each gets only the rights listed here.
+# [plugins.my-plugin]
+# allow = ["notify"]      # also: terminal.write
+
 # [keys]
 # "split.columns" = "ctrl+shift+d"
 "#;
