@@ -2302,6 +2302,11 @@ impl App {
             TabPosition::Left => row![strip, panes].into(),
             TabPosition::Right => row![panes, strip].into(),
         };
+        let body: Element<'_, Msg> = if self.settings.config.window.status_bar {
+            column![body, self.status_bar(&look)].into()
+        } else {
+            body
+        };
         let mut layers: Vec<Element<'_, Msg>> = vec![body];
         if self.profile_menu {
             layers.push(self.profile_menu_view());
@@ -2331,6 +2336,55 @@ impl App {
             layers.push(banner);
         }
         stack(layers).into()
+    }
+
+    /// The optional strip at the bottom: profile and connection on the left, grid size and state
+    /// on the right.
+    fn status_bar(&self, look: &Look) -> Element<'_, Msg> {
+        let fg = if luma(look.chrome) > 0.5 {
+            Color::BLACK
+        } else {
+            Color::WHITE
+        };
+        let soft = Color { a: 0.7, ..fg };
+        let (left, right) = match self
+            .workspace
+            .active_pane()
+            .and_then(|id| self.panes.get(&id))
+        {
+            Some(p) => {
+                let mut left = p.profile.clone();
+                if let Some(l) = &p.label {
+                    left = format!("{left}  {l}");
+                }
+                let state = if p.ended { "ended" } else { "connected" };
+                (
+                    left,
+                    format!("{} x {}   {state}", p.snapshot.cols, p.snapshot.rows),
+                )
+            }
+            None => (String::new(), String::new()),
+        };
+        let bar = row![
+            text(left).size(12).color(soft).width(Fill),
+            text(right).size(12).color(soft),
+        ]
+        .spacing(12);
+        let chrome = look.chrome;
+        let edge = look.divider;
+        container(bar)
+            .padding([4, 12])
+            .width(Fill)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(chrome)),
+                border: Border {
+                    color: edge,
+                    width: 1.0,
+                    radius: 0.0.into(),
+                },
+                ..container::Style::default()
+            })
+            .into()
     }
 
     /// A strip at the bottom with config problems or other notices; click to dismiss.

@@ -207,6 +207,8 @@ pub struct Window {
     pub tab_position: TabPosition,
     /// Restore tabs and panes when the app starts.
     pub restore_session: Option<bool>,
+    /// A thin strip at the bottom with the profile, the connection and the grid size.
+    pub status_bar: bool,
 }
 
 /// The version of the settings file format this program writes.

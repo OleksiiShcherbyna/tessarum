@@ -105,6 +105,7 @@ pub enum Msg {
     VaultAdd,
     SchemeLight(String),
     Search(String),
+    StatusBar(bool),
     Open(Section),
     VaultKeychain(bool),
     VaultAutolock(String),
@@ -178,6 +179,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
     let before = config.clone();
     match msg {
         Msg::Scheme(s) => config.appearance.scheme = s.clone(),
+        Msg::StatusBar(v) => config.window.status_bar = *v,
         Msg::Search(_) | Msg::Open(_) => {}
         Msg::SchemeLight(s) => {
             config.appearance.scheme_light = (s != FOLLOW_OFF).then(|| s.clone());
@@ -308,6 +310,7 @@ pub const INDEX: &[(Section, &str, &str)] = &[
         "Tab bar position",
         "tabs top bottom left right",
     ),
+    (Section::Window, "Status bar", "status_bar footer grid size"),
     (Section::Vault, "Lock after", "autolock_minutes idle"),
     (
         Section::Vault,
@@ -711,6 +714,12 @@ fn page_for<'a>(
                 Msg::TabPosition,
             )
             .width(140),
+        ),
+        setting(
+            fg,
+            "Status bar",
+            "A strip at the bottom with the profile, the connection and the size of the grid.",
+            toggler(config.window.status_bar).on_toggle(Msg::StatusBar),
         )]
         .spacing(12)
         .into(),
