@@ -461,7 +461,8 @@ fn sftp_over_the_same_connection_lists_uploads_downloads_renames_and_removes() {
     let remote = remote_dir.display().to_string();
     sftp.mkdir(&remote).expect("mkdir");
     let local = dir.path().join("up.txt");
-    std::fs::write(&local, "x".repeat(200_000)).expect("write");
+    let pattern: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&local, &pattern).expect("write");
     let progress = term_sftp::Progress::new();
     let remote_file = term_sftp::join(&remote, "up.txt");
     let moved = sftp
@@ -494,6 +495,28 @@ fn sftp_over_the_same_connection_lists_uploads_downloads_renames_and_removes() {
         std::fs::read(&local).expect("read")
     );
     assert!(!dir.path().join("down.txt.part").exists());
+
+    // An interrupted download continues from its part file ...
+    let resumed = dir.path().join("resumed.bin");
+    let part = dir.path().join("resumed.bin.part");
+    std::fs::write(&part, &pattern[..120_000]).expect("write");
+    let progress = term_sftp::Progress::new();
+    sftp.download(&remote_file, &resumed, &progress)
+        .expect("resume");
+    assert_eq!(std::fs::read(&resumed).expect("read"), pattern);
+    assert!(!part.exists());
+    // ... a part file that does not match the remote file starts over ...
+    let other = dir.path().join("other.bin");
+    std::fs::write(dir.path().join("other.bin.part"), vec![0xFFu8; 120_000]).expect("write");
+    sftp.download(&remote_file, &other, &term_sftp::Progress::new())
+        .expect("restart");
+    assert_eq!(std::fs::read(&other).expect("read"), pattern);
+    // ... and so does one that is longer than the file.
+    let longer = dir.path().join("longer.bin");
+    std::fs::write(dir.path().join("longer.bin.part"), vec![1u8; 300_000]).expect("write");
+    sftp.download(&remote_file, &longer, &term_sftp::Progress::new())
+        .expect("restart");
+    assert_eq!(std::fs::read(&longer).expect("read"), pattern);
 
     sftp.rename(&remote_file, &term_sftp::join(&remote, "moved.txt"))
         .expect("rename");

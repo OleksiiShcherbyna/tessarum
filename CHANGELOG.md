@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- SFTP downloads resume: an interrupted download keeps its `.part` file and the next try continues from it, after checking that the end of the part still matches the server's file (a changed or shorter file starts over). Uploads do not resume yet.
 - SSH keyboard-interactive login (verification codes, one-time passwords): the questions appear in the terminal and secret answers are not echoed. The client asks the server which methods it takes first, so a server without password login no longer gets three useless password prompts.
 - Speed measurements (`term-core/tests/perf.rs`, run on demand) and a Speed section in the README with the first real numbers.
 - SSH jump hosts: `jump = "[user@]host[:port]"` in an SSH profile connects through that server first (a tunnel inside the first connection; both host keys are checked and both logins are asked for). Tested end to end.

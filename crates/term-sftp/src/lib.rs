@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 
 use russh_sftp::client::SftpSession;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
 use tokio::runtime::Runtime;
 
 /// What can go wrong.
@@ -195,8 +195,10 @@ impl SftpClient {
             .map_err(remote)
     }
 
-    /// Copies a remote file to `local`. The data goes to a temporary neighbour first, so a failed
-    /// transfer never leaves half a file under the final name.
+    /// Copies a remote file to `local`. The data goes to a temporary neighbour first (`.part`), so a
+    /// failed transfer never leaves half a file under the final name. The part file is kept after a
+    /// failure: the next download continues from where it stopped, provided the end of the part
+    /// still matches the remote file (a changed file starts over).
     pub fn download(&self, remote_path: &str, local: &Path, progress: &Progress) -> Result<u64> {
         self.rt.block_on(async {
             let local_err = |source| Error::Local {
@@ -214,9 +216,43 @@ impl SftpClient {
             let mut tmp_name = local.as_os_str().to_owned();
             tmp_name.push(".part");
             let tmp = PathBuf::from(tmp_name);
-            let mut dst = tokio::fs::File::create(&tmp).await.map_err(local_err)?;
             let mut buf = vec![0u8; CHUNK];
             let mut moved = 0u64;
+            let have = tokio::fs::metadata(&tmp)
+                .await
+                .map(|m| m.len())
+                .unwrap_or(0);
+            let mut resume = false;
+            if have > 0 && have <= total {
+                // Compare the last stretch of the part with the same stretch of the remote file.
+                let from = have.saturating_sub(RESUME_CHECK as u64);
+                let mut local_tail = vec![0u8; (have - from) as usize];
+                let mut part = tokio::fs::File::open(&tmp).await.map_err(local_err)?;
+                part.seek(std::io::SeekFrom::Start(from))
+                    .await
+                    .map_err(local_err)?;
+                part.read_exact(&mut local_tail).await.map_err(local_err)?;
+                src.seek(std::io::SeekFrom::Start(from))
+                    .await
+                    .map_err(local_err)?;
+                let mut remote_tail = vec![0u8; local_tail.len()];
+                resume =
+                    src.read_exact(&mut remote_tail).await.is_ok() && remote_tail == local_tail;
+            }
+            let mut dst = if resume {
+                moved = have;
+                progress.done.store(moved, Ordering::Relaxed);
+                tokio::fs::OpenOptions::new()
+                    .append(true)
+                    .open(&tmp)
+                    .await
+                    .map_err(local_err)?
+            } else {
+                src.seek(std::io::SeekFrom::Start(0))
+                    .await
+                    .map_err(local_err)?;
+                tokio::fs::File::create(&tmp).await.map_err(local_err)?
+            };
             let result: Result<()> = async {
                 loop {
                     let n = src.read(&mut buf).await.map_err(remote)?;
@@ -236,10 +272,8 @@ impl SftpClient {
                     tokio::fs::rename(&tmp, local).await.map_err(local_err)?;
                     Ok(moved)
                 }
-                Err(e) => {
-                    let _ = tokio::fs::remove_file(&tmp).await;
-                    Err(e)
-                }
+                // The part file stays so that the next try can continue.
+                Err(e) => Err(e),
             }
         })
     }
@@ -271,6 +305,9 @@ impl SftpClient {
         })
     }
 }
+
+/// How much of the end of a part file is compared with the remote file before resuming.
+const RESUME_CHECK: usize = 64 * 1024;
 
 /// `1.4 MB`-style size for lists.
 pub fn human_size(bytes: u64) -> String {
