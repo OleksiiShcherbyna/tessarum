@@ -87,7 +87,13 @@ fn profile_from_address(text: &str) -> Option<term_config::Profile> {
         return None;
     }
     let (user, rest) = match t.split_once('@') {
-        Some((u, r)) if !u.is_empty() => (Some(u.to_string()), r),
+        Some((u, r))
+            if !u.is_empty()
+                && u.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')) =>
+        {
+            (Some(u.to_string()), r)
+        }
         Some(_) => return None,
         None => (None, t),
     };
