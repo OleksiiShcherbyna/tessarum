@@ -113,6 +113,9 @@ enum Msg {
     Settings(settings_ui::Msg),
     RenameInput(String),
     RenameDone,
+    ZsendInput(String),
+    ZsendDone,
+    ZsendCancel,
     TabMenu(usize),
     TabAction(usize, TabAction),
     CloseTabMenu,
@@ -376,6 +379,8 @@ struct App {
     /// The settings page, when open as a tab.
     settings_page: Option<settings_ui::State>,
     rename: Option<Rename>,
+    /// A ZMODEM send waits for file paths: the pane and what is typed.
+    zsend: Option<(PaneId, String)>,
     palette: Option<CommandPalette>,
     tab_menu: Option<usize>,
     plugins: Vec<term_plugin::Plugin>,
@@ -454,6 +459,7 @@ impl App {
             hover_tab: None,
             settings_page: None,
             rename: None,
+            zsend: None,
             palette: None,
             tab_menu: None,
             plugins: Vec::new(),
@@ -823,10 +829,20 @@ impl App {
         }
     }
 
+    /// Declines a ZMODEM send that waits for files.
+    fn cancel_zsend(&mut self) {
+        if let Some((pane, _)) = self.zsend.take()
+            && let Some(p) = self.panes.get(&pane)
+        {
+            p.session.zmodem_cancel();
+        }
+    }
+
     fn overlay_open(&self) -> bool {
         self.pending_paste.is_some()
             || self.search.is_some()
             || self.rename.is_some()
+            || self.zsend.is_some()
             || self.unlock.is_some()
             || self.palette.is_some()
             || self.settings_active
@@ -870,13 +886,8 @@ impl App {
                 self.notice = Some(text);
             }
             Msg::Session(pane, SessionEvent::Zmodem(term_core::ZmodemEvent::SendWanted)) => {
-                // There is no file picker yet: decline at once so the terminal does not wait.
-                if let Some(p) = self.panes.get(&pane) {
-                    p.session.zmodem_cancel();
-                }
-                self.notice = Some(
-                    "The other side waits for a file (ZMODEM); sending is not available yet".into(),
-                );
+                self.zsend = Some((pane, String::new()));
+                return iced::widget::operation::focus(iced::widget::Id::new("zsend"));
             }
             Msg::Session(_, SessionEvent::Zmodem(_)) => {}
             Msg::Session(pane, SessionEvent::Exited(code)) => {
@@ -949,6 +960,25 @@ impl App {
                     self.save();
                 }
             }
+            Msg::ZsendInput(t) => {
+                if let Some(z) = &mut self.zsend {
+                    z.1 = t;
+                }
+            }
+            Msg::ZsendDone => {
+                if let Some((pane, text)) = self.zsend.take()
+                    && let Some(p) = self.panes.get(&pane)
+                {
+                    let files: Vec<PathBuf> = text
+                        .split(';')
+                        .map(str::trim)
+                        .filter(|t| !t.is_empty())
+                        .map(expand_home)
+                        .collect();
+                    p.session.zmodem_send(files);
+                }
+            }
+            Msg::ZsendCancel => self.cancel_zsend(),
             Msg::Reconnect(pane) => return self.begin(Pending::Reconnect(pane)),
             Msg::PaletteInput(q) => {
                 if let Some(p) = &mut self.palette {
@@ -1135,6 +1165,7 @@ impl App {
                     self.palette = None;
                     self.search = None;
                     self.rename = None;
+                    self.cancel_zsend();
                     self.profile_menu = false;
                     self.tab_menu = None;
                 }
@@ -2249,6 +2280,9 @@ impl App {
         if let Some(search) = &self.search {
             layers.push(self.search_bar(search));
         }
+        if let Some((_, text)) = &self.zsend {
+            layers.push(zsend_bar(text));
+        }
         if let Some(r) = &self.rename {
             layers.push(rename_bar(r));
         }
@@ -3104,6 +3138,33 @@ fn dirs_home() -> Option<PathBuf> {
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)
+}
+
+fn zsend_bar(typed: &str) -> Element<'_, Msg> {
+    let bar = container(
+        row![
+            text("The other side waits for files (ZMODEM). Paths, separated by ;").size(13),
+            text_input("~/file.zip; /tmp/notes.txt", typed)
+                .id(iced::widget::Id::new("zsend"))
+                .on_input(Msg::ZsendInput)
+                .on_submit(Msg::ZsendDone)
+                .width(320),
+            button(text("Send").size(13)).on_press(Msg::ZsendDone),
+            button(text("Cancel").size(13))
+                .on_press(Msg::ZsendCancel)
+                .style(button::secondary),
+        ]
+        .spacing(8)
+        .align_y(iced::Center),
+    )
+    .padding(8)
+    .style(container::rounded_box);
+    container(bar)
+        .width(Fill)
+        .padding([TAB_BAR + 8.0, 12.0])
+        .center_x(Fill)
+        .align_top(Fill)
+        .into()
 }
 
 fn rename_bar(r: &Rename) -> Element<'_, Msg> {
