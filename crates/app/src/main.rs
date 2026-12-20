@@ -2,6 +2,7 @@
 #![cfg_attr(test, allow(clippy::expect_used))]
 
 mod app;
+mod gallery;
 mod i18n;
 mod icons;
 mod palette;
@@ -23,6 +24,9 @@ fn main() -> iced::Result {
     if args.iter().any(|a| a == "--schema") {
         println!("{}", term_config::json_schema());
         return Ok(());
+    }
+    if args.iter().any(|a| a == "--gallery") {
+        return gallery::run();
     }
     if let Some(i) = args.iter().position(|a| a == "--import") {
         let code = import(args.get(i + 1).map(String::as_str));

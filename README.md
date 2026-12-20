@@ -73,6 +73,8 @@ forwards = ["8080:localhost:80"]   # local port 8080 reaches port 80 on the serv
 jump = "ann@gateway.example.com"   # optional: go through this server first
 ```
 
+`tessarum --gallery` opens a page with every interface component, for looking at colours and shapes side by side.
+
 Editors can validate and complete `config.toml` with `schema/tessarum.schema.json`.
 
 Hosts in your `~/.ssh/config` are offered too, as `name (.ssh/config)`.
