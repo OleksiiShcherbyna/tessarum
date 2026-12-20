@@ -85,6 +85,14 @@
         }
       }
     },
+    "quick_commands": {
+      "description": "Commands you can send to a session from the pane bar (`[[quick_commands]]`).",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/QuickCommand"
+      }
+    },
     "terminal": {
       "description": "Terminal behaviour.",
       "$ref": "#/$defs/Terminal",
@@ -440,6 +448,30 @@
         }
       },
       "additionalProperties": false
+    },
+    "QuickCommand": {
+      "description": "A command typed into the session for you.",
+      "type": "object",
+      "properties": {
+        "command": {
+          "description": "What is typed. One line.",
+          "type": "string"
+        },
+        "enter": {
+          "description": "Press Enter after it. Off leaves the command on the prompt for you to edit.",
+          "type": "boolean",
+          "default": true
+        },
+        "name": {
+          "description": "Shown in the menu.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "command"
+      ]
     },
     "TabPosition": {
       "description": "Where the tab strip goes.",

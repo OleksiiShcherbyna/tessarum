@@ -481,6 +481,21 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Использовать SSH-агент",
         "Використовувати SSH-агент",
     ),
+    ("Quick commands", "Быстрые команды", "Швидкі команди"),
+    (
+        "Commands you send to a session from the lightbulb button in the pane bar. They are typed for you, as if from the keyboard.",
+        "Команды, которые вы отправляете в сессию кнопкой с лампочкой в панели. Они вводятся за вас, как с клавиатуры.",
+        "Команди, які ви надсилаєте в сесію кнопкою з лампочкою на панелі. Вони вводяться за вас, як з клавіатури.",
+    ),
+    ("No commands yet.", "Команд пока нет.", "Команд поки немає."),
+    ("Add command", "Добавить команду", "Додати команду"),
+    ("Enter", "Ввод", "Ввід"),
+    ("no Enter", "без ввода", "без вводу"),
+    (
+        "No quick commands yet. Add them in Settings.",
+        "Быстрых команд пока нет. Добавьте их в настройках.",
+        "Швидких команд поки немає. Додайте їх у налаштуваннях.",
+    ),
     ("Tab width", "Ширина вкладок", "Ширина вкладок"),
     (
         "fill shares the strip, fixed gives every tab the same width, dynamic fits the title.",

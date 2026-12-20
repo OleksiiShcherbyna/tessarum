@@ -4,6 +4,7 @@
 
 - Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).
+- Quick commands: `[[quick_commands]]` (name, one-line command, Enter or not). A lightbulb button in the pane bar opens them; Settings has a page to add and remove.
 - 16 more built-in colour schemes (dracula, tokyo-night, one-dark, solarized-light, gruvbox-light, three catppuccin flavours, rose-pine, github-dark and light, monokai, everforest-dark, kanagawa, ayu-dark, material-ocean, night-owl).
 - Profiles: group, tab colour, environment, port forwards and agent switch in the edit form; the list and the picker are grouped; a new tab takes the profile colour.
 - Tabs: at most 150 pt wide, the title fades out on the right instead of running under the buttons, hover shows a three-dot menu button and a close cross, a tooltip shows the full title.

@@ -21,6 +21,7 @@ pub enum Section {
     Terminal,
     ColorScheme,
     Highlight,
+    QuickCommands,
     Window,
     Hotkeys,
     Profiles,
@@ -31,12 +32,13 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 12] = [
+    pub const ALL: [Section; 13] = [
         Section::Application,
         Section::Appearance,
         Section::Terminal,
         Section::ColorScheme,
         Section::Highlight,
+        Section::QuickCommands,
         Section::Window,
         Section::Hotkeys,
         Section::Profiles,
@@ -53,6 +55,7 @@ impl Section {
             Section::Terminal => "Terminal",
             Section::ColorScheme => "Color scheme",
             Section::Highlight => "Highlight",
+            Section::QuickCommands => "Quick commands",
             Section::Window => "Window",
             Section::Hotkeys => "Hotkeys",
             Section::Profiles => "Profiles",
@@ -71,6 +74,7 @@ impl Section {
             Section::Terminal => Icon::Terminal,
             Section::ColorScheme => Icon::Palette,
             Section::Highlight => Icon::Highlighter,
+            Section::QuickCommands => Icon::Bulb,
             Section::Window => Icon::Window,
             Section::Hotkeys => Icon::Keyboard,
             Section::Profiles => Icon::Profiles,
@@ -135,6 +139,11 @@ pub enum Msg {
     HighlightColor(String),
     HighlightBold(bool),
     HighlightAdd,
+    QcName(String),
+    QcCommand(String),
+    QcEnter(bool),
+    QcAdd,
+    QcRemove(usize),
     HighlightRemove(usize),
     RevealConfig,
     SchemeTab(bool),
@@ -180,6 +189,11 @@ pub struct State {
     pub hl_error: Option<String>,
     /// The profile being edited or created.
     pub profile_form: Option<crate::profile_form::ProfileForm>,
+    /// The quick command being typed.
+    pub qc_name: String,
+    pub qc_command: String,
+    pub qc_enter: bool,
+    pub qc_error: Option<String>,
 }
 
 /// What is typed on the Vault page. Wiped when dropped.
@@ -220,6 +234,10 @@ impl State {
             hl_bold: false,
             hl_error: None,
             profile_form: None,
+            qc_name: String::new(),
+            qc_command: String::new(),
+            qc_enter: true,
+            qc_error: None,
             raw: text_editor::Content::with_text(config_text),
             raw_error: None,
             vault: VaultForm {
@@ -280,11 +298,20 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         | Msg::HighlightColor(_)
         | Msg::HighlightBold(_)
         | Msg::HighlightAdd
+        | Msg::QcName(_)
+        | Msg::QcCommand(_)
+        | Msg::QcEnter(_)
+        | Msg::QcAdd
         | Msg::RevealConfig
         | Msg::SchemeTab(_)
         | Msg::Open(_) => {}
         Msg::ThemeMode(m) => config.appearance.theme_mode = m.clone(),
         Msg::DefaultProfile(n) => config.default_profile = n.clone(),
+        Msg::QcRemove(i) => {
+            if *i < config.quick_commands.len() {
+                config.quick_commands.remove(*i);
+            }
+        }
         Msg::HighlightRemove(i) => {
             if *i < config.highlight.len() {
                 config.highlight.remove(*i);
@@ -364,6 +391,11 @@ pub const INDEX: &[(Section, &str, &str)] = &[
         "animations accessibility reduced_motion",
     ),
     (Section::Appearance, "Color scheme", "theme colors scheme"),
+    (
+        Section::QuickCommands,
+        "Quick commands",
+        "snippets macros send command lightbulb",
+    ),
     (
         Section::Highlight,
         "Highlight rules",
@@ -1382,6 +1414,74 @@ fn page_for<'a>(
                     fg,
                     "Highlight rules",
                     "Text matching a regular expression is drawn in the colour you choose. The first rule that matches wins. Only the picture changes: copying and search see the original text.",
+                    text(""),
+                ),
+                container(rules).padding(16).width(Fill).style(move |_| container::Style {
+                    background: Some(Background::Color(Color { a: 0.06, ..fg })),
+                    border: Border {
+                        radius: crate::tokens::radius::MD.into(),
+                        ..Border::default()
+                    },
+                    ..container::Style::default()
+                }),
+                form,
+            ]
+            .spacing(14)
+            .into()
+        }
+        Section::QuickCommands => {
+            let mut rules = Column::new().spacing(8);
+            for (i, q) in config.quick_commands.iter().enumerate() {
+                rules = rules.push(
+                    row![
+                        text(q.name.as_str()).size(14).width(160),
+                        text(q.command.as_str())
+                            .font(Font::MONOSPACE)
+                            .size(13)
+                            .color(muted(fg))
+                            .width(Fill),
+                        text(if q.enter { "" } else { crate::i18n::tr("no Enter") })
+                            .size(12)
+                            .color(muted(fg)),
+                        button(icon(Icon::Trash, 12.0).center())
+                            .padding([4, 8])
+                            .style(button::secondary)
+                            .on_press(Msg::QcRemove(i)),
+                    ]
+                    .spacing(12)
+                    .align_y(iced::Center),
+                );
+            }
+            if config.quick_commands.is_empty() {
+                rules = rules.push(text(crate::i18n::tr("No commands yet.")).size(13).color(muted(fg)));
+            }
+            let mut form = Column::new().spacing(10).push(
+                row![
+                    text_input(crate::i18n::tr("Name"), &state.qc_name)
+                        .on_input(Msg::QcName)
+                        .padding([8, 12])
+                        .width(180),
+                    text_input("sudo systemctl status nginx", &state.qc_command)
+                        .on_input(Msg::QcCommand)
+                        .on_submit(Msg::QcAdd)
+                        .font(Font::MONOSPACE)
+                        .padding([8, 12])
+                        .width(Fill),
+                    iced::widget::toggler(state.qc_enter).on_toggle(Msg::QcEnter),
+                    text(crate::i18n::tr("Enter")).size(13),
+                    button(text(crate::i18n::tr("Add command")).size(14)).on_press(Msg::QcAdd),
+                ]
+                .spacing(8)
+                .align_y(iced::Center),
+            );
+            if let Some(e) = &state.qc_error {
+                form = form.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
+            }
+            column![
+                setting(
+                    fg,
+                    "Quick commands",
+                    "Commands you send to a session from the lightbulb button in the pane bar. They are typed for you, as if from the keyboard.",
                     text(""),
                 ),
                 container(rules).padding(16).width(Fill).style(move |_| container::Style {

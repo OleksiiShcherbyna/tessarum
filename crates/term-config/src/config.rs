@@ -278,6 +278,25 @@ pub struct Config {
     pub vault: VaultSettings,
     /// Rules that recolour matching text on the screen (`[[highlight]]` in the file).
     pub highlight: Vec<HighlightRule>,
+    /// Commands you can send to a session from the pane bar (`[[quick_commands]]`).
+    pub quick_commands: Vec<QuickCommand>,
+}
+
+/// A command typed into the session for you.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct QuickCommand {
+    /// Shown in the menu.
+    pub name: String,
+    /// What is typed. One line.
+    pub command: String,
+    /// Press Enter after it. Off leaves the command on the prompt for you to edit.
+    #[serde(default = "yes")]
+    pub enter: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// One highlight rule: text that matches the pattern is drawn in the colour.
@@ -403,6 +422,7 @@ impl Default for Config {
             plugins: BTreeMap::new(),
             vault: VaultSettings::default(),
             highlight: Vec::new(),
+            quick_commands: Vec::new(),
         }
     }
 }
@@ -489,6 +509,20 @@ impl Config {
                 bad(
                     &format!("profiles.{name}.color"),
                     format!("`{c}` is not a colour like #0275d8"),
+                );
+            }
+        }
+        for (i, q) in self.quick_commands.iter().enumerate() {
+            if q.name.trim().is_empty() || q.command.trim().is_empty() {
+                bad(
+                    &format!("quick_commands[{i}]"),
+                    "needs a name and a command".into(),
+                );
+            }
+            if q.command.contains(['\n', '\r']) {
+                bad(
+                    &format!("quick_commands[{i}].command"),
+                    "must be one line".into(),
                 );
             }
         }
@@ -773,5 +807,29 @@ mod tests {
         assert_eq!(parse_hex_color("#0a0B0c"), Some((10, 11, 12)));
         assert_eq!(parse_hex_color("0a0b0c"), None);
         assert_eq!(parse_hex_color("#abc"), None);
+    }
+
+    #[test]
+    fn quick_commands_are_read_and_checked() {
+        let c = Config::parse(
+            "[[quick_commands]]\nname = \"status\"\ncommand = \"systemctl status nginx\"\n",
+            "config.toml",
+            &["dark"],
+        )
+        .expect("parse");
+        assert!(
+            c.quick_commands[0].enter,
+            "Enter is pressed unless told otherwise"
+        );
+        let mut bad = c.clone();
+        bad.quick_commands[0].command = "a\nb".into();
+        bad.quick_commands.push(QuickCommand {
+            name: " ".into(),
+            command: "x".into(),
+            enter: true,
+        });
+        let issues = bad.validate(&["dark"]);
+        assert!(issues.iter().any(|i| i.path == "quick_commands[0].command"));
+        assert!(issues.iter().any(|i| i.path == "quick_commands[1]"));
     }
 }

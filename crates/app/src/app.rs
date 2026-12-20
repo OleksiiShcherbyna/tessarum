@@ -213,6 +213,8 @@ enum Msg {
     CloseTab(usize),
     NewTab,
     ProfileMenu,
+    QuickMenu(PaneId),
+    QuickRun(PaneId, usize),
     NewTabProfile(String),
     PickerInput(String),
     PickerSubmit,
@@ -491,6 +493,8 @@ struct App {
     transfers: std::collections::HashSet<PaneId>,
     palette: Option<CommandPalette>,
     tab_menu: Option<usize>,
+    /// The pane whose quick commands menu is open.
+    quick_menu: Option<PaneId>,
     plugins: Vec<term_plugin::Plugin>,
     vault: Option<term_vault::Vault>,
     unlock: Option<Unlock>,
@@ -592,6 +596,7 @@ impl App {
             transfers: std::collections::HashSet::new(),
             palette: None,
             tab_menu: None,
+            quick_menu: None,
             plugins: Vec::new(),
             vault: None,
             unlock: None,
@@ -1140,6 +1145,7 @@ impl App {
             }
             Msg::CancelPaste => self.pending_paste = None,
             Msg::TabPress(i) => {
+                self.quick_menu = None;
                 self.settings_active = false;
                 self.workspace.activate(i);
                 if let Some(t) = self.workspace.active_tab() {
@@ -1292,6 +1298,23 @@ impl App {
             Msg::DragWindow => return window::oldest().and_then(window::drag),
             Msg::TabMenu(i) => self.tab_menu = Some(i),
             Msg::CloseTabMenu => self.tab_menu = None,
+            Msg::QuickMenu(p) => {
+                self.quick_menu = if self.quick_menu == Some(p) {
+                    None
+                } else {
+                    Some(p)
+                };
+            }
+            Msg::QuickRun(p, i) => {
+                self.quick_menu = None;
+                if let Some(q) = self.settings.config.quick_commands.get(i).cloned() {
+                    let mut bytes = q.command.into_bytes();
+                    if q.enter {
+                        bytes.push(b'\r');
+                    }
+                    self.send(p, &bytes);
+                }
+            }
             Msg::TabAction(i, action) => {
                 self.tab_menu = None;
                 return self.tab_action(i, action);
@@ -1577,6 +1600,40 @@ impl App {
                         self.settings.config.profiles.remove(&name);
                         self.save_config();
                     }
+                }
+                return;
+            }
+            S::QcName(t) => {
+                page.qc_name = t.clone();
+                return;
+            }
+            S::QcCommand(t) => {
+                page.qc_command = t.clone();
+                return;
+            }
+            S::QcEnter(b) => {
+                page.qc_enter = *b;
+                return;
+            }
+            S::QcAdd => {
+                let q = term_config::QuickCommand {
+                    name: page.qc_name.trim().to_string(),
+                    command: page.qc_command.trim().to_string(),
+                    enter: page.qc_enter,
+                };
+                let problem = if q.name.is_empty() || q.command.is_empty() {
+                    Some("Give it a name and a command.".to_string())
+                } else if q.command.contains(['\n', '\r']) {
+                    Some("A command is one line.".to_string())
+                } else {
+                    None
+                };
+                page.qc_error = problem.clone();
+                if problem.is_none() {
+                    page.qc_name.clear();
+                    page.qc_command.clear();
+                    self.settings.config.quick_commands.push(q);
+                    self.save_config();
                 }
                 return;
             }
@@ -3515,6 +3572,12 @@ impl App {
             .push(text(p.label.clone().unwrap_or_default()).size(13))
             .push(text(state).size(12).color(Color { a: 0.5, ..fg }));
         r = r.push(container(text("")).width(Fill));
+        r = r.push(
+            button(icon(Icon::Bulb, 12.0).center())
+                .padding([3, 8])
+                .style(flat(fg))
+                .on_press(Msg::QuickMenu(id)),
+        );
         if p.ended {
             r = r.push(
                 button(
@@ -3629,6 +3692,45 @@ impl App {
             } else {
                 r
             };
+            if self.quick_menu == Some(id) {
+                let mut menu = Column::new().spacing(2);
+                for (i, q) in self.settings.config.quick_commands.iter().enumerate() {
+                    menu = menu.push(
+                        button(
+                            row![
+                                text(q.name.clone()).size(13),
+                                text(q.command.clone()).size(11).color(MUTED),
+                            ]
+                            .spacing(12),
+                        )
+                        .width(Fill)
+                        .padding([6, 10])
+                        .style(button::text)
+                        .on_press(Msg::QuickRun(id, i)),
+                    );
+                }
+                if self.settings.config.quick_commands.is_empty() {
+                    menu = menu.push(
+                        container(
+                            text(crate::i18n::tr(
+                                "No quick commands yet. Add them in Settings.",
+                            ))
+                            .size(12)
+                            .color(MUTED),
+                        )
+                        .padding(10),
+                    );
+                }
+                layers.push(
+                    pin(container(menu)
+                        .padding(6)
+                        .width(320)
+                        .style(crate::tokens::raised))
+                    .x((r.x + r.w - 330.0).max(r.x))
+                    .y(r.y)
+                    .into(),
+                );
+            }
             let r = if let Some(panel) = self.sftp.get(&id) {
                 let h = (r.h * sftp_panel::HEIGHT_SHARE)
                     .max(sftp_panel::MIN_HEIGHT)
