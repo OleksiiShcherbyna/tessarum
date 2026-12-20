@@ -13,12 +13,14 @@ use term_api::Transport;
 use term_ssh::{HostStore, SshTransport, Target};
 
 #[derive(Clone)]
-struct Echo;
+struct Echo {
+    shell: Option<ChannelId>,
+}
 
 impl server::Server for Echo {
     type Handler = Echo;
     fn new_client(&mut self, _: Option<std::net::SocketAddr>) -> Echo {
-        Echo
+        Echo { shell: None }
     }
 }
 
@@ -62,8 +64,29 @@ impl server::Handler for Echo {
         channel: ChannelId,
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        self.shell = Some(channel);
         session.channel_success(channel)?;
         session.data(channel, b"welcome\r\n".to_vec())
+    }
+
+    async fn channel_open_direct_tcpip(
+        &mut self,
+        channel: Channel<Msg>,
+        host: &str,
+        port: u32,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: server::ChannelOpenHandle,
+        _session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        if let Ok(mut tcp) = tokio::net::TcpStream::connect(format!("{host}:{port}")).await {
+            reply.accept().await;
+            tokio::spawn(async move {
+                let mut stream = channel.into_stream();
+                let _ = tokio::io::copy_bidirectional(&mut tcp, &mut stream).await;
+            });
+        }
+        Ok(())
     }
 
     async fn data(
@@ -72,6 +95,9 @@ impl server::Handler for Echo {
         data: &[u8],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if self.shell != Some(channel) {
+            return Ok(());
+        }
         let mut reply = b"got: ".to_vec();
         reply.extend_from_slice(data);
         session.data(channel, reply)
@@ -96,7 +122,7 @@ fn start_server(key: PrivateKey) -> u16 {
                 auth_rejection_time_initial: Some(Duration::ZERO),
                 ..server::Config::default()
             });
-            let _ = Echo.run_on_socket(config, &listener).await;
+            let _ = Echo { shell: None }.run_on_socket(config, &listener).await;
         });
     });
     port
@@ -113,6 +139,7 @@ fn target(port: u16, user: &str) -> Target {
         user: user.into(),
         identities: vec![std::path::PathBuf::from("/nonexistent/key")],
         use_agent: false,
+        forwards: Vec::new(),
     }
 }
 
@@ -241,4 +268,53 @@ fn a_wrong_password_is_refused_three_times() {
         std::thread::sleep(Duration::from_millis(300));
     }
     s.wait_for("Authentication failed.");
+}
+
+#[test]
+fn a_forwarded_port_reaches_a_service_behind_the_server() {
+    use std::io::{Read, Write};
+    // A tiny service that answers "pong" to anything.
+    let service = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let service_port = service.local_addr().expect("addr").port();
+    std::thread::spawn(move || {
+        for conn in service.incoming().flatten() {
+            let mut conn = conn;
+            let mut buf = [0u8; 16];
+            if conn.read(&mut buf).is_ok() {
+                let _ = conn.write_all(b"pong");
+            }
+        }
+    });
+    let free = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let local_port = free.local_addr().expect("addr").port();
+    drop(free);
+
+    let dir = tempfile::tempdir().expect("dir");
+    let store = HostStore::new(dir.path().join("known_hosts"), None);
+    let port = start_server(host_key());
+    let mut t = target(port, "ann");
+    t.forwards = vec![
+        term_ssh::Forward::parse(&format!("{local_port}:127.0.0.1:{service_port}"))
+            .expect("forward"),
+    ];
+    let s = Screen::new(SshTransport::connect(t, store, 80, 24).expect("connect"));
+    s.wait_for("(yes/no)?");
+    s.type_line("yes");
+    s.wait_for("password:");
+    s.type_line("secret");
+    s.wait_for("Forwarding");
+    s.wait_for("welcome");
+
+    let mut c =
+        std::net::TcpStream::connect(("127.0.0.1", local_port)).expect("connect to the forward");
+    c.set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("timeout");
+    c.write_all(b"ping").expect("write");
+    let mut got = [0u8; 4];
+    if let Err(e) = c.read_exact(&mut got) {
+        std::thread::sleep(Duration::from_millis(300));
+        panic!("read failed: {e}; screen:\n{}", s.text());
+    }
+    assert_eq!(&got, b"pong");
+    s.t.close();
 }

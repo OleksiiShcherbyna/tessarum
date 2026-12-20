@@ -69,9 +69,10 @@ kind = "ssh"
 host = "server.example.com"
 user = "ann"
 identity = ["~/.ssh/id_ed25519"]
+forwards = ["8080:localhost:80"]   # local port 8080 reaches port 80 on the server
 ```
 
-The first connection shows the server's fingerprint and asks; a changed key is refused. Passwords and passphrases are typed into the terminal and never stored. Port forwarding, jump hosts, SFTP and the connection toolbar are next.
+The first connection shows the server's fingerprint and asks; a changed key is refused. Passwords and passphrases are typed into the terminal and never stored. Jump hosts, SFTP and more toolbar buttons are next.
 
 ## Credits
 

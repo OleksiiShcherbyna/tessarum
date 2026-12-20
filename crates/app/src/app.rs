@@ -497,6 +497,12 @@ impl App {
                 toml::Value::Array(cfg.identity.iter().map(|i| i.clone().into()).collect()),
             );
         }
+        if !cfg.forwards.is_empty() {
+            settings.insert(
+                "forwards".into(),
+                toml::Value::Array(cfg.forwards.iter().map(|f| f.clone().into()).collect()),
+            );
+        }
         if let Some(b) = cfg.agent {
             settings.insert("agent".into(), b.into());
         }

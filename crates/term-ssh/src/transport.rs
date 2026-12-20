@@ -15,6 +15,7 @@ use term_api::Transport;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use zeroize::Zeroizing;
 
+use crate::forward::Forward;
 use crate::hosts::{HostStore, Verdict, fingerprint};
 use crate::prompt::{Fed, LineReader};
 
@@ -33,6 +34,8 @@ pub struct Target {
     pub identities: Vec<PathBuf>,
     /// Ask the running SSH agent first.
     pub use_agent: bool,
+    /// Local ports to forward once connected.
+    pub forwards: Vec<Forward>,
 }
 
 enum Cmd {
@@ -251,6 +254,45 @@ async fn try_password(io: &Io, session: &mut client::Handle<Client>, target: &Ta
     false
 }
 
+/// Listens for the forward and bridges each connection through the server.
+async fn start_forward(
+    io: Arc<Io>,
+    session: Arc<client::Handle<Client>>,
+    f: Forward,
+) -> Result<(), String> {
+    let listener = tokio::net::TcpListener::bind((f.bind.as_str(), f.listen))
+        .await
+        .map_err(|e| e.to_string())?;
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, peer)) = listener.accept().await else {
+                break;
+            };
+            let session = Arc::clone(&session);
+            let io = Arc::clone(&io);
+            let (host, port) = (f.host.clone(), f.port);
+            tokio::spawn(async move {
+                let opened = session
+                    .channel_open_direct_tcpip(
+                        host.clone(),
+                        u32::from(port),
+                        peer.ip().to_string(),
+                        u32::from(peer.port()),
+                    )
+                    .await;
+                match opened {
+                    Ok(channel) => {
+                        let mut stream = channel.into_stream();
+                        let _ = tokio::io::copy_bidirectional(&mut socket, &mut stream).await;
+                    }
+                    Err(e) => io.note(&format!("Forward to {host}:{port} failed: {e}")),
+                }
+            });
+        }
+    });
+    Ok(())
+}
+
 async fn run(
     io: Arc<Io>,
     target: Target,
@@ -287,6 +329,13 @@ async fn run(
         return Err("Authentication failed.".into());
     }
 
+    let session = Arc::new(session);
+    for f in &target.forwards {
+        match start_forward(Arc::clone(&io), Arc::clone(&session), f.clone()).await {
+            Ok(()) => io.note(&format!("Forwarding {f}")),
+            Err(e) => io.fail(&format!("Cannot forward {f}: {e}")),
+        }
+    }
     let mut channel = session
         .channel_open_session()
         .await

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- SSH port forwarding: `forwards = ["8080:localhost:80"]` in an `ssh` profile opens a local port that leads to a host and port as seen from the server (`[bind:]listen:host:port`; loopback unless a bind address is given). Mistakes in the text are explained. Tested end to end through a test server.
 - Connection panes: a strip above SSH panes with a status dot, `user@host:port` and, after a disconnect, a Reconnect button. A dropped connection no longer closes the pane.
 - SSH (`term-ssh`, M4 first step): profiles with `kind = "ssh"` (`host`, `user`, `port`, `identity`, `agent`). Strict host keys: a new host shows its fingerprint and asks, a changed key is refused. Keys from the SSH agent and key files (with passphrase prompt), then password; everything is typed into the terminal, nothing is stored. Trusted hosts go to Tessarum's own `known_hosts`; `~/.ssh/known_hosts` is read but never written. Tested against an SSH server started inside the tests.
 - Rename a tab (`Cmd+R`, `Ctrl+Shift+R`; an empty name restores the automatic one) and reopen the last closed tab (`Cmd+Shift+T`, `Ctrl+Shift+Z`), with its folder, profile, name, colour and pin.

@@ -5,11 +5,13 @@
 
 #![cfg_attr(test, allow(clippy::expect_used))]
 
+mod forward;
 mod hosts;
 mod module;
 mod prompt;
 mod transport;
 
+pub use forward::Forward;
 pub use hosts::{HostStore, Verdict, fingerprint};
 pub use module::SshModule;
 pub use prompt::{Fed, LineReader};

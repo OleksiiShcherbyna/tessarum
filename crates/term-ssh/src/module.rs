@@ -5,11 +5,12 @@ use std::sync::Arc;
 
 use term_api::{Error, Module, OpenRequest, ProfileKind, Registry, Result, Transport};
 
+use crate::forward::Forward;
 use crate::hosts::HostStore;
 use crate::transport::{SshTransport, Target};
 
 /// Adds `kind = "ssh"` profiles. Settings: `host` (required), `user`, `port`, `identity` (a key
-/// file or a list of them), `agent` (default true).
+/// file or a list of them), `agent` (default true), `forwards` (a list like `8080:localhost:80`).
 pub struct SshModule {
     store: HostStore,
 }
@@ -67,12 +68,26 @@ pub fn target_from(req: &OpenRequest) -> Result<Target> {
         Some(toml::Value::Boolean(b)) => *b,
         Some(_) => return Err(setting("agent", "expected true or false")),
     };
+    let forwards = match req.settings.get("forwards") {
+        None => Vec::new(),
+        Some(toml::Value::Array(a)) => a
+            .iter()
+            .map(|v| {
+                let s = v
+                    .as_str()
+                    .ok_or_else(|| setting("forwards", "expected a list of text"))?;
+                Forward::parse(s).map_err(|why| setting("forwards", &why))
+            })
+            .collect::<Result<Vec<_>>>()?,
+        Some(_) => return Err(setting("forwards", "expected a list of text")),
+    };
     Ok(Target {
         host,
         port,
         user,
         identities,
         use_agent,
+        forwards,
     })
 }
 
@@ -149,6 +164,11 @@ mod tests {
             ("host = \"h\"\nuser = \"u\"\nport = \"22\"", "port"),
             ("host = \"h\"\nuser = \"u\"\nidentity = 3", "identity"),
             ("host = \"h\"\nuser = \"u\"\nagent = \"yes\"", "agent"),
+            (
+                "host = \"h\"\nuser = \"u\"\nforwards = [\"nope\"]",
+                "forwards",
+            ),
+            ("host = \"h\"\nuser = \"u\"\nforwards = 5", "forwards"),
         ] {
             match target_from(&req(text)) {
                 Err(Error::Setting { key: k, .. }) => assert_eq!(k, key, "{text}"),

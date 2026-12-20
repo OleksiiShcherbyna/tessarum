@@ -68,6 +68,9 @@ pub struct Profile {
     /// Ask the SSH agent for keys first (`ssh` profiles). Empty: yes.
     #[serde(default)]
     pub agent: Option<bool>,
+    /// Ports to forward, each `[bind:]listen:host:port` (`ssh` profiles).
+    #[serde(default)]
+    pub forwards: Vec<String>,
 }
 
 fn local() -> String {
@@ -190,6 +193,7 @@ impl Default for Config {
                 port: None,
                 identity: Vec::new(),
                 agent: None,
+                forwards: Vec::new(),
             },
         );
         Self {
