@@ -1,8 +1,8 @@
+#![cfg_attr(not(unix), allow(unused))]
 //! Build helpers: `cargo xtask mac` builds Tessarum.app and a .dmg (run it on a Mac).
 
 use std::error::Error;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -34,6 +34,7 @@ fn root() -> Result<PathBuf> {
         .to_path_buf())
 }
 
+#[cfg(unix)]
 fn run(dir: &Path, program: &str, args: &[&str]) -> Result<()> {
     let status = Command::new(program).args(args).current_dir(dir).status()?;
     if status.success() {
@@ -43,10 +44,12 @@ fn run(dir: &Path, program: &str, args: &[&str]) -> Result<()> {
     }
 }
 
+#[cfg(unix)]
 fn have(program: &str) -> bool {
     Command::new(program).arg("--version").output().is_ok()
 }
 
+#[cfg(unix)]
 fn version(root: &Path) -> Result<String> {
     let toml = fs::read_to_string(root.join("Cargo.toml"))?;
     toml.lines()
@@ -58,6 +61,7 @@ fn version(root: &Path) -> Result<String> {
         .ok_or_else(|| "no version in Cargo.toml".into())
 }
 
+#[cfg(unix)]
 fn plist(version: &str) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -79,8 +83,15 @@ fn plist(version: &str) -> String {
     )
 }
 
-/// Tessarum.app and its disk image, built on a Mac.
+#[cfg(not(unix))]
 fn mac() -> Result<()> {
+    Err("Run this on a Mac.".into())
+}
+
+/// Tessarum.app and its disk image, built on a Mac.
+#[cfg(unix)]
+fn mac() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
     if !cfg!(target_os = "macos") {
         return Err("Run this on a Mac.".into());
     }
