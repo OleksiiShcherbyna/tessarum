@@ -120,6 +120,20 @@ Plugins run in a sandbox: no files, network or processes, 16 MB of memory, and a
 
 `tessarum --import path/to/config.yaml` adds its profiles and shortcuts to your config. Passwords are not copied: put them in the vault (Settings, Vault) and refer to them with `vault_password`.
 
+## Speed
+
+Measured on the emulator and shell side only (no window), release build, Linux:
+`cargo test --release -p term-core --test perf -- --ignored --nocapture`.
+
+| What | Result |
+|---|---|
+| 100 MB of text through the emulator (`yes \| head -c 100000000`) | 3.0 s |
+| Key press to the echoed character on the screen model | 0.5 ms average, 3.2 ms worst |
+| One fresh session | 0.7 MB more than nothing |
+| 100,000 lines of scrollback, 120 columns, full | about 280 MB |
+
+Not measured yet: start to the first frame, window memory, drawing speed, and a comparison with other terminals. A full 100,000 line history is memory hungry; lower `scrollback` in Settings to trade history for memory.
+
 ## Releases
 
 The `Release` workflow builds Windows, Linux and macOS (x86_64 and arm64), runs the tests on each, and publishes the files with checksums as a GitHub release. Run it from the Actions tab with a version, or push a tag such as `v0.1.0`. Versions below 1.0 are marked as pre-releases.
