@@ -80,6 +80,37 @@ fn build_highlighter(config: &term_config::Config) -> (term_core::Highlighter, V
     term_core::Highlighter::new(&specs)
 }
 
+/// `[user@]host[:port]` as an SSH profile, when the text looks like an address.
+fn profile_from_address(text: &str) -> Option<term_config::Profile> {
+    let t = text.trim();
+    if t.is_empty() || t.len() > 255 || t.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    let (user, rest) = match t.split_once('@') {
+        Some((u, r)) if !u.is_empty() => (Some(u.to_string()), r),
+        Some(_) => return None,
+        None => (None, t),
+    };
+    let (host, port) = match rest.rsplit_once(':') {
+        Some((h, p)) => (h, Some(p.parse::<u16>().ok().filter(|p| *p > 0)?)),
+        None => (rest, None),
+    };
+    let ok = !host.is_empty()
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
+    if !ok {
+        return None;
+    }
+    Some(term_config::Profile {
+        kind: "ssh".into(),
+        host: Some(host.to_string()),
+        user,
+        port,
+        ..Default::default()
+    })
+}
+
 /// Shows a file in the system's file manager. A missing file manager is not an error worth a
 /// dialog: nothing happens.
 fn reveal_in_file_manager(path: &std::path::Path) {
@@ -177,6 +208,9 @@ enum Msg {
     NewTab,
     ProfileMenu,
     NewTabProfile(String),
+    PickerInput(String),
+    PickerSubmit,
+    PickerClearRecent,
     // Dividers
     DividerPress(usize),
     PointerMoved(Point),
@@ -431,6 +465,10 @@ struct App {
     divider_drag: Option<DividerDrag>,
     tab_drag: Option<usize>,
     profile_menu: bool,
+    /// What is typed in the profile picker.
+    picker: String,
+    /// Profiles opened lately, newest first.
+    recent: Vec<String>,
     hover_tab: Option<usize>,
     /// The settings page, when open as a tab.
     settings_page: Option<settings_ui::State>,
@@ -536,6 +574,8 @@ impl App {
             divider_drag: None,
             tab_drag: None,
             profile_menu: false,
+            picker: String::new(),
+            recent: Vec::new(),
             hover_tab: None,
             settings_page: None,
             rename: None,
@@ -558,6 +598,7 @@ impl App {
             problems: all_problems,
             notice,
         };
+        app.load_recent();
         app.load_plugins();
         let fresh = std::env::args().any(|a| a == "--fresh")
             || app.settings.config.window.restore_session == Some(false);
@@ -1262,9 +1303,35 @@ impl App {
                 );
                 return self.begin(Pending::NewTab(profile, cwd));
             }
-            Msg::ProfileMenu => self.profile_menu = !self.profile_menu,
+            Msg::ProfileMenu => {
+                self.profile_menu = !self.profile_menu;
+                self.picker.clear();
+                if self.profile_menu {
+                    return iced::widget::operation::focus(iced::widget::Id::new("picker"));
+                }
+            }
+            Msg::PickerInput(t) => self.picker = t,
+            Msg::PickerClearRecent => {
+                self.recent.clear();
+                self.save_recent();
+            }
+            Msg::PickerSubmit => {
+                let query = self.picker.trim().to_string();
+                if let Some((name, _, _)) = self.picker_matches(&query).into_iter().next() {
+                    return self.update(Msg::NewTabProfile(name));
+                }
+                if let Some(profile) = profile_from_address(&query) {
+                    self.settings.config.profiles.insert(query.clone(), profile);
+                    self.save_config();
+                    return self.update(Msg::NewTabProfile(query));
+                }
+            }
             Msg::NewTabProfile(name) => {
                 self.profile_menu = false;
+                self.recent.retain(|r| r != &name);
+                self.recent.insert(0, name.clone());
+                self.recent.truncate(5);
+                self.save_recent();
                 return self.begin(Pending::NewTab(name, None));
             }
             Msg::DividerPress(i) => {
@@ -3074,46 +3141,166 @@ impl App {
         .into()
     }
 
+    /// Profiles whose name or address contains the text, as (name, detail, kind).
+    fn picker_matches(&self, query: &str) -> Vec<(String, String, String)> {
+        let q = query.trim().to_lowercase();
+        self.settings
+            .all_profiles()
+            .map(|(n, p)| {
+                let detail = p
+                    .host
+                    .clone()
+                    .or_else(|| p.program.clone())
+                    .or_else(|| p.device.clone())
+                    .unwrap_or_default();
+                (n.clone(), detail, p.kind.clone())
+            })
+            .filter(|(n, d, _)| {
+                q.is_empty() || n.to_lowercase().contains(&q) || d.to_lowercase().contains(&q)
+            })
+            .collect()
+    }
+
+    fn recent_file(&self) -> Option<PathBuf> {
+        self.paths
+            .as_ref()
+            .map(|p| p.root().join("recent-profiles"))
+    }
+
+    fn load_recent(&mut self) {
+        if let Some(f) = self.recent_file()
+            && let Ok(Some(t)) = term_config::read_private(&f)
+        {
+            self.recent = t
+                .lines()
+                .map(str::to_string)
+                .filter(|l| !l.is_empty())
+                .take(5)
+                .collect();
+        }
+    }
+
+    fn save_recent(&self) {
+        if let Some(f) = self.recent_file() {
+            let _ = term_config::write_private(&f, &self.recent.join("\n"));
+        }
+    }
+
+    /// Tabby-style picker: type to filter, or type an address to connect.
     fn profile_menu_view(&self) -> Element<'_, Msg> {
-        let mut col = Column::new().spacing(2);
-        for (name, p) in self.settings.all_profiles() {
-            let default = *name == self.settings.config.default_profile;
-            col = col.push(
+        let row_for =
+            |name: String, detail: String, kind: String, recent: bool| -> Element<'_, Msg> {
+                let glyph = if recent {
+                    Icon::Refresh
+                } else if kind == "ssh" {
+                    Icon::Server
+                } else {
+                    Icon::Terminal
+                };
                 button(
                     row![
-                        text(name.clone()).size(13),
-                        text(format!(
-                            "{}{}",
-                            p.kind,
-                            if default { " · default" } else { "" }
-                        ))
-                        .size(11)
-                        .color(MUTED),
+                        icon(glyph, 14.0).color(MUTED),
+                        text(name.clone()).size(14),
+                        text(detail).size(12).color(MUTED),
                     ]
-                    .spacing(10),
+                    .spacing(12)
+                    .align_y(iced::Center),
                 )
                 .width(Fill)
+                .padding([8, 12])
                 .style(button::text)
-                .on_press(Msg::NewTabProfile(name.clone())),
-            );
-        }
-        let menu = container(col)
-            .padding(6)
-            .width(240)
-            .style(crate::tokens::raised);
-        let (pad_top, pad_left) = match self.settings.config.window.tab_position {
-            TabPosition::Top => (TAB_BAR, 8.0),
-            TabPosition::Left => (40.0, SIDE_TABS),
-            _ => (TAB_BAR, 8.0),
+                .on_press(Msg::NewTabProfile(name))
+                .into()
+            };
+        let heading = |t: &'static str| -> Element<'_, Msg> {
+            container(text(crate::i18n::tr(t)).size(15))
+                .padding(iced::Padding::ZERO.top(8).left(12))
+                .into()
         };
-        container(menu)
+        let query = self.picker.trim();
+        let all = self.picker_matches(query);
+        let mut list = Column::new().spacing(2);
+        if query.is_empty() {
+            let recents: Vec<_> = self
+                .recent
+                .iter()
+                .filter_map(|r| all.iter().find(|(n, _, _)| n == r).cloned())
+                .collect();
+            if !recents.is_empty() {
+                list = list.push(heading("Recent"));
+                for (n, d, k) in recents {
+                    list = list.push(row_for(n, d, k, true));
+                }
+                list = list.push(
+                    button(
+                        row![
+                            icon(Icon::Trash, 13.0).color(MUTED),
+                            text(crate::i18n::tr("Clear recent profiles")).size(14)
+                        ]
+                        .spacing(12)
+                        .align_y(iced::Center),
+                    )
+                    .width(Fill)
+                    .padding([8, 12])
+                    .style(button::text)
+                    .on_press(Msg::PickerClearRecent),
+                );
+            }
+        }
+        let own: Vec<_> = all
+            .iter()
+            .filter(|(n, _, _)| self.settings.config.profiles.contains_key(n))
+            .cloned()
+            .collect();
+        let imported: Vec<_> = all
+            .iter()
+            .filter(|(n, _, _)| !self.settings.config.profiles.contains_key(n))
+            .cloned()
+            .collect();
+        if !own.is_empty() {
+            list = list.push(heading("Profiles"));
+            for (n, d, k) in own {
+                list = list.push(row_for(n, d, k, false));
+            }
+        }
+        if !imported.is_empty() {
+            list = list.push(heading("Imported from .ssh/config"));
+            for (n, d, k) in imported {
+                list = list.push(row_for(n, d, k, false));
+            }
+        }
+        if all.is_empty() {
+            let hint = if profile_from_address(query).is_some() {
+                crate::i18n::trf("Press Enter to connect to {}", &[query])
+            } else {
+                crate::i18n::tr("Nothing matches").to_string()
+            };
+            list = list.push(container(text(hint).size(13).color(MUTED)).padding(12));
+        }
+        let panel = container(
+            column![
+                text_input(
+                    crate::i18n::tr("Choose a profile or type an address"),
+                    &self.picker
+                )
+                .id(iced::widget::Id::new("picker"))
+                .on_input(Msg::PickerInput)
+                .on_submit(Msg::PickerSubmit)
+                .size(16)
+                .padding([12, 14]),
+                scrollable(list).height(Length::Shrink),
+            ]
+            .spacing(8),
+        )
+        .padding(8)
+        .width(560)
+        .max_height(560)
+        .style(crate::tokens::raised);
+        container(panel)
             .width(Fill)
             .height(Fill)
-            .padding(iced::Padding {
-                top: pad_top,
-                left: pad_left,
-                ..iced::Padding::ZERO
-            })
+            .center_x(Fill)
+            .padding(iced::Padding::ZERO.top(TAB_BAR + 8.0))
             .into()
     }
 
@@ -3934,6 +4121,28 @@ fn config_events(w: &ConfigWatch) -> impl iced::futures::Stream<Item = Msg> + us
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_address_becomes_an_ssh_profile_and_other_text_does_not() {
+        let p = super::profile_from_address("root@10.0.0.5:2222").expect("address");
+        assert_eq!(p.kind, "ssh");
+        assert_eq!(p.user.as_deref(), Some("root"));
+        assert_eq!(p.host.as_deref(), Some("10.0.0.5"));
+        assert_eq!(p.port, Some(2222));
+        let q = super::profile_from_address("example.org").expect("host");
+        assert_eq!((q.user, q.port), (None, None));
+        for bad in [
+            "",
+            "two words",
+            "@host",
+            "host:0",
+            "host:99999",
+            "ho$t",
+            "a@",
+        ] {
+            assert!(super::profile_from_address(bad).is_none(), "{bad}");
+        }
+    }
+
     #[test]
     fn the_program_icon_decodes() {
         assert!(super::window_icon().is_some());

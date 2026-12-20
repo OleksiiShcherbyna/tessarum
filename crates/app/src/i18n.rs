@@ -418,6 +418,22 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("No rules yet.", "Правил пока нет.", "Правил поки немає."),
     ("bold", "жирный", "жирний"),
     ("normal", "обычный", "звичайний"),
+    ("Recent", "Недавние", "Нещодавні"),
+    (
+        "Clear recent profiles",
+        "Очистить недавние профили",
+        "Очистити нещодавні профілі",
+    ),
+    (
+        "Choose a profile or type an address",
+        "Выберите профиль или введите адрес",
+        "Виберіть профіль або введіть адресу",
+    ),
+    (
+        "Press Enter to connect to {}",
+        "Нажмите Enter, чтобы подключиться к {}",
+        "Натисніть Enter, щоб підключитися до {}",
+    ),
     ("Tab width", "Ширина вкладок", "Ширина вкладок"),
     (
         "fill shares the strip, fixed gives every tab the same width, dynamic fits the title.",
