@@ -43,6 +43,8 @@ pub struct Target {
     pub password: Option<Zeroizing<String>>,
     /// The passphrase of the private key files (from the vault).
     pub key_passphrase: Option<Zeroizing<String>>,
+    /// A server to go through first (a jump host). It may have a jump host of its own.
+    pub jump: Option<Box<Target>>,
 }
 
 enum Cmd {
@@ -327,6 +329,79 @@ async fn open_sftp(session: &client::Handle<Client>) -> Result<SftpStream, Strin
     Ok(channel.into_stream())
 }
 
+type Opened = (client::Handle<Client>, Vec<client::Handle<Client>>);
+
+/// Connects to the target (through its jump hosts, if any) and signs in. Also returns the
+/// sessions of the jump hosts, which must stay open while the connection is used.
+fn open_session<'a>(
+    io: &'a Arc<Io>,
+    target: &'a Target,
+    store: &'a HostStore,
+    config: &'a Arc<client::Config>,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Opened, String>> + 'a>> {
+    Box::pin(async move {
+        let handler = Client {
+            io: Arc::clone(io),
+            store: store.clone(),
+            host: target.host.clone(),
+            port: target.port,
+        };
+        let (mut session, jumps) = if let Some(jump) = &target.jump {
+            io.note(&format!(
+                "Going through {}@{}:{} ...",
+                jump.user, jump.host, jump.port
+            ));
+            let (via, mut jumps) = open_session(io, jump, store, config).await?;
+            let channel = via
+                .channel_open_direct_tcpip(
+                    target.host.clone(),
+                    u32::from(target.port),
+                    "127.0.0.1",
+                    0,
+                )
+                .await
+                .map_err(|e| {
+                    format!(
+                        "{}:{} did not let us reach {}:{}: {e}",
+                        jump.host, jump.port, target.host, target.port
+                    )
+                })?;
+            let session = tokio::time::timeout(
+                CONNECT_TIMEOUT,
+                client::connect_stream(Arc::clone(config), channel.into_stream(), handler),
+            )
+            .await
+            .map_err(|_| format!("Timed out connecting to {}:{}", target.host, target.port))?
+            .map_err(|e| format!("Cannot connect to {}:{}: {e}", target.host, target.port))?;
+            jumps.push(via);
+            (session, jumps)
+        } else {
+            let session = tokio::time::timeout(
+                CONNECT_TIMEOUT,
+                client::connect(
+                    Arc::clone(config),
+                    (target.host.as_str(), target.port),
+                    handler,
+                ),
+            )
+            .await
+            .map_err(|_| format!("Timed out connecting to {}:{}", target.host, target.port))?
+            .map_err(|e| format!("Cannot connect to {}:{}: {e}", target.host, target.port))?;
+            (session, Vec::new())
+        };
+        let signed_in = (target.use_agent && try_agent(io, &mut session, &target.user).await)
+            || try_key_files(io, &mut session, target).await
+            || try_password(io, &mut session, target).await;
+        if !signed_in {
+            return Err(format!(
+                "Authentication failed. ({}:{})",
+                target.host, target.port
+            ));
+        }
+        Ok((session, jumps))
+    })
+}
+
 async fn run(
     io: Arc<Io>,
     target: Target,
@@ -342,26 +417,8 @@ async fn run(
         keepalive_interval: Some(Duration::from_secs(30)),
         ..client::Config::default()
     });
-    let handler = Client {
-        io: Arc::clone(&io),
-        store,
-        host: target.host.clone(),
-        port: target.port,
-    };
-    let mut session = tokio::time::timeout(
-        CONNECT_TIMEOUT,
-        client::connect(config, (target.host.as_str(), target.port), handler),
-    )
-    .await
-    .map_err(|_| format!("Timed out connecting to {}:{}", target.host, target.port))?
-    .map_err(|e| format!("Cannot connect to {}:{}: {e}", target.host, target.port))?;
-
-    let signed_in = (target.use_agent && try_agent(&io, &mut session, &target.user).await)
-        || try_key_files(&io, &mut session, &target).await
-        || try_password(&io, &mut session, &target).await;
-    if !signed_in {
-        return Err("Authentication failed.".into());
-    }
+    // Held for as long as the connection lives: the tunnel runs through these.
+    let (session, _jumps) = open_session(&io, &target, &store, &config).await?;
 
     let session = Arc::new(session);
     for f in &target.forwards {

@@ -95,6 +95,9 @@ pub struct Profile {
     /// Name of the vault entry that holds the key passphrase (`ssh` profiles).
     #[serde(default)]
     pub vault_passphrase: Option<String>,
+    /// Server to go through first, `[user@]host[:port]` (`ssh` profiles).
+    #[serde(default)]
+    pub jump: Option<String>,
 }
 
 fn local() -> String {
@@ -269,6 +272,7 @@ impl Default for Config {
                 flow: None,
                 vault_password: None,
                 vault_passphrase: None,
+                jump: None,
             },
         );
         Self {

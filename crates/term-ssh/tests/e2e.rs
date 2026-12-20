@@ -204,6 +204,7 @@ fn target(port: u16, user: &str) -> Target {
         forwards: Vec::new(),
         password: None,
         key_passphrase: None,
+        jump: None,
     }
 }
 
@@ -515,6 +516,42 @@ fn a_password_from_the_vault_signs_in_without_asking() {
     let s = Screen::new(SshTransport::connect(t, store, 80, 24).expect("connect"));
     s.wait_for("was refused");
     s.wait_for("password:");
+    s.type_line("secret");
+    s.wait_for("welcome");
+    s.t.close();
+}
+
+#[test]
+fn a_connection_can_go_through_a_jump_host() {
+    let dir = tempfile::tempdir().expect("dir");
+    let store = HostStore::new(dir.path().join("known_hosts"), None);
+    let jump_port = start_server(host_key());
+    let end_port = start_server(host_key());
+    let mut t = target(end_port, "ann");
+    t.jump = Some(Box::new(target(jump_port, "ann")));
+    let s = Screen::new(SshTransport::connect(t, store.clone(), 80, 24).expect("connect"));
+    // First the jump host: its key, then its password.
+    s.wait_for("(yes/no)?");
+    s.type_line("yes");
+    s.wait_for("password:");
+    s.type_line("secret");
+    // Then the real target, a different key, through the tunnel.
+    s.wait_for(&format!("127.0.0.1:{end_port} cannot be established"));
+    s.type_line("yes");
+    // The prompt for the second password is the one after the target's host key question.
+    let started = Instant::now();
+    loop {
+        let text = s.text();
+        let after = text.rfind(&format!("127.0.0.1:{end_port} cannot be established"));
+        if after.is_some_and(|i| text[i..].contains("password:")) {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "no second password prompt:\n{text}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
     s.type_line("secret");
     s.wait_for("welcome");
     s.t.close();

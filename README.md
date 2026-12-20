@@ -70,9 +70,10 @@ host = "server.example.com"
 user = "ann"
 identity = ["~/.ssh/id_ed25519"]
 forwards = ["8080:localhost:80"]   # local port 8080 reaches port 80 on the server
+jump = "ann@gateway.example.com"   # optional: go through this server first
 ```
 
-The first connection shows the server's fingerprint and asks; a changed key is refused. Passwords and passphrases are typed into the terminal and never stored. The SFTP button above an SSH pane opens a file panel: browse, download, drop files to upload, make folders, delete. Jump hosts and a Ports panel are next.
+The first connection shows the server's fingerprint and asks; a changed key is refused. Passwords and passphrases are typed into the terminal and never stored. The SFTP button above an SSH pane opens a file panel: browse, download, drop files to upload, make folders, delete. A Ports panel is next. The vault locks itself after 15 idle minutes (`[vault] autolock_minutes`).
 
 ## Vault
 

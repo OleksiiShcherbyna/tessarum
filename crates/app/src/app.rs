@@ -556,6 +556,9 @@ impl App {
         if let Some(u) = &cfg.user {
             settings.insert("user".into(), u.clone().into());
         }
+        if let Some(j) = &cfg.jump {
+            settings.insert("jump".into(), j.clone().into());
+        }
         if let Some(p) = cfg.port {
             settings.insert("port".into(), i64::from(p).into());
         }

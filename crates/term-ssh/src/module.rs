@@ -81,6 +81,15 @@ pub fn target_from(req: &OpenRequest) -> Result<Target> {
             .collect::<Result<Vec<_>>>()?,
         Some(_) => return Err(setting("forwards", "expected a list of text")),
     };
+    let jump = match req.str("jump")? {
+        Some(j) if !j.trim().is_empty() => Some(Box::new(jump_target(
+            j.trim(),
+            &user,
+            &identities,
+            use_agent,
+        )?)),
+        _ => None,
+    };
     Ok(Target {
         host,
         port,
@@ -88,8 +97,44 @@ pub fn target_from(req: &OpenRequest) -> Result<Target> {
         identities,
         use_agent,
         forwards,
+        jump,
         password: req.secrets.get("password").cloned(),
         key_passphrase: req.secrets.get("passphrase").cloned(),
+    })
+}
+
+/// `[user@]host[:port]`. The user of the final target is used when none is given; the keys and the
+/// agent setting are shared. A password from the vault belongs to the final target only.
+fn jump_target(
+    text: &str,
+    default_user: &str,
+    identities: &[PathBuf],
+    use_agent: bool,
+) -> Result<Target> {
+    let (user, rest) = text.split_once('@').unwrap_or((default_user, text));
+    let (host, port) = match rest.rsplit_once(':') {
+        Some((h, p)) => (
+            h,
+            p.parse::<u16>()
+                .ok()
+                .filter(|p| *p > 0)
+                .ok_or_else(|| setting("jump", "the port must be between 1 and 65535"))?,
+        ),
+        None => (rest, 22),
+    };
+    if host.is_empty() || user.is_empty() || host.contains(char::is_whitespace) {
+        return Err(setting("jump", "expected [user@]host[:port]"));
+    }
+    Ok(Target {
+        host: host.to_string(),
+        port,
+        user: user.to_string(),
+        identities: identities.to_vec(),
+        use_agent,
+        forwards: Vec::new(),
+        password: None,
+        key_passphrase: None,
+        jump: None,
     })
 }
 
@@ -158,6 +203,27 @@ mod tests {
     }
 
     #[test]
+    fn a_jump_host_takes_the_user_of_the_target_unless_it_has_its_own() {
+        let t = target_from(&req(
+            "host = \"h\"\nuser = \"u\"\njump = \"gate.example:2200\"",
+        ))
+        .expect("target");
+        let j = t.jump.expect("jump");
+        assert_eq!(
+            (j.host.as_str(), j.port, j.user.as_str()),
+            ("gate.example", 2200, "u")
+        );
+        let t =
+            target_from(&req("host = \"h\"\nuser = \"u\"\njump = \"root@gate\"")).expect("target");
+        let j = t.jump.expect("jump");
+        assert_eq!(
+            (j.host.as_str(), j.port, j.user.as_str()),
+            ("gate", 22, "root")
+        );
+        assert!(j.password.is_none() && j.jump.is_none());
+    }
+
+    #[test]
     fn bad_settings_say_which_key_and_why() {
         for (text, key) in [
             ("user = \"a\"", "host"),
@@ -172,6 +238,8 @@ mod tests {
                 "forwards",
             ),
             ("host = \"h\"\nuser = \"u\"\nforwards = 5", "forwards"),
+            ("host = \"h\"\nuser = \"u\"\njump = \"a@b:0\"", "jump"),
+            ("host = \"h\"\nuser = \"u\"\njump = \"a b\"", "jump"),
         ] {
             match target_from(&req(text)) {
                 Err(Error::Setting { key: k, .. }) => assert_eq!(k, key, "{text}"),

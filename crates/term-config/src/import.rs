@@ -63,6 +63,7 @@ fn blank() -> Profile {
         flow: None,
         vault_password: None,
         vault_passphrase: None,
+        jump: None,
     }
 }
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- SSH jump hosts: `jump = "[user@]host[:port]"` in an SSH profile connects through that server first (a tunnel inside the first connection; both host keys are checked and both logins are asked for). Tested end to end.
 - The vault locks itself after 15 idle minutes (`[vault] autolock_minutes`, 0 turns it off) and wipes its secrets from memory.
 - Terminal settings: cursor shape (`program`, `block`, `beam`, `underline`), blinking cursor, word separators for double click, trim pasted text, turn line breaks in a paste into spaces. All are on the Settings, Terminal page and in `[terminal]`.
 - `tessarum --import config.yaml` brings profiles (local, SSH with keys and port forwards, serial) and shortcuts from another terminal's config. Saved passwords and its vault are never read; what was skipped is listed. Existing entries are kept.

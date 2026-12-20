@@ -52,6 +52,7 @@ kind = "local"
 # user = "ann"
 # port = 22
 # identity = ["~/.ssh/id_ed25519"]
+# jump = "user@gateway.example.com"   # go through this server first
 # vault_password = "work-server"   # name of an entry in the encrypted vault (Settings, Vault)
 
 # Plugins live in the plugins folder; each gets only the rights listed here.
