@@ -10,10 +10,12 @@
 
 #![cfg_attr(test, allow(clippy::expect_used))]
 
+mod color;
 mod error;
 mod module;
 mod transport;
 
+pub use color::{Color, contrast_ratio, ensure_contrast};
 pub use error::{Error, Result};
 pub use module::{CommandSpec, Module, OpenRequest, ProfileKind, Registry};
 pub use transport::Transport;

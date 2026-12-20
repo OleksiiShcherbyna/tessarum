@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::color::Color;
 use crate::error::{Error, Result};
+use term_api::Color;
 
 /// A named set of colors.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -249,7 +249,7 @@ mod tests {
         assert_eq!(names.len(), all.len());
         assert!(names.contains(&"dark") && names.contains(&"light"));
         for s in &all {
-            let ratio = crate::contrast_ratio(s.foreground, s.background);
+            let ratio = term_api::contrast_ratio(s.foreground, s.background);
             assert!(ratio >= 4.5, "{} text contrast {ratio:.1}", s.name);
         }
     }

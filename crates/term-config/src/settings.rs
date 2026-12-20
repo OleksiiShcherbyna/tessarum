@@ -1,0 +1,314 @@
+//! Loading the settings and color schemes, and noticing when they change.
+
+use std::path::Path;
+use std::sync::mpsc;
+use std::time::Duration;
+
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+
+use crate::config::Config;
+use crate::error::{Error, Result};
+use crate::paths::Paths;
+use crate::scheme::{
+    Scheme, builtin_schemes, import_alacritty, import_iterm, import_windows_terminal,
+};
+use crate::secure::{read_private, write_private};
+
+/// The file written on first run: every option, commented, with its default.
+pub const DEFAULT_CONFIG: &str = r#"# Tessarum settings. Changes are picked up while the app runs.
+# Anything you leave out keeps its default.
+
+default_profile = "shell"
+
+[appearance]
+scheme = "dark"          # dark, light, gruvbox-dark, solarized-dark, nord, catppuccin-mocha, or your own
+font_family = ""         # empty: the system monospace font
+font_size = 14.0
+min_contrast = 1.0       # 1 = off; 4.5 keeps text readable on any background
+reduced_motion = false
+ligatures = true
+
+[terminal]
+scrollback = 100000
+copy_on_select = false
+right_click_paste = false
+paste_warnings = true
+
+[window]
+tab_position = "top"     # top, bottom, left, right
+
+[profiles.shell]
+kind = "local"
+# program = "/bin/zsh"
+# args = ["-l"]
+# cwd = "~/projects"
+# scheme = "nord"
+
+# [keys]
+# "split.columns" = "ctrl+shift+d"
+"#;
+
+/// Everything read from disk.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settings {
+    /// The settings file.
+    pub config: Config,
+    /// Built-in plus user color schemes.
+    pub schemes: Vec<Scheme>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            config: Config::default(),
+            schemes: builtin_schemes(),
+        }
+    }
+}
+
+impl Settings {
+    /// The scheme called `name`.
+    pub fn scheme(&self, name: &str) -> Option<&Scheme> {
+        self.schemes.iter().find(|s| s.name == name)
+    }
+
+    /// The scheme a profile uses: its own, else the global one, else the first.
+    pub fn scheme_for(&self, profile: &str) -> &Scheme {
+        let own = self
+            .config
+            .profiles
+            .get(profile)
+            .and_then(|p| p.scheme.as_deref())
+            .and_then(|n| self.scheme(n));
+        own.or_else(|| self.scheme(&self.config.appearance.scheme))
+            .unwrap_or(&self.schemes[0])
+    }
+}
+
+/// The result of a load: usable settings plus anything worth telling the user.
+#[derive(Debug, Clone)]
+pub struct Loaded {
+    /// Settings to use now.
+    pub settings: Settings,
+    /// Readable problems; empty when everything loaded cleanly.
+    pub problems: Vec<String>,
+}
+
+fn load_user_schemes(dir: &Path, problems: &mut Vec<String>) -> Vec<Scheme> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+    files.sort();
+    let mut out = Vec::new();
+    for path in files {
+        let name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("scheme")
+            .to_string();
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let parsed: Result<Scheme> = match ext.as_str() {
+            "toml" => match text.parse::<toml::Table>() {
+                Ok(t) if t.contains_key("colors") => import_alacritty(&name, &text),
+                Ok(_) => {
+                    toml::from_str::<Scheme>(&text).map_err(|e| Error::Parse(e.message().into()))
+                }
+                Err(e) => Err(Error::Parse(e.message().into())),
+            },
+            "json" => import_windows_terminal(&text),
+            "itermcolors" => import_iterm(&name, &text),
+            _ => continue,
+        };
+        match parsed {
+            Ok(s) => out.push(s),
+            Err(e) => problems.push(format!("{}: {e}", path.display())),
+        }
+    }
+    out
+}
+
+/// Loads the settings. A missing config file is created from [`DEFAULT_CONFIG`]. Problems never
+/// stop the app: the previous good settings (or defaults) are used and the problem is reported.
+pub fn load(paths: &Paths, previous: Option<&Settings>) -> Loaded {
+    let mut problems = Vec::new();
+    let mut schemes = builtin_schemes();
+    schemes.extend(load_user_schemes(&paths.schemes_dir(), &mut problems));
+    let names: Vec<&str> = schemes.iter().map(|s| s.name.as_str()).collect();
+    let fallback = || previous.map(|s| s.config.clone()).unwrap_or_default();
+    let config = match read_private(&paths.config()) {
+        Ok(Some(text)) => Config::parse(&text, "config.toml", &names).unwrap_or_else(|e| {
+            problems.push(e.to_string());
+            fallback()
+        }),
+        Ok(None) => {
+            if let Err(e) = write_private(&paths.config(), DEFAULT_CONFIG) {
+                tracing::debug!(%e, "could not write the default config");
+            }
+            Config::default()
+        }
+        Err(e) => {
+            problems.push(e.to_string());
+            fallback()
+        }
+    };
+    Loaded {
+        settings: Settings { config, schemes },
+        problems,
+    }
+}
+
+/// Keeps a file watcher alive; dropping it stops watching.
+pub struct Watch {
+    _watcher: RecommendedWatcher,
+}
+
+/// Calls `on_change` (from a background thread) shortly after the config file or a scheme file
+/// changes. Bursts of events, such as an editor saving, produce one call.
+pub fn watch(paths: &Paths, on_change: impl Fn() + Send + 'static) -> Result<Watch> {
+    let root = paths.root().to_path_buf();
+    std::fs::create_dir_all(&root).map_err(|source| Error::Io {
+        path: root.clone(),
+        source,
+    })?;
+    let (tx, rx) = mpsc::channel();
+    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        if let Ok(e) = event
+            && !e.kind.is_access()
+        {
+            let _ = tx.send(());
+        }
+    })
+    .map_err(|e| Error::Parse(format!("cannot watch {}: {e}", root.display())))?;
+    watcher
+        .watch(&root, RecursiveMode::Recursive)
+        .map_err(|e| Error::Parse(format!("cannot watch {}: {e}", root.display())))?;
+    std::thread::Builder::new()
+        .name("tessarum-config-watch".into())
+        .spawn(move || {
+            while rx.recv().is_ok() {
+                // Let the burst settle, then fold it into one call.
+                std::thread::sleep(Duration::from_millis(150));
+                while rx.try_recv().is_ok() {}
+                on_change();
+            }
+        })
+        .map_err(|source| Error::Io {
+            path: paths.root().to_path_buf(),
+            source,
+        })?;
+    Ok(Watch { _watcher: watcher })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn names(s: &Settings) -> Vec<&str> {
+        s.schemes.iter().map(|x| x.name.as_str()).collect()
+    }
+
+    #[test]
+    fn the_default_file_parses_to_the_defaults() {
+        let schemes = builtin_schemes();
+        let names: Vec<&str> = schemes.iter().map(|s| s.name.as_str()).collect();
+        let c = Config::parse(DEFAULT_CONFIG, "config.toml", &names).expect("template parses");
+        assert_eq!(c, Config::default());
+    }
+
+    #[test]
+    fn first_run_writes_the_default_file_privately() {
+        let dir = tempfile::tempdir().expect("dir");
+        let paths = Paths::at(dir.path().join("tw"));
+        let loaded = load(&paths, None);
+        assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
+        assert_eq!(loaded.settings, Settings::default());
+        let written = read_private(&paths.config())
+            .expect("read")
+            .expect("exists");
+        assert_eq!(written, DEFAULT_CONFIG);
+    }
+
+    #[test]
+    fn a_broken_edit_keeps_the_last_good_settings_and_says_why() {
+        let dir = tempfile::tempdir().expect("dir");
+        let paths = Paths::at(dir.path());
+        write_private(&paths.config(), "[appearance]\nfont_size = 18\n").expect("write");
+        let good = load(&paths, None);
+        assert_eq!(good.settings.config.appearance.font_size, 18.0);
+        write_private(&paths.config(), "[appearance]\nfont_size = \"big\"\n").expect("write");
+        let bad = load(&paths, Some(&good.settings));
+        assert_eq!(bad.settings.config.appearance.font_size, 18.0);
+        assert_eq!(bad.problems.len(), 1);
+        assert!(
+            bad.problems[0].contains("config.toml:2:"),
+            "{:?}",
+            bad.problems
+        );
+    }
+
+    #[test]
+    fn user_schemes_in_every_format_are_picked_up_and_bad_ones_reported() {
+        let dir = tempfile::tempdir().expect("dir");
+        let paths = Paths::at(dir.path());
+        std::fs::create_dir_all(paths.schemes_dir()).expect("mkdir");
+        let mine = Scheme {
+            name: "mine".into(),
+            ..builtin_schemes().remove(0)
+        };
+        std::fs::write(
+            paths.schemes_dir().join("mine.toml"),
+            toml::to_string(&mine).expect("encode"),
+        )
+        .expect("write");
+        std::fs::write(paths.schemes_dir().join("broken.toml"), "colors = 3 [").expect("write");
+        std::fs::write(paths.schemes_dir().join("notes.txt"), "ignored").expect("write");
+        let loaded = load(&paths, None);
+        assert!(names(&loaded.settings).contains(&"mine"));
+        assert!(!names(&loaded.settings).contains(&"broken"));
+        assert_eq!(loaded.problems.len(), 1, "{:?}", loaded.problems);
+        assert!(loaded.problems[0].contains("broken.toml"));
+        write_private(&paths.config(), "[appearance]\nscheme = \"mine\"\n").expect("write");
+        let again = load(&paths, None);
+        assert!(again.problems.len() == 1 && again.settings.config.appearance.scheme == "mine");
+    }
+
+    #[test]
+    fn profiles_pick_their_own_scheme() {
+        let dir = tempfile::tempdir().expect("dir");
+        let paths = Paths::at(dir.path());
+        write_private(&paths.config(), "[profiles.night]\nscheme = \"nord\"\n").expect("write");
+        let s = load(&paths, None).settings;
+        assert_eq!(s.scheme_for("night").name, "nord");
+        assert_eq!(s.scheme_for("shell").name, "dark");
+        assert_eq!(s.scheme_for("missing").name, "dark");
+    }
+
+    #[test]
+    fn editing_the_config_triggers_one_notification() {
+        let dir = tempfile::tempdir().expect("dir");
+        let paths = Paths::at(dir.path());
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&hits);
+        let _watch = watch(&paths, move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        })
+        .expect("watch");
+        std::thread::sleep(Duration::from_millis(300));
+        write_private(&paths.config(), "[terminal]\nscrollback = 500\n").expect("write");
+        let start = std::time::Instant::now();
+        while hits.load(Ordering::SeqCst) == 0 && start.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(hits.load(Ordering::SeqCst) >= 1, "no change was noticed");
+    }
+}

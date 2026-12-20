@@ -320,3 +320,38 @@ mod transports {
         assert_eq!(s.snapshot().expect("snapshot").row_text(0), "via-registry");
     }
 }
+
+#[test]
+fn minimum_contrast_and_palette_changes_apply_to_snapshots() {
+    let s = sh("printf '\\033[38;2;42;45;49mdim'");
+    let (snap, _) = finish(&s);
+    let before = snap.cell(0, 0).expect("cell").fg;
+    assert_eq!(
+        before,
+        Rgb {
+            r: 42,
+            g: 45,
+            b: 49
+        }
+    );
+    let p = term_core::Palette {
+        min_contrast: 4.5,
+        ..term_core::Palette::default()
+    };
+    s.set_palette(p).expect("palette");
+    let after = s.snapshot().expect("snapshot").cell(0, 0).expect("cell").fg;
+    assert_ne!(after, before);
+    let ratio = term_api::contrast_ratio(
+        term_api::Color {
+            r: after.r,
+            g: after.g,
+            b: after.b,
+        },
+        term_api::Color {
+            r: 0x1d,
+            g: 0x1f,
+            b: 0x21,
+        },
+    );
+    assert!(ratio >= 4.5, "{ratio}");
+}

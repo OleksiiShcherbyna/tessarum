@@ -36,6 +36,11 @@ impl Paths {
         self.root.join("session.toml")
     }
 
+    /// Folder of user color schemes.
+    pub fn schemes_dir(&self) -> PathBuf {
+        self.root.join("schemes")
+    }
+
     /// The settings file.
     pub fn config(&self) -> PathBuf {
         self.root.join("config.toml")

@@ -44,6 +44,8 @@ pub struct Palette {
     pub background: Rgb,
     /// Cursor color.
     pub cursor: Rgb,
+    /// Minimum contrast between text and background (1 = off).
+    pub min_contrast: f64,
 }
 
 impl Default for Palette {
@@ -71,6 +73,7 @@ impl Default for Palette {
             foreground: Rgb::hex(0xc5c8c6),
             background: Rgb::hex(0x1d1f21),
             cursor: Rgb::hex(0xc5c8c6),
+            min_contrast: 1.0,
         }
     }
 }
@@ -140,6 +143,31 @@ impl Palette {
         }
     }
 
+    /// Lifts `fg` until it reads on `bg` at the configured minimum contrast.
+    pub fn readable(&self, fg: Rgb, bg: Rgb) -> Rgb {
+        if self.min_contrast <= 1.0 {
+            return fg;
+        }
+        let c = term_api::ensure_contrast(
+            term_api::Color {
+                r: fg.r,
+                g: fg.g,
+                b: fg.b,
+            },
+            term_api::Color {
+                r: bg.r,
+                g: bg.g,
+                b: bg.b,
+            },
+            self.min_contrast,
+        );
+        Rgb {
+            r: c.r,
+            g: c.g,
+            b: c.b,
+        }
+    }
+
     /// Dims a color (SGR 2).
     pub fn dim(c: Rgb) -> Rgb {
         c.dimmed()
@@ -192,6 +220,17 @@ mod tests {
         let over = |i: usize| (i == 1).then_some(red);
         assert_eq!(p.resolve(Color::Indexed(1), &over), red);
         assert_eq!(p.resolve(Color::Named(NamedColor::Red), &over), red);
+    }
+
+    #[test]
+    fn readable_lifts_dim_text_only_when_asked() {
+        let mut p = Palette::default();
+        let (dim, bg) = (Rgb::hex(0x2a2d31), Rgb::hex(0x1d1f21));
+        assert_eq!(p.readable(dim, bg), dim, "off by default");
+        p.min_contrast = 4.5;
+        let lifted = p.readable(dim, bg);
+        assert_ne!(lifted, dim);
+        assert_eq!(p.readable(Rgb::hex(0xeeeeee), bg), Rgb::hex(0xeeeeee));
     }
 
     #[test]

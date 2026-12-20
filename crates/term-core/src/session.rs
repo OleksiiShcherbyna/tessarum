@@ -130,7 +130,7 @@ pub struct Session {
     term: Arc<Mutex<Term<Listener>>>,
     transport: Arc<dyn Transport>,
     events: Mutex<Receiver<SessionEvent>>,
-    palette: Palette,
+    palette: Mutex<Palette>,
     reader: Option<JoinHandle<()>>,
 }
 
@@ -204,7 +204,7 @@ impl Session {
             term,
             transport,
             events: Mutex::new(events),
-            palette: config.palette.clone(),
+            palette: Mutex::new(config.palette.clone()),
             reader: Some(handle),
         })
     }
@@ -266,6 +266,12 @@ impl Session {
             (b, a)
         };
         Ok(term.bounds_to_string(start, end))
+    }
+
+    /// Changes the colors (a new scheme, a new minimum contrast); takes effect on the next snapshot.
+    pub fn set_palette(&self, palette: Palette) -> Result<()> {
+        *lock(&self.palette)? = palette;
+        Ok(())
     }
 
     /// Where the program is working now (the shell's current directory), if known.
@@ -357,7 +363,8 @@ impl Session {
         let content = term.renderable_content();
         let (rows, cols) = (term.screen_lines(), term.columns());
         let offset = content.display_offset;
-        let p = &self.palette;
+        let palette = lock(&self.palette)?.clone();
+        let p = &palette;
         let overrides = |i: usize| {
             content.colors[i].map(|c| Rgb {
                 r: c.r,
@@ -394,6 +401,9 @@ impl Session {
             }
             if flags.contains(Flags::INVERSE) {
                 std::mem::swap(&mut fg, &mut bg);
+            }
+            if p.min_contrast > 1.0 && !flags.contains(Flags::HIDDEN) {
+                fg = p.readable(fg, bg);
             }
             cells[row * cols + col] = Cell {
                 ch: if flags.contains(Flags::HIDDEN) {

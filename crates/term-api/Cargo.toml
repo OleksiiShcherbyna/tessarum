@@ -8,6 +8,7 @@ publish = false
 description = "Tessarum: the interfaces modules and plugins build on"
 
 [dependencies]
+serde.workspace = true
 thiserror.workspace = true
 toml.workspace = true
 
