@@ -922,15 +922,22 @@ fn page_for<'a>(
                     .size(12)
                     .color(muted(fg)),
             );
-            for (id, _) in Command::all() {
+            for (id, cmd) in Command::all() {
                 let shown = config
                     .keys
                     .get(id)
                     .map_or("default".to_string(), Clone::clone);
-                col = col.push(row![
-                    text(id).font(Font::MONOSPACE).size(13).width(Fill),
-                    text(shown).size(13).color(muted(fg))
-                ]);
+                col = col.push(
+                    container(
+                        row![
+                            text(cmd.title()).size(13).width(Fill),
+                            text(id).font(Font::MONOSPACE).size(12).color(muted(fg)).width(220),
+                            text(shown).size(13).width(150),
+                        ]
+                        .spacing(12),
+                    )
+                    .padding([6, 12]),
+                );
             }
             col.into()
         }

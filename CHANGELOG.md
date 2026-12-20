@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).
 - Colour scheme preview in Settings, Appearance: the 16 colours, a selection, a cursor, an error and a dim line.
 - Notices that report something done (a received file, a sent file) go away by themselves after about 5 to 10 seconds; failures stay until clicked.
