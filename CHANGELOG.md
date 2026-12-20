@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Vault (`term-vault`, M6 first step): an encrypted file for passwords and key passphrases. Key from the passphrase with Argon2id (64 MiB, 3 passes), ChaCha20-Poly1305 with the header authenticated, fresh nonce on every save, file mode 0600, secrets wiped from memory, never printed. Damaged or tampered files are refused; a hostile header cannot demand huge memory. SSH takes a password or key passphrase from the vault without asking, and falls back to asking when it is refused.
 - File panel for SSH panes (SFTP button in the connection strip): browse the server's folders, download to the Downloads folder (never overwriting: `a (1).txt`), drop files on the window to upload to the open folder, make folders, delete with a confirmation, with progress.
 - SFTP library (`term-sftp`) over the SSH connection that is already open: list folders (folders first), upload, download (through a `.part` file, so a failed transfer leaves nothing under the final name), make folders, rename, delete, with progress counters. Tested against OpenSSH's own `sftp-server`. The panel in the window comes next.
 - Serial ports (`term-serial`, M5 first step): profiles with `kind = "serial"` (`device`, `baud`, `data_bits`, `parity`, `stop_bits`, `flow`), shown with a connection strip like SSH. A port that goes away ends the session and offers Reconnect. Tested over a pseudo-terminal pair.

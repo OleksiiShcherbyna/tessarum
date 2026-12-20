@@ -301,6 +301,7 @@ mod transports {
                 .expect("toml"),
             cols: 40,
             rows: 3,
+            secrets: Default::default(),
         };
         let transport = registry.open("local", &request).expect("open");
         let s = Session::with_transport(

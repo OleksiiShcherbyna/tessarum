@@ -39,6 +39,10 @@ pub struct Target {
     pub use_agent: bool,
     /// Local ports to forward once connected.
     pub forwards: Vec<Forward>,
+    /// A password to use without asking (from the vault).
+    pub password: Option<Zeroizing<String>>,
+    /// The passphrase of the private key files (from the vault).
+    pub key_passphrase: Option<Zeroizing<String>>,
 }
 
 enum Cmd {
@@ -211,7 +215,7 @@ async fn try_key_files(io: &Io, session: &mut client::Handle<Client>, target: &T
         target.identities.clone()
     };
     for path in files.into_iter().filter(|p| p.is_file()) {
-        let mut passphrase: Option<Zeroizing<String>> = None;
+        let mut passphrase: Option<Zeroizing<String>> = target.key_passphrase.clone();
         let mut attempts = 0;
         let key = loop {
             match russh::keys::load_secret_key(&path, passphrase.as_deref().map(String::as_str)) {
@@ -244,6 +248,17 @@ async fn try_key_files(io: &Io, session: &mut client::Handle<Client>, target: &T
 }
 
 async fn try_password(io: &Io, session: &mut client::Handle<Client>, target: &Target) -> bool {
+    if let Some(pw) = &target.password {
+        io.note("Using the password from the vault.");
+        if let Ok(res) = session
+            .authenticate_password(&target.user, pw.as_str())
+            .await
+            && res.success()
+        {
+            return true;
+        }
+        io.say("The password from the vault was refused.\n");
+    }
     for _ in 0..3 {
         let label = format!("{}@{}'s password: ", target.user, target.host);
         let Some(pw) = io.ask(&label, false).await else {

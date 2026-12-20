@@ -202,6 +202,8 @@ fn target(port: u16, user: &str) -> Target {
         identities: vec![std::path::PathBuf::from("/nonexistent/key")],
         use_agent: false,
         forwards: Vec::new(),
+        password: None,
+        key_passphrase: None,
     }
 }
 
@@ -490,4 +492,30 @@ fn sftp_over_the_same_connection_lists_uploads_downloads_renames_and_removes() {
         real
     );
     transport.close();
+}
+
+#[test]
+fn a_password_from_the_vault_signs_in_without_asking() {
+    let dir = tempfile::tempdir().expect("dir");
+    let store = HostStore::new(dir.path().join("known_hosts"), None);
+    let port = start_server(host_key());
+    let mut t = target(port, "ann");
+    t.password = Some(zeroize::Zeroizing::new("secret".to_string()));
+    let s = Screen::new(SshTransport::connect(t, store.clone(), 80, 24).expect("connect"));
+    s.wait_for("(yes/no)?");
+    s.type_line("yes");
+    s.wait_for("welcome");
+    assert!(!s.text().contains("password:"), "no question was needed");
+    assert!(s.text().contains("Using the password from the vault."));
+    s.t.close();
+
+    // A wrong stored password falls back to asking.
+    let mut t = target(port, "ann");
+    t.password = Some(zeroize::Zeroizing::new("old-password".to_string()));
+    let s = Screen::new(SshTransport::connect(t, store, 80, 24).expect("connect"));
+    s.wait_for("was refused");
+    s.wait_for("password:");
+    s.type_line("secret");
+    s.wait_for("welcome");
+    s.t.close();
 }

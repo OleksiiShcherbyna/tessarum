@@ -18,6 +18,7 @@ zeroize.workspace = true
 russh = { version = "0.66", default-features = false, features = ["ring", "flate2", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1"] }
 
 [dev-dependencies]
+zeroize.workspace = true
 term-sftp.workspace = true
 tokio = { workspace = true, features = ["process", "rt-multi-thread"] }
 tempfile.workspace = true

@@ -17,6 +17,6 @@ pub use paths::Paths;
 pub use scheme::{
     Scheme, builtin_schemes, import_alacritty, import_iterm, import_windows_terminal,
 };
-pub use secure::{read_private, write_private};
+pub use secure::{read_private, read_private_bytes, write_private, write_private_bytes};
 pub use settings::{DEFAULT_CONFIG, Loaded, Settings, Watch, load, watch};
 pub use term_api::{Color, contrast_ratio, ensure_contrast};

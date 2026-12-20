@@ -88,6 +88,8 @@ pub fn target_from(req: &OpenRequest) -> Result<Target> {
         identities,
         use_agent,
         forwards,
+        password: req.secrets.get("password").cloned(),
+        key_passphrase: req.secrets.get("passphrase").cloned(),
     })
 }
 
@@ -137,6 +139,7 @@ mod tests {
             settings: toml_text.parse().expect("toml"),
             cols: 80,
             rows: 24,
+            secrets: Default::default(),
         }
     }
 

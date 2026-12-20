@@ -553,6 +553,7 @@ impl App {
         if let Some(d) = dir.as_ref().and_then(|d| d.to_str()) {
             settings.insert("cwd".into(), d.into());
         }
+        let secrets = std::collections::BTreeMap::new();
         let transport = self
             .registry
             .open(
@@ -561,6 +562,7 @@ impl App {
                     settings,
                     cols,
                     rows,
+                    secrets,
                 },
             )
             .map_err(|e| e.to_string())?;

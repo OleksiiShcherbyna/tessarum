@@ -247,6 +247,7 @@ mod tests {
             settings: text.parse().expect("toml"),
             cols: 80,
             rows: 24,
+            secrets: Default::default(),
         }
     }
 

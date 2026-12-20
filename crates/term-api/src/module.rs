@@ -3,6 +3,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use zeroize::Zeroizing;
+
 use crate::error::{Error, Result};
 use crate::transport::Transport;
 
@@ -16,7 +18,7 @@ pub struct CommandSpec {
 }
 
 /// What the window asks a profile kind to open.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct OpenRequest {
     /// The profile's settings, as written in the config file.
     pub settings: toml::Table,
@@ -24,6 +26,20 @@ pub struct OpenRequest {
     pub cols: u16,
     /// Terminal rows.
     pub rows: u16,
+    /// Secrets the window took from the vault for this connection, by role (`password`,
+    /// `passphrase`). Never part of the settings and never printed.
+    pub secrets: BTreeMap<String, Zeroizing<String>>,
+}
+
+impl std::fmt::Debug for OpenRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OpenRequest")
+            .field("settings", &self.settings)
+            .field("cols", &self.cols)
+            .field("rows", &self.rows)
+            .field("secrets", &self.secrets.keys().collect::<Vec<_>>())
+            .finish()
+    }
 }
 
 impl OpenRequest {
@@ -208,6 +224,7 @@ mod tests {
             settings: toml.parse().expect("toml"),
             cols: 80,
             rows: 24,
+            secrets: Default::default(),
         }
     }
 

@@ -16,6 +16,11 @@ fn io(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
 /// Writes `contents` to `path` with mode 0600 (owner only), creating the directory with mode 0700.
 /// The data goes to a temporary file first, so a crash never leaves half a file.
 pub fn write_private(path: &Path, contents: &str) -> Result<()> {
+    write_private_bytes(path, contents.as_bytes())
+}
+
+/// Like [`write_private`] for binary data.
+pub fn write_private_bytes(path: &Path, contents: &[u8]) -> Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(io(dir))?;
         restrict_dir(dir);
@@ -23,7 +28,7 @@ pub fn write_private(path: &Path, contents: &str) -> Result<()> {
     let tmp = path.with_extension("tmp");
     let _ = fs::remove_file(&tmp);
     let mut file = open_private(&tmp).map_err(io(&tmp))?;
-    file.write_all(contents.as_bytes()).map_err(io(&tmp))?;
+    file.write_all(contents).map_err(io(&tmp))?;
     file.sync_all().map_err(io(&tmp))?;
     drop(file);
     fs::rename(&tmp, path).map_err(io(path))
@@ -63,6 +68,17 @@ fn restrict_dir(_dir: &Path) {}
 /// Reads a private file. `Ok(None)` when it does not exist. On Unix a file that other users can
 /// read or write is refused, so a leaked or tampered file is never trusted silently.
 pub fn read_private(path: &Path) -> Result<Option<String>> {
+    match read_private_bytes(path)? {
+        None => Ok(None),
+        Some(bytes) => String::from_utf8(bytes).map(Some).map_err(|e| Error::Io {
+            path: path.to_path_buf(),
+            source: std::io::Error::new(std::io::ErrorKind::InvalidData, e),
+        }),
+    }
+}
+
+/// Like [`read_private`] for binary data.
+pub fn read_private_bytes(path: &Path) -> Result<Option<Vec<u8>>> {
     let meta = match fs::metadata(path) {
         Ok(m) => m,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -80,7 +96,7 @@ pub fn read_private(path: &Path) -> Result<Option<String>> {
         }
     }
     let _ = meta;
-    fs::read_to_string(path).map(Some).map_err(io(path))
+    fs::read(path).map(Some).map_err(io(path))
 }
 
 #[cfg(test)]
