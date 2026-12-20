@@ -290,6 +290,12 @@ pub struct Tab {
     pub root: Node,
     /// The pane that has focus.
     pub active: PaneId,
+    /// Pinned tabs have no close button and stay at the left.
+    #[serde(default)]
+    pub pinned: bool,
+    /// Accent colour as `#rrggbb`, drawn as a bar under the tab.
+    #[serde(default)]
+    pub color: Option<String>,
 }
 
 /// What closing a pane did.
@@ -369,6 +375,8 @@ impl Workspace {
                 title: title.into(),
                 root: Node::Pane(pane),
                 active: pane,
+                pinned: false,
+                color: None,
             },
         );
         self.active = at;
@@ -458,6 +466,29 @@ impl Workspace {
     pub fn prev_tab(&mut self) {
         if !self.tabs.is_empty() {
             self.active = (self.active + self.tabs.len() - 1) % self.tabs.len();
+        }
+    }
+
+    /// Pins or unpins tab `index`. Pinned tabs gather at the left.
+    pub fn toggle_pin(&mut self, index: usize) {
+        let Some(tab) = self.tabs.get_mut(index) else {
+            return;
+        };
+        tab.pinned = !tab.pinned;
+        let id = tab.id;
+        let was_active = self.tabs.get(self.active).map(|t| t.id);
+        // Stable partition: pinned first, everything else keeps its order.
+        self.tabs.sort_by_key(|t| !t.pinned);
+        if let Some(a) = was_active.and_then(|a| self.tabs.iter().position(|t| t.id == a)) {
+            self.active = a;
+        }
+        let _ = id;
+    }
+
+    /// Sets (or clears) the accent colour of tab `index`.
+    pub fn set_tab_color(&mut self, index: usize, color: Option<String>) {
+        if let Some(tab) = self.tabs.get_mut(index) {
+            tab.color = color;
         }
     }
 
@@ -719,5 +750,24 @@ mod tests {
         assert_eq!(ws.active_tab().expect("tab").title, "x");
         ws.set_title(b, "vim");
         assert_eq!(ws.active_tab().expect("tab").title, "vim");
+    }
+
+    #[test]
+    fn pinning_gathers_pinned_tabs_at_the_left_and_keeps_the_active_one() {
+        let mut ws = Workspace::new();
+        ws.open_tab("a");
+        ws.open_tab("b");
+        ws.open_tab("c");
+        ws.activate(2);
+        ws.toggle_pin(2);
+        let titles: Vec<_> = ws.tabs().iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(titles, ["c", "a", "b"]);
+        assert_eq!(ws.active_index(), 0);
+        ws.toggle_pin(0);
+        assert!(ws.tabs().iter().all(|t| !t.pinned));
+        ws.set_tab_color(1, Some("#44aa44".into()));
+        assert_eq!(ws.tabs()[1].color.as_deref(), Some("#44aa44"));
+        let back = Workspace::from_toml(&ws.to_toml().expect("toml")).expect("round trip");
+        assert_eq!(back, ws);
     }
 }

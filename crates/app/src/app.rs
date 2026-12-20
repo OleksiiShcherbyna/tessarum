@@ -24,13 +24,13 @@ use term_config::{TabPosition, load, watch as watch_config};
 use term_core::{LocalModule, Match, Palette, Rgb, Session, SessionConfig, SessionEvent, Snapshot};
 use term_ui::keymap::Command;
 use term_ui::paste_guard::{self, Warning};
-use term_ui::workspace::{Closed, PaneId, Rect, Split, Workspace};
+use term_ui::workspace::{Closed, PaneId, Rect, Split, TabId, Workspace};
 use term_ui::{Bindings, CellMetrics, Message as TermMessage, Selection, TerminalView};
 
 use crate::persist::Saved;
 
 const INITIAL_SIZE: Size = Size::new(960.0, 600.0);
-const TAB_BAR: f32 = 34.0;
+const TAB_BAR: f32 = 38.0;
 const SIDE_TABS: f32 = 190.0;
 const GAP: f32 = 4.0;
 const ACCENT: Color = Color::from_rgb(0.506, 0.635, 0.745);
@@ -62,6 +62,8 @@ enum Msg {
     // Tabs
     TabPress(usize),
     TabHover(usize),
+    TabLeave,
+    TabPin(usize),
     CloseTab(usize),
     NewTab,
     ProfileMenu,
@@ -123,10 +125,23 @@ fn rgb(c: term_api::Color) -> Color {
 
 /// A color a little darker (dark schemes) or lighter (light schemes) than `bg`, for the chrome.
 fn shifted(bg: Color, amount: f32) -> Color {
-    let luma = 0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b;
-    let target = if luma > 0.5 { 0.0 } else { 1.0 };
+    let target = if luma(bg) > 0.5 { 0.0 } else { 1.0 };
     let m = |c: f32| c + (target - c) * amount;
     Color::from_rgb(m(bg.r), m(bg.g), m(bg.b))
+}
+
+fn luma(c: Color) -> f32 {
+    0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+}
+
+/// `#rrggbb` to a colour.
+fn parse_hex(s: &str) -> Option<Color> {
+    let h = s.strip_prefix('#')?;
+    if h.len() != 6 {
+        return None;
+    }
+    let n = u32::from_str_radix(h, 16).ok()?;
+    Some(Color::from_rgb8((n >> 16) as u8, (n >> 8) as u8, n as u8))
 }
 
 fn palette_of(scheme: &Scheme, min_contrast: f32) -> Palette {
@@ -180,6 +195,9 @@ struct App {
     divider_drag: Option<DividerDrag>,
     tab_drag: Option<usize>,
     profile_menu: bool,
+    hover_tab: Option<usize>,
+    /// Tabs that printed something while in the background.
+    activity: HashSet<TabId>,
     problems: Vec<String>,
     notice: Option<String>,
 }
@@ -226,6 +244,8 @@ impl App {
             divider_drag: None,
             tab_drag: None,
             profile_menu: false,
+            hover_tab: None,
+            activity: HashSet::new(),
             problems: all_problems,
             notice,
         };
@@ -475,6 +495,16 @@ impl App {
             Msg::Term(pane, m) => return self.on_term(pane, m),
             Msg::Session(pane, SessionEvent::Wakeup) => {
                 self.dirty.insert(pane);
+                let active = self.workspace.active_tab().map(|t| t.id);
+                if let Some(tab) = self
+                    .workspace
+                    .tabs()
+                    .iter()
+                    .find(|t| t.root.panes().contains(&pane))
+                    && Some(tab.id) != active
+                {
+                    self.activity.insert(tab.id);
+                }
             }
             Msg::Session(pane, SessionEvent::Title(t)) => {
                 if !t.is_empty() {
@@ -524,12 +554,18 @@ impl App {
             Msg::CancelPaste => self.pending_paste = None,
             Msg::TabPress(i) => {
                 self.workspace.activate(i);
+                if let Some(t) = self.workspace.active_tab() {
+                    self.activity.remove(&t.id);
+                }
                 self.tab_drag = Some(i);
                 self.search = None;
                 self.profile_menu = false;
                 self.sync_title();
             }
+            Msg::TabLeave => self.hover_tab = None,
+            Msg::TabPin(i) => self.workspace.toggle_pin(i),
             Msg::TabHover(j) => {
+                self.hover_tab = Some(j);
                 if let Some(i) = self.tab_drag
                     && i != j
                 {
@@ -904,60 +940,118 @@ impl App {
             TabPosition::Left | TabPosition::Right
         );
         let active = self.workspace.active_index();
-        let chrome = look.chrome;
-        let bg = look.bg;
+        let (chrome, bg) = (look.chrome, look.bg);
+        let fg = if luma(bg) > 0.5 {
+            Color::BLACK
+        } else {
+            Color::WHITE
+        };
+        let dim = Color { a: 0.45, ..fg };
         let mut cells: Vec<Element<'_, Msg>> = Vec::new();
         for (i, tab) in self.workspace.tabs().iter().enumerate() {
             let selected = i == active;
-            let title: String = tab.title.chars().take(24).collect();
-            let label = row![
-                text(format!("{}", i + 1)).size(11).color(MUTED),
+            let hovered = self.hover_tab == Some(i);
+            let title: String = tab.title.chars().take(40).collect();
+            let mut label = Row::new().spacing(8).align_y(iced::Center);
+            label = label.push(
+                text(format!("{}", i + 1))
+                    .size(12)
+                    .color(dim)
+                    .width(18)
+                    .center(),
+            );
+            if tab.pinned {
+                label = label.push(text("📌").size(11));
+            }
+            label = label.push(
                 text(title)
                     .size(13)
-                    .color(if selected { Color::WHITE } else { MUTED }),
-                button(text("×").size(13))
-                    .padding([0, 5])
-                    .style(button::text)
-                    .on_press(Msg::CloseTab(i)),
-            ]
-            .spacing(6)
-            .align_y(iced::Center);
-            let cell = container(label)
-                .padding([6, 12])
-                .width(if vertical { Fill } else { Length::Shrink })
-                .style(move |_| container::Style {
-                    background: Some(Background::Color(if selected { bg } else { chrome })),
-                    ..container::Style::default()
-                });
-            let accent = container(text(""))
-                .height(2)
-                .width(if vertical { Length::Fixed(0.0) } else { Fill })
-                .style(move |_| container::Style {
-                    background: Some(Background::Color(if selected { ACCENT } else { chrome })),
-                    ..container::Style::default()
-                });
-            let item: Element<'_, Msg> = if vertical {
-                cell.into()
+                    .color(if selected { fg } else { Color { a: 0.7, ..fg } })
+                    .width(Fill)
+                    .wrapping(iced::widget::text::Wrapping::None),
+            );
+            // The close button shows on hover or on the selected tab; pinned tabs have none.
+            if !tab.pinned && (hovered || selected) {
+                label = label.push(
+                    button(text("×").size(15).color(dim))
+                        .padding([0, 6])
+                        .style(button::text)
+                        .on_press(Msg::CloseTab(i)),
+                );
+            }
+            let accent: Option<Color> = tab.color.as_deref().and_then(parse_hex);
+            let top = if selected {
+                Color { a: 0.85, ..fg }
             } else {
-                column![cell, accent].into()
+                Color::TRANSPARENT
             };
+            let bar = |c: Color| {
+                container(text(""))
+                    .height(if vertical { 0.0 } else { 3.0 })
+                    .width(Fill)
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(c)),
+                        ..container::Style::default()
+                    })
+            };
+            let activity = self.activity.contains(&tab.id) && !selected;
+            let body = container(label)
+                .padding([if vertical { 8 } else { 9 }, 10])
+                .width(Fill)
+                .height(if vertical { Length::Shrink } else { Fill })
+                .align_y(iced::Center)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(if selected {
+                        bg
+                    } else if hovered {
+                        shifted(chrome, 0.05)
+                    } else {
+                        chrome
+                    })),
+                    ..container::Style::default()
+                });
+            let stack_item: Element<'_, Msg> = if vertical {
+                body.into()
+            } else {
+                column![
+                    bar(top),
+                    body,
+                    bar(accent.unwrap_or(if activity {
+                        Color { a: 0.25, ..fg }
+                    } else {
+                        Color::TRANSPARENT
+                    })),
+                ]
+                .into()
+            };
+            let cell = mouse_area(stack_item)
+                .on_press(Msg::TabPress(i))
+                .on_middle_press(Msg::CloseTab(i))
+                .on_right_press(Msg::TabPin(i))
+                .on_enter(Msg::TabHover(i))
+                .on_exit(Msg::TabLeave);
             cells.push(
-                mouse_area(item)
-                    .on_press(Msg::TabPress(i))
-                    .on_enter(Msg::TabHover(i))
+                container(cell)
+                    .width(if vertical {
+                        Fill
+                    } else {
+                        Length::FillPortion(1)
+                    })
+                    .max_width(if vertical { f32::INFINITY } else { 220.0 })
                     .into(),
             );
         }
         let controls = row![
-            button(text("+").size(15))
+            button(text("+").size(18).color(dim))
                 .style(button::text)
                 .on_press(Msg::NewTab),
-            button(text("▾").size(13))
+            button(text("▾").size(13).color(dim))
                 .style(button::text)
                 .on_press(Msg::ProfileMenu),
-        ];
+        ]
+        .align_y(iced::Center);
         let strip: Element<'_, Msg> = if vertical {
-            let mut col = Column::new().spacing(2);
+            let mut col = Column::new().spacing(1);
             for c in cells {
                 col = col.push(c);
             }
@@ -971,7 +1065,7 @@ impl App {
                 })
                 .into()
         } else {
-            let mut r = Row::new().spacing(2).align_y(iced::Center);
+            let mut r = Row::new().align_y(iced::Center).height(Fill);
             for c in cells {
                 r = r.push(c);
             }
@@ -1077,6 +1171,21 @@ impl App {
                     .y(r.y)
                     .into(),
             );
+            if many && id != tab.active {
+                let veil = Color { a: 0.25, ..look.bg };
+                layers.push(
+                    pin(container(text(""))
+                        .width(Length::Fixed(r.w))
+                        .height(Length::Fixed(r.h))
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(veil)),
+                            ..container::Style::default()
+                        }))
+                    .x(r.x)
+                    .y(r.y)
+                    .into(),
+                );
+            }
             if many && id == tab.active {
                 layers.push(
                     pin(container(text(""))

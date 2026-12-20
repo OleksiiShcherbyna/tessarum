@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Tab bar redesign: equal-width tabs, number badge, close button on hover, accent bar for the selected tab, optional colour bar, activity mark for background output; right-click pins a tab, middle-click closes it. Panes that are not focused are dimmed.
 - Settings loader: commented default `config.toml` on first run, user colour schemes (TOML, JSON, iTerm), last good settings kept after a bad edit, live reload when the file changes.
 - Keyboard shortcuts can be changed in `[keys]` (`"split.columns" = "ctrl+shift+d"`, `"none"` turns one off).
 - Window follows the settings: font, colour scheme per profile, minimum contrast, ligatures, copy on select, right-click paste, paste warnings, tab bar position (top, bottom, left, right).
