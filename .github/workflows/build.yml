@@ -38,7 +38,7 @@ jobs:
           case "${{ runner.os }}" in
             macOS) cp dist/Tessarum-*-macos-*.dmg out/ ;;
             Windows) 7z a "out/Tessarum-$v-${{ matrix.name }}.zip" ./target/release/tessarum.exe ;;
-            Linux) tar czf "out/Tessarum-$v-${{ matrix.name }}.tar.gz" -C target/release tessarum ;;
+            Linux) cargo xtask deb && cp dist/*.deb out/ && tar czf "out/Tessarum-$v-${{ matrix.name }}.tar.gz" -C target/release tessarum ;;
           esac
       - uses: actions/upload-artifact@v7
         with:

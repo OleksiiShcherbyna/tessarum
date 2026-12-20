@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `cargo xtask deb` builds a Debian package (amd64 or arm64, assembled in Rust; `dpkg-deb` reads it). The `Build GUI` and `Release` workflows add the .deb on Linux.
 - Vault backup: Settings, Vault can export a copy under its own passphrase and import such a copy (existing entries are kept).
 - Telnet (`term-telnet`): profiles with `kind = "telnet"`, `host` and `port`. Negotiates server echo, window size and terminal type; refuses every other option. Plain text on the wire: use SSH where you can. `--import` now brings telnet profiles over too.
 - SFTP downloads resume: an interrupted download keeps its `.part` file and the next try continues from it, after checking that the end of the part still matches the server's file (a changed or shorter file starts over). Uploads do not resume yet.

@@ -1,6 +1,8 @@
 #![cfg_attr(not(unix), allow(unused))]
-//! Build helpers (run on a Mac): `cargo xtask mac` builds Tessarum.app and a .dmg;
+//! Build helpers (run on a Mac): `cargo xtask deb` builds a Debian package on Linux; `cargo xtask mac` builds Tessarum.app and a .dmg;
 //! `cargo xtask install-mac` pulls the latest source, builds, and replaces /Applications/Tessarum.app.
+
+mod deb;
 
 use std::error::Error;
 use std::fs;
@@ -19,7 +21,8 @@ fn main() {
     {
         ["mac"] => mac(),
         ["install-mac"] => install_mac(),
-        _ => Err("usage: cargo xtask mac | install-mac".into()),
+        ["deb"] => deb::command(),
+        _ => Err("usage: cargo xtask mac | install-mac | deb".into()),
     };
     if let Err(e) = result {
         eprintln!("error: {e}");
@@ -51,7 +54,6 @@ fn have(program: &str) -> bool {
     Command::new(program).arg("--version").output().is_ok()
 }
 
-#[cfg(unix)]
 fn version(root: &Path) -> Result<String> {
     let toml = fs::read_to_string(root.join("Cargo.toml"))?;
     toml.lines()
