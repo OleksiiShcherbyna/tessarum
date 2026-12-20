@@ -493,7 +493,7 @@ impl App {
             iced::theme::Palette {
                 background: look.bg,
                 text: fg,
-                primary: Color::from_rgb8(0x02, 0x75, 0xd8),
+                primary: settings_ui::ACCENT,
                 success: Color::from_rgb8(0x5c, 0xb8, 0x5c),
                 warning: Color::from_rgb8(0xf0, 0xad, 0x4e),
                 danger: Color::from_rgb8(0xd9, 0x53, 0x4f),

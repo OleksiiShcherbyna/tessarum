@@ -51,7 +51,24 @@ impl Section {
             Section::ConfigFile => "Config file",
         }
     }
+
+    /// The icon in the sidebar.
+    pub fn icon(self) -> Icon {
+        match self {
+            Section::Application => Icon::Window,
+            Section::Appearance => Icon::Brush,
+            Section::Terminal => Icon::Terminal,
+            Section::Window => Icon::Window,
+            Section::Hotkeys => Icon::Keyboard,
+            Section::Profiles => Icon::Profiles,
+            Section::Vault => Icon::Key,
+            Section::ConfigFile => Icon::Code,
+        }
+    }
 }
+
+/// The accent of the selected sidebar item and of primary buttons.
+pub const ACCENT: Color = Color::from_rgb(0.231, 0.263, 0.804);
 
 /// What the user can do on the page.
 #[derive(Debug, Clone)]
@@ -223,12 +240,14 @@ fn stepper<'a>(label: String, down: Msg, up: Msg) -> Element<'a, Msg> {
     row![
         button(icon(Icon::Minus, 12.0).center())
             .width(30)
+            .style(button::secondary)
             .on_press(down),
         container(text(label).size(14).center())
             .width(56)
             .center_x(56),
         button(icon(Icon::Plus, 12.0).center())
             .width(30)
+            .style(button::secondary)
             .on_press(up),
     ]
     .spacing(6)
@@ -258,25 +277,32 @@ pub fn view<'a>(
     for s in Section::ALL {
         let selected = s == state.section;
         nav = nav.push(
-            button(text(s.title()).size(14))
-                .width(Fill)
-                .padding([8, 12])
-                .on_press(Msg::Section(s))
-                .style(move |_: &Theme, status| button::Style {
-                    background: if selected {
-                        Some(Background::Color(Color { a: 0.14, ..fg }))
-                    } else if matches!(status, button::Status::Hovered) {
-                        Some(Background::Color(Color { a: 0.07, ..fg }))
-                    } else {
-                        None
-                    },
-                    text_color: if selected { fg } else { muted(fg) },
-                    border: Border {
-                        radius: 6.0.into(),
-                        ..Border::default()
-                    },
-                    ..button::Style::default()
-                }),
+            button(
+                row![
+                    icon(s.icon(), 14.0).width(20).center(),
+                    text(s.title()).size(14)
+                ]
+                .spacing(12)
+                .align_y(iced::Center),
+            )
+            .width(Fill)
+            .padding([9, 14])
+            .on_press(Msg::Section(s))
+            .style(move |_: &Theme, status| button::Style {
+                background: if selected {
+                    Some(Background::Color(ACCENT))
+                } else if matches!(status, button::Status::Hovered) {
+                    Some(Background::Color(Color { a: 0.07, ..fg }))
+                } else {
+                    None
+                },
+                text_color: if selected { Color::WHITE } else { muted(fg) },
+                border: Border {
+                    radius: 6.0.into(),
+                    ..Border::default()
+                },
+                ..button::Style::default()
+            }),
         );
     }
     let sidebar = container(nav)
@@ -289,6 +315,16 @@ pub fn view<'a>(
     let t = &config.terminal;
     let page: Element<'a, Msg> = match state.section {
         Section::Application => column![
+            column![
+                text("Tessarum").size(34),
+                text(format!("Version {}", env!("CARGO_PKG_VERSION")))
+                    .size(13)
+                    .color(muted(fg)),
+                text("Settings live in config.toml (Config file); the encrypted vault, known hosts and plugins sit next to it.")
+                    .size(12)
+                    .color(muted(fg)),
+            ]
+            .spacing(4),
             setting(
                 fg,
                 "Restore tabs on start",

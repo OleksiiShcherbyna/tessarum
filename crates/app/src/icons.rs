@@ -24,6 +24,13 @@ pub enum Icon {
     Download,
     Trash,
     Plug,
+    Window,
+    Brush,
+    Terminal,
+    Keyboard,
+    Profiles,
+    Key,
+    Code,
 }
 
 impl Icon {
@@ -45,6 +52,13 @@ impl Icon {
             Icon::Download => '\u{f019}',
             Icon::Trash => '\u{f1f8}',
             Icon::Plug => '\u{f1e6}',
+            Icon::Window => '\u{f2d0}',
+            Icon::Brush => '\u{f1fc}',
+            Icon::Terminal => '\u{f120}',
+            Icon::Keyboard => '\u{f11c}',
+            Icon::Profiles => '\u{f0c5}',
+            Icon::Key => '\u{f084}',
+            Icon::Code => '\u{f121}',
         }
     }
 }
@@ -76,6 +90,13 @@ mod tests {
             Icon::Download,
             Icon::Trash,
             Icon::Plug,
+            Icon::Window,
+            Icon::Brush,
+            Icon::Terminal,
+            Icon::Keyboard,
+            Icon::Profiles,
+            Icon::Key,
+            Icon::Code,
         ];
         let mut seen = std::collections::HashSet::new();
         for i in all {
