@@ -480,9 +480,14 @@ fn sftp_over_the_same_connection_lists_uploads_downloads_renames_and_removes() {
         .is_err()
     );
     assert!(!nope.exists());
+    // The server answers with the real path (on macOS /var is a link to /private/var).
+    let real = std::fs::canonicalize(&remote_dir)
+        .expect("canonical")
+        .display()
+        .to_string();
     assert_eq!(
         sftp.resolve(&format!("{remote}/Zdir/..")).expect("resolve"),
-        remote
+        real
     );
     transport.close();
 }
