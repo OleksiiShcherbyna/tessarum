@@ -1332,6 +1332,10 @@ impl App {
                 page.search = t.clone();
                 return;
             }
+            S::ProfileFilter(t) => {
+                page.profile_filter = t.clone();
+                return;
+            }
             S::Open(s) => {
                 page.search.clear();
                 page.section = *s;

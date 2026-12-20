@@ -356,6 +356,13 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Display", "Отображение", "Відображення"),
     ("Mouse and paste", "Мышь и вставка", "Миша і вставлення"),
     ("Text and cursor", "Текст и курсор", "Текст і курсор"),
+    ("Filter", "Фильтр", "Фільтр"),
+    ("default", "по умолчанию", "типовий"),
+    (
+        "Imported from .ssh/config",
+        "Импортировано из .ssh/config",
+        "Імпортовано з .ssh/config",
+    ),
     ("Tab width", "Ширина вкладок", "Ширина вкладок"),
     (
         "fill shares the strip, fixed gives every tab the same width, dynamic fits the title.",

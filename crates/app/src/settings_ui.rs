@@ -112,6 +112,7 @@ pub enum Msg {
     VaultAdd,
     SchemeLight(String),
     Search(String),
+    ProfileFilter(String),
     StatusBar(bool),
     Padding(String),
     TabWidth(String),
@@ -139,6 +140,8 @@ pub struct State {
     pub vault: VaultForm,
     /// What is typed in the search box.
     pub search: String,
+    /// What is typed in the filter on the Profiles page.
+    pub profile_filter: String,
 }
 
 /// What is typed on the Vault page. Wiped when dropped.
@@ -171,6 +174,7 @@ impl State {
         Self {
             section: Section::Appearance,
             search: String::new(),
+            profile_filter: String::new(),
             raw: text_editor::Content::with_text(config_text),
             raw_error: None,
             vault: VaultForm {
@@ -216,7 +220,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         Msg::TabWidth(v) => config.window.tab_width = v.clone(),
         Msg::Padding(v) => config.terminal.padding = v.parse().unwrap_or(8).min(48),
         Msg::Language(l) => config.appearance.language = l.clone(),
-        Msg::Search(_) | Msg::Open(_) => {}
+        Msg::Search(_) | Msg::ProfileFilter(_) | Msg::Open(_) => {}
         Msg::SchemeLight(s) => {
             config.appearance.scheme_light = (s != FOLLOW_OFF).then(|| s.clone());
         }
@@ -1086,32 +1090,106 @@ fn page_for<'a>(
             col.into()
         }
         Section::Profiles => {
-            let mut col = Column::new().spacing(14).push(
-                text("Edit profiles in the config file under [profiles.<name>].")
-                    .size(12)
-                    .color(muted(fg)),
-            );
+            let query = state.profile_filter.trim().to_lowercase();
+            let shown = |name: &str, detail: &str| {
+                query.is_empty()
+                    || name.to_lowercase().contains(&query)
+                    || detail.to_lowercase().contains(&query)
+            };
+            let badge = |kind: &str| -> Element<'a, Msg> {
+                container(text(kind.to_uppercase()).size(11))
+                    .padding([2, 8])
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(Color { a: 0.12, ..fg })),
+                        border: Border {
+                            radius: crate::tokens::radius::SM.into(),
+                            ..Border::default()
+                        },
+                        ..container::Style::default()
+                    })
+                    .into()
+            };
+            let group_title = |title: String, folder: Icon| -> Element<'a, Msg> {
+                row![icon(folder, 14.0).color(muted(fg)), text(title).size(15)]
+                    .spacing(10)
+                    .align_y(iced::Center)
+                    .into()
+            };
+            let item = |name: String, detail: String, kind: String, default: bool| -> Element<'a, Msg> {
+                row![
+                    text(name).size(14),
+                    text(detail).size(12).color(muted(fg)),
+                    text(if default { crate::i18n::tr("default") } else { "" })
+                        .size(11)
+                        .color(muted(fg)),
+                    container(text("")).width(Fill),
+                    badge(&kind),
+                ]
+                .spacing(10)
+                .align_y(iced::Center)
+                .into()
+            };
+            let mut own: Vec<Element<'a, Msg>> = Vec::new();
             for (name, p) in &config.profiles {
-                let default = *name == config.default_profile;
-                col = col.push(column![
-                    row![
-                        text(name.as_str()).size(15),
-                        text(if default { "default" } else { "" })
-                            .size(12)
-                            .color(muted(fg)),
-                    ]
-                    .spacing(10),
-                    text(format!(
-                        "{}{}",
-                        p.kind,
-                        p.program
-                            .as_deref()
-                            .map_or(String::new(), |x| format!(" · {x}"))
-                    ))
-                    .size(12)
-                    .color(muted(fg)),
-                ]);
+                let detail = p
+                    .host
+                    .clone()
+                    .or_else(|| p.program.clone())
+                    .unwrap_or_default();
+                if shown(name, &detail) {
+                    own.push(item(
+                        name.clone(),
+                        detail,
+                        p.kind.clone(),
+                        *name == config.default_profile,
+                    ));
+                }
             }
+            let imported: Vec<Element<'a, Msg>> = extras
+                .ssh_hosts
+                .iter()
+                .filter(|h| shown(h, ""))
+                .map(|h| item(format!("{h} (.ssh/config)"), String::new(), "ssh".into(), false))
+                .collect();
+            let mut col = Column::new().spacing(12).push(
+                text_input(crate::i18n::tr("Filter"), &state.profile_filter)
+                    .on_input(Msg::ProfileFilter)
+                    .padding([8, 12]),
+            );
+            let mut list = Column::new().spacing(14);
+            list = list.push(group_title(crate::i18n::tr("Profiles").into(), Icon::Folder));
+            for e in own {
+                list = list.push(container(e).padding(iced::Padding::ZERO.left(26)));
+            }
+            if !imported.is_empty() {
+                list = list.push(group_title(
+                    crate::i18n::tr("Imported from .ssh/config").into(),
+                    Icon::Folder,
+                ));
+                for e in imported {
+                    list = list.push(container(e).padding(iced::Padding::ZERO.left(26)));
+                }
+            }
+            col = col.push(
+                container(list)
+                    .padding(16)
+                    .width(Fill)
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(Color { a: 0.06, ..fg })),
+                        border: Border {
+                            radius: crate::tokens::radius::MD.into(),
+                            ..Border::default()
+                        },
+                        ..container::Style::default()
+                    }),
+            );
+            col = col.push(
+                text(crate::i18n::tr(
+                    "Edit profiles in the config file under [profiles.<name>].",
+                ))
+                .size(12)
+                .color(muted(fg)),
+            );
             col.into()
         }
         Section::Vault => {
@@ -1499,6 +1577,7 @@ mod picture_tests {
             (Section::Appearance, "settings-appearance"),
             (Section::Terminal, "settings-terminal"),
             (Section::Window, "settings-window"),
+            (Section::Profiles, "settings-profiles"),
         ] {
             let path = std::path::Path::new(&out).join(name);
             assert!(render(section, true).matches_image(path).expect("write"));

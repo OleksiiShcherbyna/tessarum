@@ -4,6 +4,7 @@
 
 - Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).
+- Profiles page: filter box, a group for your profiles and one for hosts imported from `.ssh/config`, a kind badge on each row.
 - Program icon: a prompt chevron and cursor on a deep blue tile (`packaging/icon/tessarum.svg`, drawn for this project). The window and task bar use it; the Mac app bundle gets an .icns built from `packaging/macos/icon/icon-1024.png`; `packaging/icon/tessarum.ico` is ready for Windows packaging (not yet embedded in the .exe).
 - Settings pages have group headings; switches stay readable when off; tabs without a colour show a faint underline.
 - Settings rows are flat (title and hint left, control right, no boxes), closer to the reference.
