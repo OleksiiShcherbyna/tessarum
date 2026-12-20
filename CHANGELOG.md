@@ -4,6 +4,8 @@
 
 - Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).
+- Tabs are 200 pt wide and show the whole title; the three dots and the cross appear over its right end on hover, as in a browser. The tab menu gained "Save output to a file" and "Type into all panes".
+- Split dividers: an 8 pt gap with a thin rounded line that lights up under the pointer.
 - New commands (palette, `[keys]`, no-conflict defaults): `pane.maximize` (Ctrl+Shift+M or Cmd+Shift+M), `broadcast` typing to all panes of a tab (…+I), `fullscreen` (also F11), `export` the scrollback to a private text file under `exports/` in the config folder.
 - Tabs have one short fixed width (150 pt) in every width mode but "dynamic"; they no longer stretch across the strip.
 - Quick commands: `[[quick_commands]]` (name, one-line command, Enter or not). A lightbulb button in the pane bar opens them; Settings has a page to add and remove.

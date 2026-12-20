@@ -38,7 +38,7 @@ use zeroize::Zeroizing;
 const INITIAL_SIZE: Size = Size::new(960.0, 600.0);
 const TAB_BAR: f32 = 38.0;
 const SIDE_TABS: f32 = 190.0;
-const GAP: f32 = 4.0;
+const GAP: f32 = 8.0;
 /// Height of the strip above a connection pane.
 const CONN_BAR: f32 = 30.0;
 /// Space the macOS traffic lights take at the left of the merged title bar.
@@ -214,6 +214,7 @@ enum Msg {
     NewTab,
     ProfileMenu,
     Fullscreen,
+    DividerHover(Option<usize>),
     QuickMenu(PaneId),
     QuickRun(PaneId, usize),
     NewTabProfile(String),
@@ -316,6 +317,8 @@ enum TabAction {
     CloseRight,
     CloseLeft,
     CopyPath,
+    Export,
+    Broadcast,
     SplitColumns,
     SplitRows,
 }
@@ -367,7 +370,7 @@ fn shifted(bg: Color, amount: f32) -> Color {
 
 /// A button without chrome: transparent, with a soft highlight on hover. Used in the tab strip.
 /// Width of a tab in the horizontal strip.
-const TAB_WIDTH: f32 = 150.0;
+const TAB_WIDTH: f32 = 200.0;
 
 /// Colors offered for tabs.
 const TAB_COLORS: [(&str, &str); 7] = [
@@ -475,6 +478,8 @@ struct App {
     pending_paste: Option<PendingPaste>,
     search: Option<Search>,
     divider_drag: Option<DividerDrag>,
+    /// The divider under the pointer.
+    divider_hover: Option<usize>,
     tab_drag: Option<usize>,
     profile_menu: bool,
     /// What is typed in the profile picker.
@@ -591,6 +596,7 @@ impl App {
             pending_paste: None,
             search: None,
             divider_drag: None,
+            divider_hover: None,
             tab_drag: None,
             profile_menu: false,
             picker: String::new(),
@@ -1323,6 +1329,7 @@ impl App {
             Msg::DragWindow => return window::oldest().and_then(window::drag),
             Msg::TabMenu(i) => self.tab_menu = Some(i),
             Msg::CloseTabMenu => self.tab_menu = None,
+            Msg::DividerHover(h) => self.divider_hover = h,
             Msg::Fullscreen => {
                 let pane = self.workspace.active_tab().map(|t| t.active);
                 if let Some(pane) = pane {
@@ -2225,6 +2232,8 @@ impl App {
             return Task::none();
         };
         match action {
+            TabAction::Export => return self.command(pane, Command::ExportOutput),
+            TabAction::Broadcast => return self.command(pane, Command::Broadcast),
             TabAction::Close => return self.close_tabs(&[i]),
             TabAction::CloseOthers => {
                 return self.close_tabs(&(0..count).filter(|k| *k != i).collect::<Vec<_>>());
@@ -3081,7 +3090,7 @@ impl App {
             };
             let fade =
                 container(text(""))
-                    .width(28)
+                    .width(64)
                     .height(Fill)
                     .style(move |_| container::Style {
                         background: Some(Background::Gradient(
@@ -3100,44 +3109,56 @@ impl App {
             )
             .width(Fill)
             .clip(true);
-            label = label.push(
-                iced::widget::stack![
-                    title_text,
-                    container(fade).width(Fill).height(Fill).align_right(Fill)
-                ]
-                .width(if self.settings.config.window.tab_width == "dynamic" {
+            // Like a browser: the whole title shows; the dots and the cross are laid over its
+            // right end only while the pointer is on the tab (or it is the selected one), with
+            // the title fading out beneath them.
+            let tiny = |g: Icon, msg: Msg| -> Element<'_, Msg> {
+                button(icon(g, 10.0).center())
+                    .width(20)
+                    .height(20)
+                    .padding(0)
+                    .style(flat(fg))
+                    .on_press(msg)
+                    .into()
+            };
+            let mut layers: Vec<Element<'_, Msg>> = vec![title_text.into()];
+            if hovered || selected {
+                let mut controls = Row::new()
+                    .spacing(2)
+                    .push(tiny(Icon::Dots, Msg::TabMenu(i)));
+                if !tab.pinned {
+                    controls = controls.push(tiny(Icon::Close, Msg::CloseTab(i)));
+                }
+                layers.push(
+                    container(fade)
+                        .width(Fill)
+                        .height(Fill)
+                        .align_right(Fill)
+                        .into(),
+                );
+                layers.push(
+                    container(
+                        container(controls)
+                            .padding(iced::Padding::ZERO.left(4))
+                            .style(move |_| container::Style {
+                                background: Some(Background::Color(tab_bg)),
+                                ..container::Style::default()
+                            }),
+                    )
+                    .width(Fill)
+                    .height(Fill)
+                    .align_right(Fill)
+                    .center_y(Fill)
+                    .into(),
+                );
+            }
+            label = label.push(iced::widget::Stack::with_children(layers).width(
+                if self.settings.config.window.tab_width == "dynamic" {
                     Length::Shrink
                 } else {
                     Fill
-                }),
-            );
-            // Three dots (the tab menu) and a close cross, shown on hover or on the selected tab.
-            if !tab.pinned || hovered || selected {
-                let tiny = |g: Icon, msg: Msg| -> Element<'_, Msg> {
-                    button(icon(g, 10.0).center())
-                        .width(20)
-                        .height(20)
-                        .padding(0)
-                        .style(flat(fg))
-                        .on_press(msg)
-                        .into()
-                };
-                let controls: Element<'_, Msg> = if hovered || selected {
-                    row![
-                        tiny(Icon::Dots, Msg::TabMenu(i)),
-                        if tab.pinned {
-                            container(text("")).width(20).into()
-                        } else {
-                            tiny(Icon::Close, Msg::CloseTab(i))
-                        },
-                    ]
-                    .spacing(2)
-                    .into()
-                } else {
-                    container(text("")).width(42).into()
-                };
-                label = label.push(controls);
-            }
+                },
+            ));
             let accent: Option<Color> = tab.color.as_deref().and_then(parse_hex);
             // A short rounded line under the title, inset from the tab's edges.
             let bar = |c: Color| {
@@ -3423,13 +3444,16 @@ impl App {
         }
         col = col
             .push(line())
-            .push(item("Copy current path", TabAction::CopyPath));
+            .push(item("Copy current path", TabAction::CopyPath))
+            .push(line())
+            .push(item("Save output to a file", TabAction::Export))
+            .push(item("Type into all panes", TabAction::Broadcast));
         let menu = container(col)
             .padding(6)
             .width(230)
             .style(crate::tokens::raised);
-        // Roughly under the tab: the tabs share the width up to 220 each.
-        let tab_w = ((self.window.width - 200.0) / count.max(1) as f32).clamp(60.0, 220.0);
+        // Under the tab: every tab has the same width.
+        let tab_w = TAB_WIDTH;
         let left = match self.settings.config.window.tab_position {
             TabPosition::Top | TabPosition::Bottom => 90.0 + tab_w * index as f32,
             _ => SIDE_TABS,
@@ -3973,21 +3997,42 @@ impl App {
             }
         }
         let divider = look.divider;
+        let accent = crate::tokens::Tokens::for_background(look.bg).accent;
         for (i, d) in tab.root.dividers(area, GAP).into_iter().enumerate() {
             let interaction = match d.split {
                 Split::Columns => mouse::Interaction::ResizingHorizontally,
                 Split::Rows => mouse::Interaction::ResizingVertically,
             };
-            let bar = container(text(""))
-                .width(Length::Fixed(d.rect.w))
-                .height(Length::Fixed(d.rect.h))
+            // The gap is the hit area; a thin rounded line sits in its middle and lights up in the
+            // accent colour under the pointer or while dragging.
+            let lit = self.divider_hover == Some(i);
+            let colour = if lit { accent } else { divider };
+            let vertical_line = matches!(d.split, Split::Columns);
+            let line = container(text(""))
+                .width(if vertical_line {
+                    2.0
+                } else {
+                    d.rect.w.min(d.rect.w)
+                })
+                .height(if vertical_line { d.rect.h } else { 2.0 })
                 .style(move |_| container::Style {
-                    background: Some(Background::Color(divider)),
+                    background: Some(Background::Color(colour)),
+                    border: Border {
+                        radius: 1.0.into(),
+                        ..Border::default()
+                    },
                     ..container::Style::default()
                 });
+            let bar = container(line)
+                .width(Length::Fixed(d.rect.w))
+                .height(Length::Fixed(d.rect.h))
+                .center_x(Length::Fixed(d.rect.w))
+                .center_y(Length::Fixed(d.rect.h));
             layers.push(
                 pin(mouse_area(bar)
                     .on_press(Msg::DividerPress(i))
+                    .on_enter(Msg::DividerHover(Some(i)))
+                    .on_exit(Msg::DividerHover(None))
                     .interaction(interaction))
                 .x(d.rect.x)
                 .y(d.rect.y)
