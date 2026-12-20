@@ -36,6 +36,7 @@ pub enum Icon {
     Palette,
     Check,
     Highlighter,
+    Filter,
 }
 
 impl Icon {
@@ -69,6 +70,7 @@ impl Icon {
             Icon::Palette => '\u{f043}',
             Icon::Check => '\u{f00c}',
             Icon::Highlighter => '\u{f040}',
+            Icon::Filter => '\u{f0b0}',
         }
     }
 }

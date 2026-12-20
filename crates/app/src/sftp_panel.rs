@@ -7,14 +7,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use iced::widget::{Column, Row, button, column, container, row, scrollable, text, text_input};
+use iced::widget::{Column, Row, button, container, row, scrollable, text, text_input};
 use iced::{Background, Border, Color, Element, Fill, Length, Theme};
 use term_sftp::{Entry, Progress, SftpClient, human_size};
 
 use crate::icons::{Icon, icon};
 
-/// Width of the panel.
-pub const WIDTH: f32 = 340.0;
+/// The panel takes this share of the pane's height, at least `MIN_HEIGHT` points.
+pub const HEIGHT_SHARE: f32 = 0.5;
+pub const MIN_HEIGHT: f32 = 220.0;
 
 /// What the user can do in the panel.
 #[derive(Debug, Clone)]
@@ -28,6 +29,9 @@ pub enum Msg {
     CancelDelete,
     NewFolderInput(String),
     NewFolder,
+    NewFolderToggle,
+    FilterToggle,
+    FilterInput(String),
     Close,
 }
 
@@ -55,6 +59,12 @@ pub struct Panel {
     pub message: Option<String>,
     pub new_folder: String,
     pub confirm_delete: Option<String>,
+    /// The filter box is open.
+    pub filter_open: bool,
+    /// Only names containing this are listed.
+    pub filter: String,
+    /// The new folder box is open.
+    pub new_folder_open: bool,
 }
 
 impl Panel {
@@ -68,6 +78,9 @@ impl Panel {
             message: None,
             new_folder: String::new(),
             confirm_delete: None,
+            filter_open: false,
+            filter: String::new(),
+            new_folder_open: false,
         }
     }
 
@@ -129,18 +142,92 @@ fn small_button<'a>(i: Icon, fg: Color, msg: Msg) -> Element<'a, Msg> {
         .into()
 }
 
-/// Draws the panel.
+/// A time as `2026-12-20 18:17` (UTC), the way the file list shows it.
+pub fn format_time(secs: u64) -> String {
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    // Civil date from a day count (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}",
+        rem / 3600,
+        rem % 3600 / 60
+    )
+}
+
+/// Permissions as `drwxr-xr-x`.
+pub fn format_mode(is_dir: bool, is_link: bool, mode: u32) -> String {
+    let mut s = String::with_capacity(10);
+    s.push(if is_link {
+        'l'
+    } else if is_dir {
+        'd'
+    } else {
+        '-'
+    });
+    for shift in [6, 3, 0] {
+        let bits = (mode >> shift) & 7;
+        s.push(if bits & 4 != 0 { 'r' } else { '-' });
+        s.push(if bits & 2 != 0 { 'w' } else { '-' });
+        s.push(if bits & 1 != 0 { 'x' } else { '-' });
+    }
+    s
+}
+
+fn action<'a>(i: Icon, label: &'static str, fg: Color, msg: Msg) -> Element<'a, Msg> {
+    button(
+        row![icon(i, 12.0), text(crate::i18n::tr(label)).size(13)]
+            .spacing(6)
+            .align_y(iced::Center),
+    )
+    .padding([4, 8])
+    .style(move |_: &Theme, status| button::Style {
+        background: matches!(status, button::Status::Hovered)
+            .then(|| Background::Color(Color { a: 0.12, ..fg })),
+        text_color: Color { a: 0.85, ..fg },
+        border: Border {
+            radius: 5.0.into(),
+            ..Border::default()
+        },
+        ..button::Style::default()
+    })
+    .on_press(msg)
+    .into()
+}
+
+/// Draws the panel as a dock along the bottom of the pane.
 pub fn view<'a>(panel: &'a Panel, fg: Color, chrome: Color, height: f32) -> Element<'a, Msg> {
+    let accent = crate::tokens::Tokens::for_background(chrome).accent;
     let header = row![
-        small_button(Icon::ArrowUp, fg, Msg::Up),
-        small_button(Icon::Refresh, fg, Msg::Refresh),
-        text(panel.path.as_str())
-            .size(12)
-            .width(Fill)
-            .wrapping(iced::widget::text::Wrapping::None),
+        text("SFTP").size(14).color(accent).font(iced::Font {
+            weight: iced::font::Weight::Bold,
+            ..iced::Font::DEFAULT
+        }),
+        container(text("")).width(Fill),
+        action(Icon::Refresh, "Refresh", fg, Msg::Refresh),
+        action(Icon::Filter, "Filter", fg, Msg::FilterToggle),
+        action(Icon::Plus, "Create directory", fg, Msg::NewFolderToggle),
         small_button(Icon::Close, fg, Msg::Close),
     ]
-    .spacing(4)
+    .spacing(6)
+    .align_y(iced::Center);
+    let path = row![
+        small_button(Icon::ArrowUp, fg, Msg::Up),
+        text(panel.path.as_str())
+            .size(12)
+            .color(muted(fg))
+            .width(Fill)
+            .wrapping(iced::widget::text::Wrapping::None),
+    ]
+    .spacing(6)
     .align_y(iced::Center);
 
     let body: Element<'a, Msg> = match &panel.status {
@@ -153,8 +240,13 @@ pub fn view<'a>(panel: &'a Panel, fg: Color, chrome: Color, height: f32) -> Elem
             .color(crate::tokens::DANGER)
             .into(),
         Status::Ready => {
+            let needle = panel.filter.to_lowercase();
             let mut list = Column::new().spacing(1);
-            for e in &panel.entries {
+            for e in panel
+                .entries
+                .iter()
+                .filter(|e| needle.is_empty() || e.name.to_lowercase().contains(&needle))
+            {
                 let kind = if e.is_dir {
                     Icon::Folder
                 } else if e.is_symlink {
@@ -163,10 +255,11 @@ pub fn view<'a>(panel: &'a Panel, fg: Color, chrome: Color, height: f32) -> Elem
                     Icon::File
                 };
                 let name = e.name.clone();
+                let folder_tint = if e.is_dir { accent } else { muted(fg) };
                 let label = row![
-                    icon(kind, 13.0).color(muted(fg)).width(18),
+                    icon(kind, 14.0).color(folder_tint).width(22),
                     text(e.name.as_str())
-                        .size(13)
+                        .size(14)
                         .width(Fill)
                         .wrapping(iced::widget::text::Wrapping::None),
                     text(if e.is_dir {
@@ -174,14 +267,28 @@ pub fn view<'a>(panel: &'a Panel, fg: Color, chrome: Color, height: f32) -> Elem
                     } else {
                         human_size(e.size)
                     })
-                    .size(11)
-                    .color(muted(fg)),
+                    .size(12)
+                    .color(muted(fg))
+                    .width(70),
+                    text(e.modified.map(format_time).unwrap_or_default())
+                        .size(12)
+                        .color(muted(fg))
+                        .width(130),
+                    text(
+                        e.mode
+                            .map(|m| format_mode(e.is_dir, e.is_symlink, m))
+                            .unwrap_or_default()
+                    )
+                    .size(12)
+                    .font(iced::Font::MONOSPACE)
+                    .color(muted(fg))
+                    .width(90),
                 ]
-                .spacing(8)
+                .spacing(10)
                 .align_y(iced::Center);
                 let open = button(label)
                     .width(Fill)
-                    .padding([3, 6])
+                    .padding([6, 8])
                     .style(move |_: &Theme, status| button::Style {
                         background: matches!(status, button::Status::Hovered)
                             .then(|| Background::Color(Color { a: 0.08, ..fg })),
@@ -203,7 +310,7 @@ pub fn view<'a>(panel: &'a Panel, fg: Color, chrome: Color, height: f32) -> Elem
                 }
                 if panel.confirm_delete.as_deref() == Some(e.name.as_str()) {
                     line = line.push(
-                        button(text("Delete?").size(11))
+                        button(text(crate::i18n::tr("Delete?")).size(11))
                             .padding([3, 6])
                             .style(button::danger)
                             .on_press(Msg::ConfirmDelete(e.name.clone())),
@@ -239,35 +346,49 @@ pub fn view<'a>(panel: &'a Panel, fg: Color, chrome: Color, height: f32) -> Elem
             .color(muted(fg))
             .into(),
     };
-    let new_folder = row![
-        text_input(crate::i18n::tr("New folder"), &panel.new_folder)
-            .size(12)
-            .on_input(Msg::NewFolderInput)
-            .on_submit(Msg::NewFolder)
-            .width(Fill),
-        small_button(Icon::Plus, fg, Msg::NewFolder),
-    ]
-    .spacing(4)
-    .align_y(iced::Center);
+    let mut col = Column::new().spacing(8).height(Fill).push(header);
+    if panel.filter_open {
+        col = col.push(
+            text_input(crate::i18n::tr("Filter"), &panel.filter)
+                .size(13)
+                .on_input(Msg::FilterInput)
+                .padding([5, 8]),
+        );
+    }
+    if panel.new_folder_open {
+        col = col.push(
+            row![
+                text_input(crate::i18n::tr("New folder"), &panel.new_folder)
+                    .size(13)
+                    .on_input(Msg::NewFolderInput)
+                    .on_submit(Msg::NewFolder)
+                    .padding([5, 8])
+                    .width(Fill),
+                small_button(Icon::Plus, fg, Msg::NewFolder),
+            ]
+            .spacing(4)
+            .align_y(iced::Center),
+        );
+    }
+    col = col.push(path).push(body).push(status_line);
 
-    container(
-        column![header, body, new_folder, status_line]
-            .spacing(8)
-            .height(Fill),
-    )
-    .padding(10)
-    .width(Length::Fixed(WIDTH))
-    .height(Length::Fixed(height))
-    .style(move |_| container::Style {
-        background: Some(Background::Color(chrome)),
-        border: Border {
-            color: Color { a: 0.15, ..fg },
-            width: 1.0,
-            radius: 0.0.into(),
-        },
-        ..container::Style::default()
-    })
-    .into()
+    container(col)
+        .padding([10, 16])
+        .width(Fill)
+        .height(Length::Fixed(height))
+        .style(move |_| container::Style {
+            background: Some(Background::Color(Color {
+                a: 1.0,
+                ..crate::tokens::Tokens::for_background(chrome).surface_0
+            })),
+            border: Border {
+                color: Color { a: 0.15, ..fg },
+                width: 1.0,
+                radius: 0.0.into(),
+            },
+            ..container::Style::default()
+        })
+        .into()
 }
 
 #[cfg(test)]
@@ -308,6 +429,16 @@ mod tests {
             unique_path(dir.path(), ".hidden"),
             dir.path().join(".hidden (1)")
         );
+    }
+
+    #[test]
+    fn times_and_modes_are_shown_like_ls() {
+        assert_eq!(format_time(0), "1970-01-01 00:00");
+        assert_eq!(format_time(1_766_254_626), "2025-12-20 18:17");
+        assert_eq!(format_time(951_782_400), "2000-02-29 00:00");
+        assert_eq!(format_mode(true, false, 0o755), "drwxr-xr-x");
+        assert_eq!(format_mode(false, false, 0o640), "-rw-r-----");
+        assert_eq!(format_mode(false, true, 0o777), "lrwxrwxrwx");
     }
 
     #[test]

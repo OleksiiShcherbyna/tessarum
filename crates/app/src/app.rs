@@ -1901,6 +1901,14 @@ impl App {
                 });
             }
             P::NewFolderInput(t) => panel.new_folder = t,
+            P::NewFolderToggle => panel.new_folder_open = !panel.new_folder_open,
+            P::FilterToggle => {
+                panel.filter_open = !panel.filter_open;
+                if !panel.filter_open {
+                    panel.filter.clear();
+                }
+            }
+            P::FilterInput(t) => panel.filter = t,
             P::NewFolder => {
                 let name = std::mem::take(&mut panel.new_folder);
                 let name = name.trim().to_string();
@@ -3530,20 +3538,21 @@ impl App {
                 r
             };
             let r = if let Some(panel) = self.sftp.get(&id) {
-                let w = sftp_panel::WIDTH.min(r.w * 0.5);
+                let h = (r.h * sftp_panel::HEIGHT_SHARE)
+                    .max(sftp_panel::MIN_HEIGHT)
+                    .min(r.h * 0.8);
                 let fg = if luma(look.bg) > 0.5 {
                     Color::BLACK
                 } else {
                     Color::WHITE
                 };
                 layers.push(
-                    pin(sftp_panel::view(panel, fg, look.chrome, r.h)
-                        .map(move |m| Msg::Sftp(id, m)))
-                    .x(r.x + r.w - w)
-                    .y(r.y)
-                    .into(),
+                    pin(sftp_panel::view(panel, fg, look.chrome, h).map(move |m| Msg::Sftp(id, m)))
+                        .x(r.x)
+                        .y(r.y + r.h - h)
+                        .into(),
                 );
-                Rect::new(r.x, r.y, (r.w - w).max(1.0), r.h)
+                Rect::new(r.x, r.y, r.w, (r.h - h).max(1.0))
             } else {
                 r
             };
