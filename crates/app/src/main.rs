@@ -2,6 +2,7 @@
 #![cfg_attr(test, allow(clippy::expect_used))]
 
 mod app;
+mod i18n;
 mod icons;
 mod palette;
 mod persist;

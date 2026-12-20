@@ -10,6 +10,7 @@
       "default": {
         "font_family": "",
         "font_size": 14.0,
+        "language": "auto",
         "ligatures": true,
         "min_contrast": 1.0,
         "reduced_motion": false,
@@ -127,6 +128,11 @@
           "type": "number",
           "format": "float",
           "default": 14.0
+        },
+        "language": {
+          "description": "Interface language: `auto` (the system's), `en`, `ru` or `uk`.",
+          "type": "string",
+          "default": "auto"
         },
         "ligatures": {
           "description": "Draw ligatures such as `=>` and `!=`.",

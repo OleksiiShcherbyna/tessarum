@@ -40,7 +40,7 @@ impl Section {
     ];
 
     pub fn title(self) -> &'static str {
-        match self {
+        crate::i18n::tr(match self {
             Section::Application => "Application",
             Section::Appearance => "Appearance",
             Section::Terminal => "Terminal",
@@ -49,7 +49,7 @@ impl Section {
             Section::Profiles => "Profiles",
             Section::Vault => "Vault",
             Section::ConfigFile => "Config file",
-        }
+        })
     }
 
     /// The icon in the sidebar.
@@ -106,6 +106,7 @@ pub enum Msg {
     SchemeLight(String),
     Search(String),
     StatusBar(bool),
+    Language(String),
     Open(Section),
     VaultKeychain(bool),
     VaultAutolock(String),
@@ -180,6 +181,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
     match msg {
         Msg::Scheme(s) => config.appearance.scheme = s.clone(),
         Msg::StatusBar(v) => config.window.status_bar = *v,
+        Msg::Language(l) => config.appearance.language = l.clone(),
         Msg::Search(_) | Msg::Open(_) => {}
         Msg::SchemeLight(s) => {
             config.appearance.scheme_light = (s != FOLLOW_OFF).then(|| s.clone());
@@ -267,6 +269,11 @@ pub const INDEX: &[(Section, &str, &str)] = &[
         "Minimum contrast",
         "min_contrast readable",
     ),
+    (
+        Section::Appearance,
+        "Language",
+        "language locale russian ukrainian english",
+    ),
     (Section::Appearance, "Ligatures", "ligatures arrows"),
     (Section::Terminal, "Scrollback", "history lines buffer"),
     (
@@ -328,7 +335,8 @@ pub fn search(query: &str) -> Vec<(Section, &'static str)> {
     INDEX
         .iter()
         .filter(|(s, title, extra)| {
-            let hay = format!("{} {title} {extra}", s.title()).to_lowercase();
+            let hay =
+                format!("{} {title} {} {extra}", s.title(), crate::i18n::tr(title)).to_lowercase();
             words.iter().all(|w| hay.contains(w))
         })
         .map(|(s, t, _)| (*s, *t))
@@ -425,7 +433,7 @@ pub fn view<'a>(
     let Colors { chrome, bg, fg } = colors;
     let mut nav = Column::new().spacing(2).padding([20, 10]).width(222);
     nav = nav.push(
-        text_input("Search settings", &state.search)
+        text_input(crate::i18n::tr("Search settings"), &state.search)
             .on_input(Msg::Search)
             .size(13)
             .padding([6, 10]),
@@ -475,16 +483,18 @@ pub fn view<'a>(
         let mut col = Column::new().spacing(6);
         if found.is_empty() {
             col = col.push(
-                text("Nothing matches. Try a shorter word, or edit by key in Config file.")
-                    .size(13)
-                    .color(muted(fg)),
+                text(crate::i18n::tr(
+                    "Nothing matches. Try a shorter word, or edit by key in Config file.",
+                ))
+                .size(13)
+                .color(muted(fg)),
             );
         }
         for (section, title) in found {
             col = col.push(
                 button(
                     row![
-                        text(title).size(14).width(Fill),
+                        text(crate::i18n::tr(title)).size(14).width(Fill),
                         text(section.title()).size(12),
                     ]
                     .spacing(12),
@@ -614,6 +624,17 @@ fn page_for<'a>(
                     Msg::Contrast(-0.5),
                     Msg::Contrast(0.5)
                 ),
+            ),
+            setting(
+                fg,
+                "Language",
+                "The language of the interface. Auto follows the system.",
+                pick_list(
+                    vec!["auto".to_string(), "en".into(), "ru".into(), "uk".into()],
+                    Some(a.language.clone()),
+                    Msg::Language,
+                )
+                .width(120),
             ),
             setting(
                 fg,

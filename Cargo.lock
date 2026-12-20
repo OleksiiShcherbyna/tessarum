@@ -5266,6 +5266,7 @@ dependencies = [
  "dirs",
  "iced",
  "serde",
+ "sys-locale",
  "tempfile",
  "term-api",
  "term-config",

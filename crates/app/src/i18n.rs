@@ -1,0 +1,226 @@
+//! Interface languages: English (the source text), Russian and Ukrainian.
+//!
+//! The English text is the key. `tr("Scrollback")` gives the text in the language in use, or the
+//! English text when a translation is missing, so a new string never breaks the interface.
+
+use std::sync::atomic::{AtomicU8, Ordering};
+
+/// A language the interface can speak.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Lang {
+    En = 0,
+    Ru = 1,
+    Uk = 2,
+}
+
+static CURRENT: AtomicU8 = AtomicU8::new(0);
+
+/// The language for a setting value: `en`, `ru`, `uk`, or anything else for the system language.
+pub fn resolve(setting: &str) -> Lang {
+    match setting.trim().to_lowercase().as_str() {
+        "en" => Lang::En,
+        "ru" => Lang::Ru,
+        "uk" | "ua" => Lang::Uk,
+        _ => from_locale(&sys_locale::get_locale().unwrap_or_default()),
+    }
+}
+
+/// The language for a locale name such as `ru_RU.UTF-8` or `uk-UA`.
+pub fn from_locale(locale: &str) -> Lang {
+    let l = locale.to_lowercase();
+    if l.starts_with("ru") {
+        Lang::Ru
+    } else if l.starts_with("uk") {
+        Lang::Uk
+    } else {
+        Lang::En
+    }
+}
+
+/// Switches the interface language.
+pub fn set(lang: Lang) {
+    CURRENT.store(lang as u8, Ordering::Relaxed);
+}
+
+/// The language in use.
+pub fn current() -> Lang {
+    match CURRENT.load(Ordering::Relaxed) {
+        1 => Lang::Ru,
+        2 => Lang::Uk,
+        _ => Lang::En,
+    }
+}
+
+/// `(English, Russian, Ukrainian)`.
+const TABLE: &[(&str, &str, &str)] = &[
+    ("Application", "Приложение", "Застосунок"),
+    ("Appearance", "Оформление", "Оформлення"),
+    ("Terminal", "Терминал", "Термінал"),
+    ("Window", "Окно", "Вікно"),
+    ("Hotkeys", "Горячие клавиши", "Гарячі клавіші"),
+    ("Profiles", "Профили", "Профілі"),
+    ("Vault", "Сейф", "Сховище"),
+    ("Config file", "Файл настроек", "Файл налаштувань"),
+    (
+        "Search settings",
+        "Поиск по настройкам",
+        "Пошук у налаштуваннях",
+    ),
+    (
+        "Restore tabs on start",
+        "Восстанавливать вкладки при запуске",
+        "Відновлювати вкладки під час запуску",
+    ),
+    ("Reduce motion", "Уменьшить анимацию", "Зменшити анімацію"),
+    ("Color scheme", "Цветовая схема", "Кольорова схема"),
+    (
+        "Scheme in light mode",
+        "Схема в светлом режиме",
+        "Схема у світлому режимі",
+    ),
+    ("Font", "Шрифт", "Шрифт"),
+    ("Font size", "Размер шрифта", "Розмір шрифту"),
+    (
+        "Minimum contrast",
+        "Минимальный контраст",
+        "Мінімальний контраст",
+    ),
+    ("Ligatures", "Лигатуры", "Лігатури"),
+    ("Language", "Язык", "Мова"),
+    ("Scrollback", "История прокрутки", "Історія прокручування"),
+    (
+        "Copy on select",
+        "Копировать при выделении",
+        "Копіювати під час виділення",
+    ),
+    (
+        "Right click pastes",
+        "Правый клик вставляет",
+        "Правий клік вставляє",
+    ),
+    (
+        "Warn before risky paste",
+        "Предупреждать о рискованной вставке",
+        "Попереджати про ризиковану вставку",
+    ),
+    (
+        "Trim pasted text",
+        "Обрезать пробелы при вставке",
+        "Обрізати пробіли під час вставки",
+    ),
+    (
+        "Line breaks in paste become spaces",
+        "Переносы строк при вставке становятся пробелами",
+        "Переноси рядків під час вставки стають пробілами",
+    ),
+    ("Cursor shape", "Форма курсора", "Форма курсора"),
+    ("Blinking cursor", "Мигающий курсор", "Курсор, що блимає"),
+    ("Word separators", "Разделители слов", "Роздільники слів"),
+    (
+        "Tab bar position",
+        "Положение панели вкладок",
+        "Розташування панелі вкладок",
+    ),
+    ("Status bar", "Строка состояния", "Рядок стану"),
+    ("Lock after", "Блокировать через", "Блокувати через"),
+    (
+        "Use the system keychain",
+        "Использовать связку ключей системы",
+        "Використовувати зв'язку ключів системи",
+    ),
+    ("Save", "Сохранить", "Зберегти"),
+    (
+        "Reload from disk",
+        "Загрузить с диска",
+        "Завантажити з диска",
+    ),
+    ("Cancel", "Отмена", "Скасувати"),
+    ("Send", "Отправить", "Надіслати"),
+    ("Rename", "Переименовать", "Перейменувати"),
+    ("Reconnect", "Переподключить", "Перепідключити"),
+    ("Pin", "Закрепить", "Закріпити"),
+    ("Unpin", "Открепить", "Відкріпити"),
+    ("Ports", "Порты", "Порти"),
+    ("SFTP", "SFTP", "SFTP"),
+    ("No tabs", "Нет вкладок", "Немає вкладок"),
+    ("Settings", "Настройки", "Налаштування"),
+    (
+        "Nothing matches. Try a shorter word, or edit by key in Config file.",
+        "Ничего не найдено. Попробуйте короче или правьте по ключу в файле настроек.",
+        "Нічого не знайдено. Спробуйте коротше або правте за ключем у файлі налаштувань.",
+    ),
+];
+
+/// The text for `english` in the language in use.
+pub fn tr(english: &'static str) -> &'static str {
+    in_lang(current(), english)
+}
+
+/// The text for `english` in `lang`; the English text when there is no translation.
+pub fn in_lang(lang: Lang, english: &'static str) -> &'static str {
+    if lang == Lang::En {
+        return english;
+    }
+    match TABLE.iter().find(|(en, _, _)| *en == english) {
+        Some((_, ru, uk)) => match lang {
+            Lang::Ru => ru,
+            Lang::Uk => uk,
+            Lang::En => english,
+        },
+        None => english,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_are_unique_and_every_translation_is_filled_in() {
+        let mut seen = std::collections::HashSet::new();
+        for (en, ru, uk) in TABLE {
+            assert!(seen.insert(*en), "duplicate key {en}");
+            assert!(!ru.trim().is_empty() && !uk.trim().is_empty(), "{en}");
+        }
+    }
+
+    #[test]
+    fn translations_are_written_in_the_right_script() {
+        let cyr = |s: &str| s.chars().any(|c| ('\u{400}'..='\u{4ff}').contains(&c));
+        for (en, ru, uk) in TABLE {
+            if !matches!(*en, "SFTP" | "Font") {
+                assert!(cyr(ru) && cyr(uk), "{en}");
+            }
+        }
+        // Letters only Ukrainian has appear in the Ukrainian column and never in the Russian one.
+        assert!(
+            TABLE
+                .iter()
+                .any(|(_, _, uk)| uk.contains('і') || uk.contains('ї'))
+        );
+        assert!(
+            TABLE
+                .iter()
+                .all(|(_, ru, _)| !ru.contains(['і', 'ї', 'є', 'ґ']))
+        );
+    }
+
+    #[test]
+    fn a_missing_translation_falls_back_to_english() {
+        assert_eq!(in_lang(Lang::Ru, "Something new"), "Something new");
+        assert_eq!(in_lang(Lang::Ru, "Scrollback"), "История прокрутки");
+        assert_eq!(in_lang(Lang::Uk, "Scrollback"), "Історія прокручування");
+        assert_eq!(in_lang(Lang::En, "Scrollback"), "Scrollback");
+    }
+
+    #[test]
+    fn languages_are_picked_from_the_setting_or_the_locale() {
+        assert_eq!(resolve("ru"), Lang::Ru);
+        assert_eq!(resolve("UK"), Lang::Uk);
+        assert_eq!(resolve("en"), Lang::En);
+        assert_eq!(from_locale("ru_RU.UTF-8"), Lang::Ru);
+        assert_eq!(from_locale("uk-UA"), Lang::Uk);
+        assert_eq!(from_locale("de_DE"), Lang::En);
+    }
+}

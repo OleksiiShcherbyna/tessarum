@@ -436,6 +436,7 @@ impl App {
             }
             None => (Settings::default(), Vec::new()),
         };
+        crate::i18n::set(crate::i18n::resolve(&settings.config.appearance.language));
         let font = font_for(&settings.config.appearance.font_family);
         let (bindings, key_problems) = Bindings::from_config(&settings.config.keys);
         let mut all_problems = problems;
@@ -542,6 +543,9 @@ impl App {
     /// Applies freshly loaded settings to everything that is already open.
     fn apply_settings(&mut self, loaded: term_config::Loaded) {
         self.settings = loaded.settings;
+        crate::i18n::set(crate::i18n::resolve(
+            &self.settings.config.appearance.language,
+        ));
         self.problems = loaded.problems;
         let (bindings, key_problems) = Bindings::from_config(&self.settings.config.keys);
         self.bindings = bindings;
@@ -2853,9 +2857,12 @@ impl App {
             let open = self.sftp.contains_key(&id);
             r = r.push(
                 button(
-                    row![icon(Icon::Folder, 11.0), text("SFTP").size(12)]
-                        .spacing(6)
-                        .align_y(iced::Center),
+                    row![
+                        icon(Icon::Folder, 11.0),
+                        text(crate::i18n::tr("SFTP")).size(12)
+                    ]
+                    .spacing(6)
+                    .align_y(iced::Center),
                 )
                 .padding([3, 8])
                 .style(move |t: &Theme, s| {
@@ -2872,9 +2879,12 @@ impl App {
             let open = self.ports.contains_key(&id);
             r = r.push(
                 button(
-                    row![icon(Icon::Plug, 11.0), text("Ports").size(12)]
-                        .spacing(6)
-                        .align_y(iced::Center),
+                    row![
+                        icon(Icon::Plug, 11.0),
+                        text(crate::i18n::tr("Ports")).size(12)
+                    ]
+                    .spacing(6)
+                    .align_y(iced::Center),
                 )
                 .padding([3, 8])
                 .style(move |t: &Theme, s| {
@@ -2908,9 +2918,12 @@ impl App {
         if p.ended {
             r = r.push(
                 button(
-                    row![icon(Icon::Refresh, 11.0), text("Reconnect").size(12)]
-                        .spacing(6)
-                        .align_y(iced::Center),
+                    row![
+                        icon(Icon::Refresh, 11.0),
+                        text(crate::i18n::tr("Reconnect")).size(12)
+                    ]
+                    .spacing(6)
+                    .align_y(iced::Center),
                 )
                 .padding([3, 8])
                 .style(flat(fg))
@@ -2932,7 +2945,7 @@ impl App {
     fn panes_view(&self, size: Size) -> Element<'_, Msg> {
         let look = self.look();
         let Some(tab) = self.workspace.active_tab() else {
-            return center(text("No tabs")).into();
+            return center(text(crate::i18n::tr("No tabs"))).into();
         };
         let area = Rect::new(0.0, 0.0, size.width, size.height);
         let overlay = self.overlay_open() || self.profile_menu;

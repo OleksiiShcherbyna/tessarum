@@ -122,6 +122,8 @@ pub struct Appearance {
     pub reduced_motion: bool,
     /// Draw ligatures such as `=>` and `!=`.
     pub ligatures: bool,
+    /// Interface language: `auto` (the system's), `en`, `ru` or `uk`.
+    pub language: String,
 }
 
 impl Default for Appearance {
@@ -134,6 +136,7 @@ impl Default for Appearance {
             min_contrast: 1.0,
             reduced_motion: false,
             ligatures: true,
+            language: "auto".into(),
         }
     }
 }
