@@ -382,6 +382,8 @@ struct App {
     rename: Option<Rename>,
     /// A ZMODEM send waits for file paths: the pane and what is typed.
     zsend: Option<(PaneId, String)>,
+    /// Panes whose bell rang while their tab was in the background.
+    alerts: std::collections::HashSet<PaneId>,
     /// The notice on screen and since when, for hiding it.
     notice_seen: Option<(String, std::time::Instant)>,
     /// Panes with a ZMODEM transfer running, for the progress line.
@@ -466,6 +468,7 @@ impl App {
             settings_page: None,
             rename: None,
             zsend: None,
+            alerts: std::collections::HashSet::new(),
             notice_seen: None,
             transfers: std::collections::HashSet::new(),
             palette: None,
@@ -919,7 +922,16 @@ impl App {
                     self.reload();
                 }
             }
-            Msg::Session(_, SessionEvent::Bell) => {}
+            Msg::Session(pane, SessionEvent::Bell) => {
+                let visible = self
+                    .workspace
+                    .active_tab()
+                    .is_some_and(|t| t.root.panes().contains(&pane))
+                    && !self.settings_active;
+                if !visible {
+                    self.alerts.insert(pane);
+                }
+            }
             Msg::Session(pane, SessionEvent::Zmodem(term_core::ZmodemEvent::Finished(text))) => {
                 self.transfers.remove(&pane);
                 self.notice = Some(text);
@@ -2074,6 +2086,12 @@ impl App {
     }
 
     fn sync_title(&mut self) {
+        // Looking at a tab answers its bell.
+        if let Some(t) = self.workspace.active_tab() {
+            for p in t.root.panes() {
+                self.alerts.remove(&p);
+            }
+        }
         self.title = self
             .workspace
             .active_tab()
@@ -2529,6 +2547,20 @@ impl App {
             );
             if tab.pinned {
                 label = label.push(icon(Icon::Pin, 11.0).color(dim));
+            }
+            if !selected && tab.root.panes().iter().any(|p| self.alerts.contains(p)) {
+                // A dot: something rang the bell in this tab while you were elsewhere.
+                let dot = crate::tokens::Tokens::for_background(bg).accent;
+                label = label.push(container(text("")).width(8).height(8).style(move |_| {
+                    container::Style {
+                        background: Some(Background::Color(dot)),
+                        border: Border {
+                            radius: 4.0.into(),
+                            ..Border::default()
+                        },
+                        ..container::Style::default()
+                    }
+                }));
             }
             label = label.push(
                 text(title)
