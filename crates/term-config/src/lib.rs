@@ -6,6 +6,7 @@
 
 mod config;
 mod error;
+mod import;
 mod paths;
 mod scheme;
 mod secure;
@@ -13,6 +14,7 @@ mod settings;
 
 pub use config::{Appearance, Config, Issue, PluginRights, Profile, TabPosition, Terminal, Window};
 pub use error::{Error, Result};
+pub use import::{Imported, from_yaml as import_yaml};
 pub use paths::Paths;
 pub use scheme::{
     Scheme, builtin_schemes, import_alacritty, import_iterm, import_windows_terminal,

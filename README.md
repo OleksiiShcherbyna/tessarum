@@ -115,6 +115,10 @@ allow = ["notify"]           # terminal.write lets it type into the terminal
 
 Plugins run in a sandbox: no files, network or processes, 16 MB of memory, and a limit on work per call. The interface (exports `memory`, `alloc`, `init`, `on_command`; imports `register_command`, `log`, `send_text`, `notify` from the module `tessarum`) is described in `crates/term-plugin/src/lib.rs`.
 
+## Moving from another terminal
+
+`tessarum --import path/to/config.yaml` adds its profiles and shortcuts to your config. Passwords are not copied: put them in the vault (Settings, Vault) and refer to them with `vault_password`.
+
 ## Releases
 
 The `Release` workflow builds Windows, Linux and macOS (x86_64 and arm64), runs the tests on each, and publishes the files with checksums as a GitHub release. Run it from the Actions tab with a version, or push a tag such as `v0.1.0`. Versions below 1.0 are marked as pre-releases.
