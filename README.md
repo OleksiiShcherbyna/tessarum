@@ -115,6 +115,10 @@ allow = ["notify"]           # terminal.write lets it type into the terminal
 
 Plugins run in a sandbox: no files, network or processes, 16 MB of memory, and a limit on work per call. The interface (exports `memory`, `alloc`, `init`, `on_command`; imports `register_command`, `log`, `send_text`, `notify` from the module `tessarum`) is described in `crates/term-plugin/src/lib.rs`.
 
+## Releases
+
+The `Release` workflow builds Windows, Linux and macOS (x86_64 and arm64), runs the tests on each, and publishes the files with checksums as a GitHub release. Run it from the Actions tab with a version, or push a tag such as `v0.1.0`. Versions below 1.0 are marked as pre-releases.
+
 ## Credits
 
 Bundled fonts: Source Sans 3 (SIL OFL 1.1, Adobe) and Symbols Nerd Font Mono (Nerd Fonts project). See `crates/app/assets/fonts/NOTICE.txt`.
