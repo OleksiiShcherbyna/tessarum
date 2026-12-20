@@ -5333,6 +5333,7 @@ dependencies = [
  "dirs",
  "iced",
  "iced_test",
+ "png",
  "serde",
  "sys-locale",
  "tempfile",

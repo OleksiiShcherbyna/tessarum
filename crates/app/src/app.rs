@@ -47,6 +47,18 @@ const UI_FONT: Font = Font::with_name("Source Sans 3");
 const ACCENT: Color = Color::from_rgb(0.506, 0.635, 0.745);
 const MUTED: Color = Color::from_rgb(0.55, 0.57, 0.6);
 
+/// The program icon for the window and the task bar. A broken picture only means no icon.
+fn window_icon() -> Option<window::Icon> {
+    let data = include_bytes!("../../../packaging/icon/icon-256.png");
+    let mut reader = png::Decoder::new(std::io::Cursor::new(data.as_slice()))
+        .read_info()
+        .ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buf).ok()?;
+    buf.truncate(info.buffer_size());
+    window::icon::from_rgba(buf, info.width, info.height).ok()
+}
+
 pub fn run() -> iced::Result {
     iced::application(App::boot, App::update, App::view)
         .title(App::title)
@@ -59,6 +71,7 @@ pub fn run() -> iced::Result {
             size: INITIAL_SIZE,
             min_size: Some(Size::new(480.0, 280.0)),
             exit_on_close_request: false,
+            icon: window_icon(),
             #[cfg(target_os = "macos")]
             platform_specific: window::settings::PlatformSpecific {
                 title_hidden: true,
@@ -3804,6 +3817,11 @@ fn config_events(w: &ConfigWatch) -> impl iced::futures::Stream<Item = Msg> + us
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_program_icon_decodes() {
+        assert!(super::window_icon().is_some());
+    }
+
     #[test]
     fn failures_stay_on_screen_and_confirmations_go() {
         assert!(notice_is_error("Cannot save settings: disk full"));
