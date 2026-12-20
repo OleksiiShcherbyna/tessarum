@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 
 use russh_sftp::client::SftpSession;
+use russh_sftp::protocol::OpenFlags;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
 use tokio::runtime::Runtime;
 
@@ -278,7 +279,10 @@ impl SftpClient {
         })
     }
 
-    /// Copies a local file to the server as `remote_path`.
+    /// Copies a local file to the server as `remote_path`. The data goes to `remote_path.part`
+    /// first and is renamed when complete, so a half-sent file never sits under the real name. After
+    /// an interruption the part file stays and the next upload continues from it, provided its end
+    /// still matches the local file (a changed file starts over).
     pub fn upload(&self, local: &Path, remote_path: &str, progress: &Progress) -> Result<u64> {
         self.rt.block_on(async {
             let local_err = |source| Error::Local {
@@ -288,9 +292,49 @@ impl SftpClient {
             let mut src = tokio::fs::File::open(local).await.map_err(local_err)?;
             let total = src.metadata().await.map(|m| m.len()).unwrap_or(0);
             progress.total.store(total, Ordering::Relaxed);
-            let mut dst = self.session.create(remote_path).await.map_err(remote)?;
+            let part = format!("{remote_path}.part");
+            let have = self
+                .session
+                .metadata(part.as_str())
+                .await
+                .map(|m| m.len())
+                .unwrap_or(0);
+            let mut resume = false;
+            if have > 0 && have <= total {
+                let from = have.saturating_sub(RESUME_CHECK as u64);
+                let mut remote_tail = vec![0u8; (have - from) as usize];
+                let mut local_tail = vec![0u8; remote_tail.len()];
+                if let Ok(mut r) = self.session.open(part.as_str()).await {
+                    resume = r.seek(std::io::SeekFrom::Start(from)).await.is_ok()
+                        && r.read_exact(&mut remote_tail).await.is_ok();
+                }
+                if resume {
+                    src.seek(std::io::SeekFrom::Start(from))
+                        .await
+                        .map_err(local_err)?;
+                    src.read_exact(&mut local_tail).await.map_err(local_err)?;
+                    resume = remote_tail == local_tail;
+                }
+            }
+            let mut dst = if resume {
+                let mut f = self
+                    .session
+                    .open_with_flags(part.as_str(), OpenFlags::WRITE)
+                    .await
+                    .map_err(remote)?;
+                f.seek(std::io::SeekFrom::Start(have))
+                    .await
+                    .map_err(remote)?;
+                f
+            } else {
+                self.session.create(part.as_str()).await.map_err(remote)?
+            };
+            let mut moved = if resume { have } else { 0 };
+            src.seek(std::io::SeekFrom::Start(moved))
+                .await
+                .map_err(local_err)?;
+            progress.done.store(moved, Ordering::Relaxed);
             let mut buf = vec![0u8; CHUNK];
-            let mut moved = 0u64;
             loop {
                 let n = src.read(&mut buf).await.map_err(local_err)?;
                 if n == 0 {
@@ -301,6 +345,17 @@ impl SftpClient {
                 progress.done.store(moved, Ordering::Relaxed);
             }
             dst.shutdown().await.map_err(remote)?;
+            // A rename onto an existing file fails on many servers: clear the way first.
+            if self.session.metadata(remote_path).await.is_ok() {
+                self.session
+                    .remove_file(remote_path)
+                    .await
+                    .map_err(remote)?;
+            }
+            self.session
+                .rename(part.as_str(), remote_path)
+                .await
+                .map_err(remote)?;
             Ok(moved)
         })
     }

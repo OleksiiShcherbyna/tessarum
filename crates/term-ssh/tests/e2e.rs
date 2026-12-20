@@ -473,6 +473,29 @@ fn sftp_over_the_same_connection_lists_uploads_downloads_renames_and_removes() {
         progress.done.load(std::sync::atomic::Ordering::Relaxed),
         200_000
     );
+    assert!(
+        !std::path::Path::new(&format!("{remote_file}.part")).exists(),
+        "no part file is left after a finished upload"
+    );
+    // An interrupted upload continues from its part file ...
+    let big = dir.path().join("big.bin");
+    std::fs::write(&big, &pattern).expect("write");
+    let big_remote = term_sftp::join(&remote, "big.bin");
+    std::fs::write(format!("{big_remote}.part"), &pattern[..130_000]).expect("part");
+    sftp.upload(&big, &big_remote, &term_sftp::Progress::new())
+        .expect("resume upload");
+    assert_eq!(std::fs::read(&big_remote).expect("read"), pattern);
+    assert!(!std::path::Path::new(&format!("{big_remote}.part")).exists());
+    // ... a part that does not match starts over, and an existing file is replaced.
+    std::fs::write(format!("{big_remote}.part"), vec![0xEEu8; 130_000]).expect("part");
+    std::fs::write(&big, pattern.iter().rev().copied().collect::<Vec<u8>>()).expect("write");
+    sftp.upload(&big, &big_remote, &term_sftp::Progress::new())
+        .expect("restart upload");
+    assert_eq!(
+        std::fs::read(&big_remote).expect("read"),
+        pattern.iter().rev().copied().collect::<Vec<u8>>()
+    );
+    std::fs::remove_file(&big_remote).expect("cleanup");
     sftp.mkdir(&term_sftp::join(&remote, "Zdir"))
         .expect("mkdir");
     sftp.mkdir(&term_sftp::join(&remote, "adir"))
