@@ -339,6 +339,11 @@ impl Workspace {
         self.tabs.get(self.active)
     }
 
+    /// The active tab, to change its pane tree (resizing a divider).
+    pub fn active_tab_mut(&mut self) -> Option<&mut Tab> {
+        self.tabs.get_mut(self.active)
+    }
+
     /// The pane with focus in the active tab.
     pub fn active_pane(&self) -> Option<PaneId> {
         self.active_tab().map(|t| t.active)

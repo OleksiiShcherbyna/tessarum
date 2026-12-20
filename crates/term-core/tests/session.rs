@@ -221,3 +221,102 @@ fn cwd_follows_the_shell() {
     });
     assert_eq!(got.and_then(|p| p.canonicalize().ok()), Some(dir));
 }
+
+mod transports {
+    use std::io;
+    use std::sync::{Arc, Mutex};
+    use term_api::{OpenRequest, Registry, Transport};
+    use term_core::{LocalModule, Session, SessionConfig, SessionEvent};
+
+    /// A fake connection: serves fixed bytes, records what is written, then ends.
+    struct Scripted {
+        output: Mutex<Vec<u8>>,
+        written: Mutex<Vec<u8>>,
+        size: Mutex<(u16, u16)>,
+    }
+
+    impl Transport for Scripted {
+        fn read(&self, buf: &mut [u8]) -> io::Result<usize> {
+            let mut out = self.output.lock().expect("lock");
+            let n = out.len().min(buf.len());
+            buf[..n].copy_from_slice(&out[..n]);
+            out.drain(..n);
+            Ok(n)
+        }
+        fn write_all(&self, data: &[u8]) -> io::Result<()> {
+            self.written.lock().expect("lock").extend_from_slice(data);
+            Ok(())
+        }
+        fn resize(&self, cols: u16, rows: u16) -> io::Result<()> {
+            *self.size.lock().expect("lock") = (cols, rows);
+            Ok(())
+        }
+        fn close(&self) {}
+        fn exit_code(&self) -> Option<u32> {
+            Some(7)
+        }
+    }
+
+    #[test]
+    fn the_emulator_runs_on_any_transport() {
+        let t = Arc::new(Scripted {
+            output: Mutex::new(b"login: \x1b[1mroot\x1b[0m\r\n$ ".to_vec()),
+            written: Mutex::default(),
+            size: Mutex::new((0, 0)),
+        });
+        let config = SessionConfig {
+            cols: 30,
+            rows: 4,
+            ..SessionConfig::default()
+        };
+        let s = Session::with_transport(t.clone(), &config).expect("session");
+        let mut code = None;
+        while let Some(e) = s.wait_event(std::time::Duration::from_secs(5)) {
+            if let SessionEvent::Exited(c) = e {
+                code = c;
+                break;
+            }
+        }
+        assert_eq!(code, Some(7));
+        let snap = s.snapshot().expect("snapshot");
+        assert_eq!(snap.row_text(0), "login: root");
+        assert_eq!(snap.row_text(1), "$");
+        assert!(snap.cell(0, 7).expect("cell").attrs.bold);
+        s.write(b"ls\r").expect("write");
+        s.resize(50, 9).expect("resize");
+        assert_eq!(&*t.written.lock().expect("lock"), b"ls\r");
+        assert_eq!(*t.size.lock().expect("lock"), (50, 9));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_local_module_opens_shells_through_the_registry() {
+        let mut registry = Registry::new();
+        registry.load(&LocalModule).expect("load");
+        assert!(registry.kinds().any(|k| k.id == "local"));
+        assert!(registry.commands().any(|c| c.id == "local.new"));
+        let request = OpenRequest {
+            settings: "program = \"/bin/sh\"\nargs = [\"-c\", \"printf via-registry\"]"
+                .parse()
+                .expect("toml"),
+            cols: 40,
+            rows: 3,
+        };
+        let transport = registry.open("local", &request).expect("open");
+        let s = Session::with_transport(
+            transport,
+            &SessionConfig {
+                cols: 40,
+                rows: 3,
+                ..SessionConfig::default()
+            },
+        )
+        .expect("session");
+        while let Some(e) = s.wait_event(std::time::Duration::from_secs(5)) {
+            if matches!(e, SessionEvent::Exited(_)) {
+                break;
+            }
+        }
+        assert_eq!(s.snapshot().expect("snapshot").row_text(0), "via-registry");
+    }
+}

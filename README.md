@@ -2,7 +2,7 @@
 
 A fast, safe, good-looking terminal written in Rust. Tabs, panes, profiles, SSH, SFTP, serial, an encrypted vault, themes and WASM plugins, with no Electron, no Node.js and no WebView.
 
-**Status: M1 in progress.** `term-core` (PTY, emulator, snapshots) and the iced window with input, selection, scrollback and paste protection are in; vttest/vim/htop/tmux checks on a real screen are still to do. The feature checklist is in [docs/FEATURES.md](docs/FEATURES.md). See [docs/SPEC.md](docs/SPEC.md) for the plan, the stack, the security rules and the performance targets (cold start < 150 ms, < 80 MB with one tab, input latency < 16 ms).
+**Status: M1 done, M2 in progress.** `term-core` (PTY, emulator, snapshots) and the iced window with input, selection, scrollback and paste protection are in; vttest/vim/htop/tmux checks on a real screen are still to do. Targets: cold start < 150 ms, < 80 MB with one tab, input latency < 16 ms, `cat` of a large file within 20% of the fastest terminals.
 
 ## Build
 
@@ -31,9 +31,25 @@ It pulls, builds, quits the running Tessarum, replaces `/Applications/Tessarum.a
 
 Without a Mac: GitHub → Actions → **macOS app** → Run workflow; the `.dmg` appears under the run's Artifacts. The app is ad-hoc signed, so on first start use right click → Open.
 
+## Shortcuts
+
+| | macOS | Linux / Windows |
+|---|---|---|
+| New tab / close pane | Cmd+T / Cmd+W | Ctrl+Shift+T / Ctrl+Shift+W |
+| Split side by side / stacked | Cmd+D / Cmd+Shift+D | Ctrl+Shift+D / Ctrl+Shift+E |
+| Next / previous tab | Ctrl+Tab, Cmd+Shift+] / [ | Ctrl+Tab, Ctrl+Shift+Tab |
+| Tab 1..9 | Cmd+1..9 | Alt+1..9 |
+| Move focus between panes | Cmd+Alt+arrows | Ctrl+Shift+Alt+arrows |
+| Move tab | Cmd+Shift+Left/Right | Ctrl+Shift+PageUp/PageDown |
+| Find in scrollback | Cmd+F | Ctrl+Shift+F |
+| Copy / paste | Cmd+C / Cmd+V | Ctrl+Shift+C / Ctrl+Shift+V |
+| Scroll history | Shift+PageUp/PageDown | same |
+
+Tabs and panes are restored on start; run `tessarum --fresh` to ignore the saved session.
+
 ## Layout
 
-`term-core` (PTY, emulation) · `term-ui` · `term-ssh` · `term-sftp` · `term-serial` · `term-vault` · `term-config` · `term-plugin` · `app`. Dependencies point down only.
+Core, modules, plugins on one API (`term-api`): `term-core` (sessions, emulator, local shell) · `term-ui` (widget, keymap, panes) · `term-config` (private files) · `term-api` (transport and module interfaces) · modules to come: `term-ssh`, `term-serial`, `term-sftp`, `term-vault` · `term-plugin` (WASM) · `app`. Dependencies point down only.
 
 ## License
 

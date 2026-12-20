@@ -1,6 +1,7 @@
 //! Tessarum: a terminal window with one shell session (milestone M1).
 
 mod app;
+mod persist;
 
 fn main() -> iced::Result {
     tracing_subscriber::fmt()

@@ -9,6 +9,7 @@ use iced::{Color, Event, Font, Pixels, Point, Rectangle, Renderer, Size, Theme, 
 use term_core::{CursorShape, Rgb, Snapshot};
 
 use crate::input::{self, MouseButton};
+use crate::keymap::{self, Command};
 use crate::metrics::CellMetrics;
 use crate::selection::{Mode, Selection};
 
@@ -28,10 +29,10 @@ pub enum Message {
     Scroll(i32),
     /// The selection changed (`None` clears it).
     Select(Option<Selection>),
-    /// The user pressed the copy shortcut.
-    Copy,
-    /// The user pressed the paste shortcut.
-    Paste,
+    /// The user clicked this pane: give it focus.
+    Focus,
+    /// An application shortcut was pressed (new tab, split, copy, paste, ...).
+    Command(Command),
 }
 
 /// Draws a snapshot. Build one per frame from the application state.
@@ -48,6 +49,12 @@ pub struct TerminalView<'a> {
     pub cursor_color: Rgb,
     /// Selection highlight color.
     pub selection_color: Rgb,
+    /// This pane has keyboard focus.
+    pub focused: bool,
+    /// Search matches to highlight.
+    pub matches: &'a [term_core::Match],
+    /// The match search is on now.
+    pub current_match: Option<usize>,
 }
 
 #[derive(Default)]
@@ -165,17 +172,11 @@ impl Program<Message> for TerminalView<'_> {
                 ..
             }) => {
                 state.modifiers = *modifiers;
-                let shortcut = if cfg!(target_os = "macos") {
-                    modifiers.logo() && !modifiers.control()
-                } else {
-                    modifiers.control() && modifiers.shift()
-                };
-                if shortcut && let keyboard::Key::Character(c) = key {
-                    match c.to_lowercase().as_str() {
-                        "c" => return Some(Action::publish(Message::Copy).and_capture()),
-                        "v" => return Some(Action::publish(Message::Paste).and_capture()),
-                        _ => {}
-                    }
+                if !self.focused {
+                    return None;
+                }
+                if let Some(cmd) = keymap::lookup(key, *modifiers, cfg!(target_os = "macos")) {
+                    return Some(Action::publish(Message::Command(cmd)).and_capture());
                 }
                 let bytes = input::key_bytes(key, text.as_deref(), *modifiers, modes)?;
                 Some(Action::publish(Message::Input(bytes)).and_capture())
@@ -223,6 +224,9 @@ impl Program<Message> for TerminalView<'_> {
             }
             Event::Mouse(mouse::Event::ButtonPressed(b)) => {
                 let pos = cursor.position_in(bounds)?;
+                if !self.focused {
+                    return Some(Action::publish(Message::Focus).and_capture());
+                }
                 let (row, col) = self.cell_at(pos);
                 let button = button_of(*b)?;
                 if modes.mouse_report && !state.modifiers.shift() {
@@ -337,6 +341,33 @@ impl Program<Message> for TerminalView<'_> {
                     );
                 }
             }
+        }
+
+        // Search matches.
+        for (i, m) in self.matches.iter().enumerate() {
+            let row = m.line + snap.display_offset as i32;
+            let Ok(row) = usize::try_from(row) else {
+                continue;
+            };
+            if row >= snap.rows {
+                continue;
+            }
+            let current = self.current_match == Some(i);
+            frame.fill_rectangle(
+                Point::new(
+                    m.start_col as f32 * self.metrics.width,
+                    row as f32 * self.metrics.height,
+                ),
+                Size::new(
+                    (m.end_col - m.start_col + 1) as f32 * self.metrics.width,
+                    self.metrics.height,
+                ),
+                if current {
+                    Color::from_rgba8(0xf0, 0xc6, 0x74, 0.75)
+                } else {
+                    Color::from_rgba8(0xf0, 0xc6, 0x74, 0.28)
+                },
+            );
         }
 
         // Selection.

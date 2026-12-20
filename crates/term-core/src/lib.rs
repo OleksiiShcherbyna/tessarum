@@ -4,11 +4,13 @@
 //! `alacritty_terminal` emulator and hands out [`Snapshot`]s of the screen to draw.
 
 mod error;
+mod local;
 mod palette;
 mod session;
 mod snapshot;
 
 pub use error::{Error, Result};
+pub use local::{LocalConfig, LocalModule, LocalPty};
 pub use palette::{Palette, Rgb};
 pub use session::{MAX_MATCHES, Match, Session, SessionConfig, SessionEvent};
 pub use snapshot::{Attrs, Cell, Cursor, CursorShape, Modes, Snapshot};

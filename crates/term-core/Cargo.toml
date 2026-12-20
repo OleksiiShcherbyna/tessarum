@@ -14,5 +14,7 @@ workspace = true
 alacritty_terminal.workspace = true
 portable-pty.workspace = true
 sysinfo.workspace = true
+term-api.workspace = true
+toml.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

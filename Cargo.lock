@@ -2727,6 +2727,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "term-api"
+version = "0.0.1"
+dependencies = [
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
 name = "term-config"
 version = "0.0.1"
 dependencies = [
@@ -2743,7 +2751,9 @@ dependencies = [
  "alacritty_terminal",
  "portable-pty",
  "sysinfo",
+ "term-api",
  "thiserror 2.0.21",
+ "toml",
  "tracing",
 ]
 
@@ -2793,9 +2803,14 @@ name = "tessarum"
 version = "0.0.1"
 dependencies = [
  "iced",
+ "serde",
+ "tempfile",
+ "term-api",
+ "term-config",
  "term-core",
  "term-ui",
  "thiserror 2.0.21",
+ "toml",
  "tracing",
  "tracing-subscriber",
 ]

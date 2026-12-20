@@ -1,6 +1,5 @@
 //! A running program on a PTY, its emulator and its event stream.
 
-use std::io::{Read, Write};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -10,9 +9,10 @@ use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape as AShape, Processor};
-use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
+use term_api::Transport;
 
 use crate::error::{Error, Result};
+use crate::local::{LocalConfig, LocalPty};
 use crate::palette::{Palette, Rgb};
 use crate::snapshot::{Attrs, Cell, Cursor, CursorShape, Modes, Snapshot};
 
@@ -65,11 +65,9 @@ pub enum SessionEvent {
     Exited(Option<u32>),
 }
 
-type SharedWriter = Arc<Mutex<Box<dyn Write + Send>>>;
-
 #[derive(Clone)]
 struct Listener {
-    writer: SharedWriter,
+    transport: Arc<dyn Transport>,
     events: SyncSender<SessionEvent>,
 }
 
@@ -78,10 +76,7 @@ impl EventListener for Listener {
         // Called with the emulator locked: never block here.
         match event {
             Event::PtyWrite(text) => {
-                if let Ok(mut w) = self.writer.lock() {
-                    let _ = w.write_all(text.as_bytes());
-                    let _ = w.flush();
-                }
+                let _ = self.transport.write_all(text.as_bytes());
             }
             Event::Wakeup => {
                 let _ = self.events.try_send(SessionEvent::Wakeup);
@@ -130,27 +125,13 @@ pub struct Match {
     pub end_col: usize,
 }
 
-/// A terminal session. Dropping it kills the child process.
+/// A terminal session. Dropping it closes the connection (kills a local process).
 pub struct Session {
     term: Arc<Mutex<Term<Listener>>>,
-    writer: SharedWriter,
-    master: Mutex<Box<dyn MasterPty + Send>>,
-    child: Arc<Mutex<Box<dyn portable_pty::Child + Send + Sync>>>,
+    transport: Arc<dyn Transport>,
     events: Mutex<Receiver<SessionEvent>>,
     palette: Palette,
     reader: Option<JoinHandle<()>>,
-    pid: Option<u32>,
-}
-
-fn default_program() -> String {
-    if cfg!(windows) {
-        std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into())
-    } else {
-        std::env::var("SHELL")
-            .ok()
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "/bin/sh".into())
-    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> Result<MutexGuard<'_, T>> {
@@ -158,43 +139,22 @@ fn lock<T>(m: &Mutex<T>) -> Result<MutexGuard<'_, T>> {
 }
 
 impl Session {
-    /// Starts the program on a new PTY.
+    /// Starts a local program on a new PTY.
     pub fn spawn(config: SessionConfig) -> Result<Self> {
-        let size = PtySize {
-            rows: config.rows.max(1),
-            cols: config.cols.max(1),
-            pixel_width: 0,
-            pixel_height: 0,
+        let local = LocalConfig {
+            program: config.program.clone(),
+            args: config.args.clone(),
+            cwd: config.cwd.clone(),
+            env: config.env.clone(),
         };
-        let pair = native_pty_system()
-            .openpty(size)
-            .map_err(|e| Error::Pty(e.to_string()))?;
-        let program = config.program.clone().unwrap_or_else(default_program);
-        let mut cmd = CommandBuilder::new(&program);
-        cmd.args(&config.args);
-        if let Some(dir) = &config.cwd {
-            cmd.cwd(dir);
-        }
-        cmd.env("TERM", "xterm-256color");
-        cmd.env("COLORTERM", "truecolor");
-        for (k, v) in &config.env {
-            cmd.env(k, v);
-        }
-        let child = pair.slave.spawn_command(cmd).map_err(|e| Error::Spawn {
-            program: program.clone(),
-            reason: e.to_string(),
-        })?;
-        drop(pair.slave);
-        let mut reader = pair
-            .master
-            .try_clone_reader()
-            .map_err(|e| Error::Pty(e.to_string()))?;
-        let writer: SharedWriter = Arc::new(Mutex::new(
-            pair.master
-                .take_writer()
-                .map_err(|e| Error::Pty(e.to_string()))?,
-        ));
+        let transport = LocalPty::spawn(&local, config.cols, config.rows)?;
+        Self::with_transport(Arc::new(transport), &config)
+    }
 
+    /// Runs the emulator on any connection: local PTY, SSH, serial, telnet. Only the size,
+    /// scrollback and palette of `config` are used.
+    pub fn with_transport(transport: Arc<dyn Transport>, config: &SessionConfig) -> Result<Self> {
+        let (cols, rows) = (config.cols.max(1), config.rows.max(1));
         let (tx, events) = sync_channel(64);
         let term_config = Config {
             scrolling_history: config.scrollback,
@@ -202,29 +162,27 @@ impl Session {
             ..Config::default()
         };
         let listener = Listener {
-            writer: Arc::clone(&writer),
+            transport: Arc::clone(&transport),
             events: tx.clone(),
         };
         let term = Arc::new(Mutex::new(Term::new(
             term_config,
             &Size {
-                cols: usize::from(size.cols),
-                rows: usize::from(size.rows),
+                cols: usize::from(cols),
+                rows: usize::from(rows),
             },
             listener,
         )));
-        let pid = child.process_id();
-        let child = Arc::new(Mutex::new(child));
 
         let reader_term = Arc::clone(&term);
-        let reader_child = Arc::clone(&child);
+        let reader_transport = Arc::clone(&transport);
         let handle = std::thread::Builder::new()
-            .name("tessarum-pty-reader".into())
+            .name("tessarum-reader".into())
             .spawn(move || {
                 let mut parser: Processor = Processor::new();
                 let mut buf = vec![0u8; 64 * 1024];
                 loop {
-                    match reader.read(&mut buf) {
+                    match reader_transport.read(&mut buf) {
                         Ok(0) | Err(_) => break,
                         Ok(n) => {
                             let Ok(mut term) = reader_term.lock() else {
@@ -236,11 +194,7 @@ impl Session {
                         }
                     }
                 }
-                let code = reader_child
-                    .lock()
-                    .ok()
-                    .and_then(|mut c| c.wait().ok())
-                    .map(|s| s.exit_code());
+                let code = reader_transport.exit_code();
                 let _ = tx.send(SessionEvent::Wakeup);
                 let _ = tx.send(SessionEvent::Exited(code));
             })
@@ -248,35 +202,23 @@ impl Session {
 
         Ok(Self {
             term,
-            writer,
-            master: Mutex::new(pair.master),
-            child,
+            transport,
             events: Mutex::new(events),
-            palette: config.palette,
+            palette: config.palette.clone(),
             reader: Some(handle),
-            pid,
         })
     }
 
     /// Sends bytes to the program (keystrokes, pasted text).
     pub fn write(&self, bytes: &[u8]) -> Result<()> {
-        let mut w = lock(&self.writer)?;
-        w.write_all(bytes)?;
-        w.flush()?;
+        self.transport.write_all(bytes)?;
         Ok(())
     }
 
     /// Resizes the PTY and the emulator.
     pub fn resize(&self, cols: u16, rows: u16) -> Result<()> {
         let (cols, rows) = (cols.max(1), rows.max(1));
-        lock(&self.master)?
-            .resize(PtySize {
-                rows,
-                cols,
-                pixel_width: 0,
-                pixel_height: 0,
-            })
-            .map_err(|e| Error::Pty(e.to_string()))?;
+        self.transport.resize(cols, rows)?;
         lock(&self.term)?.resize(Size {
             cols: usize::from(cols),
             rows: usize::from(rows),
@@ -326,17 +268,9 @@ impl Session {
         Ok(term.bounds_to_string(start, end))
     }
 
-    /// Where the program is working now (the shell's current directory), if the system tells.
+    /// Where the program is working now (the shell's current directory), if known.
     pub fn cwd(&self) -> Option<std::path::PathBuf> {
-        use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-        let pid = Pid::from_u32(self.pid?);
-        let mut system = System::new().ok()?;
-        system.refresh_processes_specifics(
-            ProcessesToUpdate::Some(&[pid]),
-            true,
-            ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always),
-        );
-        system.process(pid)?.cwd().map(std::path::Path::to_path_buf)
+        self.transport.cwd()
     }
 
     /// Finds `query` in the scrollback and on screen, top to bottom. Matches never span lines.
@@ -520,9 +454,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        if let Ok(mut c) = self.child.lock() {
-            let _ = c.kill();
-        }
+        self.transport.close();
         // Do not join: the reader ends once the PTY closes, and Drop must not hang.
         drop(self.reader.take());
     }

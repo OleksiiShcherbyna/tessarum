@@ -1,0 +1,19 @@
+//! The contract between the core, built-in modules and plugins.
+//!
+//! * **Core** (`term-core`, `term-ui`, `app`): sessions, emulation, window.
+//! * **Modules** (local shell, SSH, serial, SFTP, vault, ...): each implements [`Module`] and
+//!   registers what it offers in the [`Registry`]. Built-in features use exactly this API.
+//! * **Plugins** (WASM, `term-plugin`): reach the same registry through a host that checks
+//!   permissions, so a plugin can do nothing a module could not, and nothing it was not granted.
+//!
+//! This crate has no UI and no I/O: only traits and plain data.
+
+#![cfg_attr(test, allow(clippy::expect_used))]
+
+mod error;
+mod module;
+mod transport;
+
+pub use error::{Error, Result};
+pub use module::{CommandSpec, Module, OpenRequest, ProfileKind, Registry};
+pub use transport::Transport;
