@@ -11,3 +11,4 @@
 - M2 step 1: `workspace` in `term-ui`: tabs and nested split panes as tested pure data (split, close, neighbour focus, dividers and ratios, tab moves, TOML save/load with validation).
 - M2: tabs and nested split panes in one window (drag dividers, drag tabs, keyboard shortcuts), scrollback search with highlights, session restore on start (layout and directories, saved with mode 0600 and checked when read).
 - Architecture: `term-api` (core -> modules -> plugins): any connection is a `Transport`; shells are opened through a module registry, so SSH, serial and telnet will plug in the same way.
+- M3 (config): settings schema with defaults and validation, errors that name file, line and column and say what is allowed; minimum-contrast helper (WCAG); six built-in color schemes and importers for Alacritty, Windows Terminal and iTerm2 files.

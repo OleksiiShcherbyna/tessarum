@@ -17,6 +17,9 @@ pub enum Error {
         /// The cause.
         source: std::io::Error,
     },
+    /// The file is not valid TOML or does not match the schema.
+    #[error("{0}")]
+    Parse(String),
     /// Other users can read or write the file.
     #[error("{path} has mode {mode:o}; it must not be accessible to others (run: chmod 600)")]
     Insecure {

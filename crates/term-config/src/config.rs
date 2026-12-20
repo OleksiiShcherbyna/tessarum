@@ -1,0 +1,386 @@
+//! The settings file: schema, defaults, validation and readable errors.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{Error, Result};
+
+/// Rewrites Rust type names in a serde message into words a user knows.
+fn plain_types(message: &str) -> String {
+    message
+        .replace("usize", "a positive whole number")
+        .replace("u64", "a positive whole number")
+        .replace("u32", "a positive whole number")
+        .replace("f32", "a number")
+        .replace("a boolean", "true or false")
+}
+
+/// One problem found in the config, with where it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Issue {
+    /// Dotted path, for example `terminal.scrollback`.
+    pub path: String,
+    /// What is wrong and what is allowed.
+    pub message: String,
+}
+
+impl std::fmt::Display for Issue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.path, self.message)
+    }
+}
+
+/// A saved way to open a tab.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Profile {
+    /// Kind of connection; matches a registered module (`local`, `ssh`, ...).
+    #[serde(default = "local")]
+    pub kind: String,
+    /// Program to run (local profiles). Empty: the login shell.
+    #[serde(default)]
+    pub program: Option<String>,
+    /// Arguments for the program.
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// Starting directory.
+    #[serde(default)]
+    pub cwd: Option<String>,
+    /// Extra environment variables.
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    /// Color scheme for this profile; the global one when empty.
+    #[serde(default)]
+    pub scheme: Option<String>,
+}
+
+fn local() -> String {
+    "local".into()
+}
+
+/// Look and fonts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Appearance {
+    /// Name of the color scheme.
+    pub scheme: String,
+    /// Font family; empty means the system monospace font.
+    pub font_family: String,
+    /// Font size in points.
+    pub font_size: f32,
+    /// Minimum contrast between text and its background (1 turns it off, 4.5 is the WCAG AA level).
+    pub min_contrast: f32,
+    /// Turn off animations.
+    pub reduced_motion: bool,
+    /// Draw ligatures such as `=>` and `!=`.
+    pub ligatures: bool,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            scheme: "dark".into(),
+            font_family: String::new(),
+            font_size: 14.0,
+            min_contrast: 1.0,
+            reduced_motion: false,
+            ligatures: true,
+        }
+    }
+}
+
+/// Terminal behaviour.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Terminal {
+    /// Lines of history kept per pane.
+    pub scrollback: usize,
+    /// Copy the selection as soon as the mouse is released.
+    pub copy_on_select: bool,
+    /// Right click pastes (PuTTY style).
+    pub right_click_paste: bool,
+    /// Ask before pasting text with control characters or several lines.
+    pub paste_warnings: bool,
+}
+
+impl Default for Terminal {
+    fn default() -> Self {
+        Self {
+            scrollback: 100_000,
+            copy_on_select: false,
+            right_click_paste: false,
+            paste_warnings: true,
+        }
+    }
+}
+
+/// Where the tab strip goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum TabPosition {
+    /// Above the terminal.
+    #[default]
+    Top,
+    /// Below the terminal.
+    Bottom,
+    /// Left side.
+    Left,
+    /// Right side.
+    Right,
+}
+
+/// Window behaviour.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct Window {
+    /// Tab strip position.
+    pub tab_position: TabPosition,
+    /// Restore tabs and panes when the app starts.
+    pub restore_session: Option<bool>,
+}
+
+/// The whole settings file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    /// Look and fonts.
+    pub appearance: Appearance,
+    /// Terminal behaviour.
+    pub terminal: Terminal,
+    /// Window behaviour.
+    pub window: Window,
+    /// Profile used by the "new tab" shortcut.
+    pub default_profile: String,
+    /// Saved profiles by name.
+    pub profiles: BTreeMap<String, Profile>,
+    /// Shortcut overrides: command id to key (`"split.columns" = "ctrl+shift+d"`).
+    pub keys: BTreeMap<String, String>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        let mut profiles = BTreeMap::new();
+        profiles.insert(
+            "shell".to_string(),
+            Profile {
+                kind: local(),
+                program: None,
+                args: Vec::new(),
+                cwd: None,
+                env: BTreeMap::new(),
+                scheme: None,
+            },
+        );
+        Self {
+            appearance: Appearance::default(),
+            terminal: Terminal::default(),
+            window: Window::default(),
+            default_profile: "shell".into(),
+            profiles,
+            keys: BTreeMap::new(),
+        }
+    }
+}
+
+impl Config {
+    /// Parses a settings file. Errors name the line and column and say what was expected.
+    /// `known_schemes` lists the color schemes that exist, for checking references.
+    pub fn parse(text: &str, file: &str, known_schemes: &[&str]) -> Result<Config> {
+        let config: Config = toml::from_str(text).map_err(|e| {
+            let place = e
+                .span()
+                .map(|s| {
+                    let before = &text[..s.start.min(text.len())];
+                    let line = before.matches('\n').count() + 1;
+                    let col = before.rsplit('\n').next().map_or(0, |l| l.chars().count()) + 1;
+                    format!("{file}:{line}:{col}: ")
+                })
+                .unwrap_or_else(|| format!("{file}: "));
+            Error::Parse(format!("{place}{}", plain_types(e.message())))
+        })?;
+        let mut config = config;
+        // A profile list written by the user adds to the built-in ones instead of replacing them.
+        for (name, profile) in Config::default().profiles {
+            config.profiles.entry(name).or_insert(profile);
+        }
+        let issues = config.validate(known_schemes);
+        if issues.is_empty() {
+            Ok(config)
+        } else {
+            Err(Error::Parse(
+                issues
+                    .iter()
+                    .map(|i| format!("{file}: {i}"))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ))
+        }
+    }
+
+    /// Checks values that parse fine but make no sense.
+    pub fn validate(&self, known_schemes: &[&str]) -> Vec<Issue> {
+        let mut out = Vec::new();
+        let mut bad = |path: &str, message: String| {
+            out.push(Issue {
+                path: path.into(),
+                message,
+            });
+        };
+        let a = &self.appearance;
+        if !(6.0..=72.0).contains(&a.font_size) {
+            bad(
+                "appearance.font_size",
+                format!("{} is out of range; use 6 to 72", a.font_size),
+            );
+        }
+        if !(1.0..=21.0).contains(&a.min_contrast) {
+            bad(
+                "appearance.min_contrast",
+                format!("{} is out of range; use 1 (off) to 21", a.min_contrast),
+            );
+        }
+        if !known_schemes.contains(&a.scheme.as_str()) {
+            bad(
+                "appearance.scheme",
+                format!(
+                    "no color scheme `{}`; available: {}",
+                    a.scheme,
+                    known_schemes.join(", ")
+                ),
+            );
+        }
+        if !(100..=1_000_000).contains(&self.terminal.scrollback) {
+            bad(
+                "terminal.scrollback",
+                format!(
+                    "{} is out of range; use 100 to 1000000 lines",
+                    self.terminal.scrollback
+                ),
+            );
+        }
+        if !self.profiles.contains_key(&self.default_profile) {
+            bad(
+                "default_profile",
+                format!(
+                    "no profile `{}`; defined: {}",
+                    self.default_profile,
+                    self.profiles.keys().cloned().collect::<Vec<_>>().join(", ")
+                ),
+            );
+        }
+        for (name, p) in &self.profiles {
+            if name.trim().is_empty() {
+                bad("profiles", "a profile needs a name".into());
+            }
+            if let Some(s) = &p.scheme
+                && !known_schemes.contains(&s.as_str())
+            {
+                bad(
+                    &format!("profiles.{name}.scheme"),
+                    format!(
+                        "no color scheme `{s}`; available: {}",
+                        known_schemes.join(", ")
+                    ),
+                );
+            }
+            if p.kind == "local"
+                && let Some(dir) = &p.cwd
+                && dir.is_empty()
+            {
+                bad(
+                    &format!("profiles.{name}.cwd"),
+                    "is empty; remove it or give a directory".into(),
+                );
+            }
+        }
+        out
+    }
+
+    /// Writes the settings as TOML.
+    pub fn to_toml(&self) -> std::result::Result<String, toml::ser::Error> {
+        toml::to_string_pretty(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCHEMES: &[&str] = &["dark", "light"];
+
+    #[test]
+    fn empty_file_gives_defaults_and_defaults_round_trip() {
+        let c = Config::parse("", "config.toml", SCHEMES).expect("defaults");
+        assert_eq!(c, Config::default());
+        let text = c.to_toml().expect("encode");
+        assert_eq!(
+            Config::parse(&text, "config.toml", SCHEMES).expect("decode"),
+            c
+        );
+    }
+
+    #[test]
+    fn partial_files_fill_in_the_rest() {
+        let c = Config::parse(
+            "[appearance]\nfont_size = 16\n[profiles.zsh]\nprogram = \"/bin/zsh\"\n",
+            "config.toml",
+            SCHEMES,
+        )
+        .expect("parse");
+        assert_eq!(c.appearance.font_size, 16.0);
+        assert_eq!(c.appearance.scheme, "dark");
+        assert_eq!(c.profiles["zsh"].program.as_deref(), Some("/bin/zsh"));
+        assert!(c.profiles.contains_key("shell"), "built-in profile stays");
+    }
+
+    #[test]
+    fn syntax_errors_name_line_and_column() {
+        let err = Config::parse(
+            "[terminal]\nscrollback = \"lots\"\n",
+            "config.toml",
+            SCHEMES,
+        )
+        .expect_err("wrong type")
+        .to_string();
+        assert!(err.starts_with("config.toml:2:"), "{err}");
+        assert!(err.contains("whole number"), "{err}");
+    }
+
+    #[test]
+    fn unknown_keys_are_reported_not_ignored() {
+        let err = Config::parse("[appearance]\nfont_sise = 12\n", "c.toml", SCHEMES)
+            .expect_err("typo")
+            .to_string();
+        assert!(
+            err.contains("font_sise") && err.contains("font_size"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn out_of_range_and_dangling_references_are_listed_together() {
+        let text = "default_profile = \"nope\"\n[appearance]\nfont_size = 500\nscheme = \"neon\"\n[terminal]\nscrollback = 5\n";
+        let err = Config::parse(text, "c.toml", SCHEMES)
+            .expect_err("invalid")
+            .to_string();
+        for needle in [
+            "appearance.font_size",
+            "appearance.scheme",
+            "terminal.scrollback",
+            "default_profile",
+        ] {
+            assert!(err.contains(needle), "missing {needle} in {err}");
+        }
+        assert!(err.contains("available: dark, light"));
+        assert_eq!(err.lines().count(), 4);
+    }
+
+    #[test]
+    fn profiles_check_their_scheme() {
+        let err = Config::parse("[profiles.x]\nscheme = \"ghost\"\n", "c.toml", SCHEMES)
+            .expect_err("bad scheme")
+            .to_string();
+        assert!(err.contains("profiles.x.scheme"), "{err}");
+    }
+}
