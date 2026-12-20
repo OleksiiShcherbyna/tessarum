@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `term-update`: the trust checks for automatic updates (Ed25519 signature on the manifest, newer version only so an old signed manifest cannot downgrade, SHA-256 of the downloaded file). Downloading and installing are not built yet, so the app does not update itself.
 - `cargo xtask deb` builds a Debian package (amd64 or arm64, assembled in Rust; `dpkg-deb` reads it). The `Build GUI` and `Release` workflows add the .deb on Linux.
 - Vault backup: Settings, Vault can export a copy under its own passphrase and import such a copy (existing entries are kept).
 - Telnet (`term-telnet`): profiles with `kind = "telnet"`, `host` and `port`. Negotiates server echo, window size and terminal type; refuses every other option. Plain text on the wire: use SSH where you can. `--import` now brings telnet profiles over too.

@@ -1,0 +1,17 @@
+[package]
+name = "term-update"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Checks that an update is genuine before it is used"
+
+[lints]
+workspace = true
+
+[dependencies]
+ed25519-dalek = "3"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11"
+thiserror.workspace = true

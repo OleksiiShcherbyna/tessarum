@@ -4794,6 +4794,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "term-update"
+version = "0.0.1"
+dependencies = [
+ "ed25519-dalek",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "term-vault"
 version = "0.0.1"
 dependencies = [
