@@ -61,6 +61,12 @@ pub struct TerminalView<'a> {
     pub right_click_paste: bool,
     /// Draw ligatures. Off uses plain per-character shaping.
     pub ligatures: bool,
+    /// Shape that replaces the one the program asks for; `None` keeps the program's.
+    pub cursor_shape: Option<CursorShape>,
+    /// False during the dark half of a blink.
+    pub cursor_on: bool,
+    /// Characters that end a word.
+    pub word_separators: &'a str,
     /// Search matches to highlight.
     pub matches: &'a [term_core::Match],
     /// The match search is on now.
@@ -115,9 +121,9 @@ impl TerminalView<'_> {
             ),
             Mode::Word => {
                 let is_word = |c: usize| {
-                    self.snapshot
-                        .cell(row, c)
-                        .is_some_and(|x| x.ch.is_alphanumeric() || "_-./~".contains(x.ch))
+                    self.snapshot.cell(row, c).is_some_and(|x| {
+                        !x.ch.is_whitespace() && !self.word_separators.contains(x.ch)
+                    })
                 };
                 let mut c = col;
                 if end {
@@ -481,10 +487,16 @@ impl Program<Message> for TerminalView<'_> {
         }
 
         // Cursor.
-        if let Some(cur) = snap.cursor {
+        if let Some(cur) = snap.cursor.filter(|_| self.cursor_on || !self.focused) {
             let (x, y) = (cur.col as f32 * m.width, cur.row as f32 * m.height);
             let c = color(self.cursor_color);
-            match cur.shape {
+            let shape = match (self.cursor_shape, cur.shape) {
+                (Some(forced), CursorShape::Block | CursorShape::Beam | CursorShape::Underline) => {
+                    forced
+                }
+                (_, own) => own,
+            };
+            match shape {
                 CursorShape::Block => {
                     frame.fill_rectangle(Point::new(x, y), Size::new(m.width, m.height), c);
                     if let Some(cell) = snap.cell(cur.row, cur.col)

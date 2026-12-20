@@ -144,6 +144,16 @@ pub struct Terminal {
     pub right_click_paste: bool,
     /// Ask before pasting text with control characters or several lines.
     pub paste_warnings: bool,
+    /// Cursor shape: `program` (what the running program asks for), `block`, `beam` or `underline`.
+    pub cursor: String,
+    /// Blink the cursor in the focused pane.
+    pub cursor_blink: bool,
+    /// Characters that end a word for double click selection (spaces always do).
+    pub word_separators: String,
+    /// Remove leading and trailing blank space from pasted text.
+    pub trim_paste: bool,
+    /// Turn line breaks in pasted text into spaces.
+    pub paste_newlines_as_spaces: bool,
 }
 
 impl Default for Terminal {
@@ -153,6 +163,11 @@ impl Default for Terminal {
             copy_on_select: false,
             right_click_paste: false,
             paste_warnings: true,
+            cursor: "program".into(),
+            cursor_blink: false,
+            word_separators: " ()[]{}'\"".into(),
+            trim_paste: true,
+            paste_newlines_as_spaces: false,
         }
     }
 }

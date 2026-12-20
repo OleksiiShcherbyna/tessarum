@@ -75,6 +75,7 @@ enum Msg {
     Term(PaneId, TermMessage),
     Session(PaneId, SessionEvent),
     Frame,
+    Blink,
     Resized(Size),
     Pasted(Option<String>),
     ConfirmPaste,
@@ -325,6 +326,7 @@ struct App {
     metrics: CellMetrics,
     window: Size,
     dirty: HashSet<PaneId>,
+    blink_on: bool,
     title: String,
     pending_paste: Option<PendingPaste>,
     search: Option<Search>,
@@ -396,6 +398,7 @@ impl App {
             panes: HashMap::new(),
             window: INITIAL_SIZE,
             dirty: HashSet::new(),
+            blink_on: true,
             title: "Tessarum".into(),
             pending_paste: None,
             search: None,
@@ -810,6 +813,7 @@ impl App {
                 }
                 self.save();
             }
+            Msg::Blink => self.blink_on = !self.blink_on,
             Msg::Frame => {
                 let dirty: Vec<PaneId> = self.dirty.iter().copied().collect();
                 for pane in dirty {
@@ -1660,6 +1664,7 @@ impl App {
     }
 
     fn paste(&mut self, pane: PaneId, text: &str) {
+        let text = &prepare_paste(text, &self.settings.config.terminal);
         let bracketed = self
             .panes
             .get(&pane)
@@ -2387,6 +2392,14 @@ impl App {
                 right_click_paste: t.right_click_paste,
                 middle_click_paste: true,
                 ligatures: self.settings.config.appearance.ligatures,
+                cursor_shape: match t.cursor.as_str() {
+                    "block" => Some(term_core::CursorShape::Block),
+                    "beam" => Some(term_core::CursorShape::Beam),
+                    "underline" => Some(term_core::CursorShape::Underline),
+                    _ => None,
+                },
+                cursor_on: self.blink_on || !t.cursor_blink,
+                word_separators: &t.word_separators,
                 matches,
                 current_match: current,
             };
@@ -2546,6 +2559,9 @@ impl App {
                 config_events,
             ));
         }
+        if self.settings.config.terminal.cursor_blink {
+            subs.push(iced::time::every(Duration::from_millis(530)).map(|_| Msg::Blink));
+        }
         if self.palette.is_some() {
             subs.push(iced::event::listen_with(|event, _, _| match event {
                 iced::Event::Keyboard(keyboard::Event::KeyPressed {
@@ -2677,6 +2693,17 @@ fn palette_view(p: &CommandPalette) -> Element<'_, Msg> {
         .center_x(Fill)
         .padding([TAB_BAR + 24.0, 0.0])
         .into()
+}
+
+/// Applies the paste settings: trims blank space around the text and, if asked, turns line breaks
+/// into spaces.
+fn prepare_paste(text: &str, t: &term_config::Terminal) -> String {
+    let text = if t.trim_paste { text.trim() } else { text };
+    if t.paste_newlines_as_spaces {
+        text.replace("\r\n", " ").replace(['\n', '\r'], " ")
+    } else {
+        text.to_string()
+    }
 }
 
 fn unlock_dialog(u: &Unlock) -> Element<'_, Msg> {
@@ -2835,4 +2862,19 @@ fn config_events(w: &ConfigWatch) -> impl iced::futures::Stream<Item = Msg> + us
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::prepare_paste;
+
+    #[test]
+    fn paste_settings_apply() {
+        let mut t = term_config::Terminal::default();
+        assert_eq!(prepare_paste("  ls -l\n", &t), "ls -l");
+        t.trim_paste = false;
+        assert_eq!(prepare_paste(" a\n", &t), " a\n");
+        t.paste_newlines_as_spaces = true;
+        assert_eq!(prepare_paste("a\r\nb\nc", &t), "a b c");
+    }
 }

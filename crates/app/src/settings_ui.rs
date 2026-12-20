@@ -68,6 +68,11 @@ pub enum Msg {
     CopyOnSelect(bool),
     RightClickPaste(bool),
     PasteWarnings(bool),
+    Cursor(String),
+    CursorBlink(bool),
+    WordSeparators(String),
+    TrimPaste(bool),
+    PasteNewlines(bool),
     RestoreSession(bool),
     Edit(text_editor::Action),
     SaveRaw,
@@ -163,6 +168,11 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         Msg::CopyOnSelect(v) => config.terminal.copy_on_select = *v,
         Msg::RightClickPaste(v) => config.terminal.right_click_paste = *v,
         Msg::PasteWarnings(v) => config.terminal.paste_warnings = *v,
+        Msg::Cursor(v) => config.terminal.cursor.clone_from(v),
+        Msg::CursorBlink(v) => config.terminal.cursor_blink = *v,
+        Msg::WordSeparators(v) => config.terminal.word_separators.clone_from(v),
+        Msg::TrimPaste(v) => config.terminal.trim_paste = *v,
+        Msg::PasteNewlines(v) => config.terminal.paste_newlines_as_spaces = *v,
         Msg::RestoreSession(v) => config.window.restore_session = Some(*v),
         // The page itself and the vault are handled by the window.
         _ => {}
@@ -360,6 +370,48 @@ pub fn view<'a>(
                 "Warn before risky paste",
                 "Ask first when the text has control characters or several lines.",
                 toggler(t.paste_warnings).on_toggle(Msg::PasteWarnings),
+            ),
+            setting(
+                fg,
+                "Trim pasted text",
+                "Remove blank space and the final line break around pasted text.",
+                toggler(t.trim_paste).on_toggle(Msg::TrimPaste),
+            ),
+            setting(
+                fg,
+                "Line breaks in paste become spaces",
+                "Keeps a pasted multi-line command on one line.",
+                toggler(t.paste_newlines_as_spaces).on_toggle(Msg::PasteNewlines),
+            ),
+            setting(
+                fg,
+                "Cursor shape",
+                "program keeps what the running program asks for.",
+                pick_list(
+                    vec![
+                        "program".to_string(),
+                        "block".into(),
+                        "beam".into(),
+                        "underline".into()
+                    ],
+                    Some(t.cursor.clone()),
+                    Msg::Cursor,
+                )
+                .width(140),
+            ),
+            setting(
+                fg,
+                "Blinking cursor",
+                "Blink the cursor in the focused pane.",
+                toggler(t.cursor_blink).on_toggle(Msg::CursorBlink),
+            ),
+            setting(
+                fg,
+                "Word separators",
+                "Characters that end a word when you double click. Spaces always do.",
+                text_input("", &t.word_separators)
+                    .on_input(Msg::WordSeparators)
+                    .width(200),
             ),
         ]
         .spacing(22)
@@ -593,6 +645,26 @@ mod tests {
             change(&mut c, &Msg::Contrast(-0.5));
         }
         assert_eq!(c.appearance.min_contrast, 1.0);
+    }
+
+    #[test]
+    fn terminal_settings_are_changed_by_their_messages() {
+        let mut c = Config::default();
+        change(&mut c, &Msg::Cursor("beam".into()));
+        change(&mut c, &Msg::CursorBlink(true));
+        change(&mut c, &Msg::WordSeparators(" ,".into()));
+        change(&mut c, &Msg::TrimPaste(false));
+        change(&mut c, &Msg::PasteNewlines(true));
+        let t = &c.terminal;
+        assert_eq!(
+            (
+                t.cursor.as_str(),
+                t.cursor_blink,
+                t.word_separators.as_str()
+            ),
+            ("beam", true, " ,")
+        );
+        assert!(!t.trim_paste && t.paste_newlines_as_spaces);
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Terminal settings: cursor shape (`program`, `block`, `beam`, `underline`), blinking cursor, word separators for double click, trim pasted text, turn line breaks in a paste into spaces. All are on the Settings, Terminal page and in `[terminal]`.
 - `tessarum --import config.yaml` brings profiles (local, SSH with keys and port forwards, serial) and shortcuts from another terminal's config. Saved passwords and its vault are never read; what was skipped is listed. Existing entries are kept.
 - Plugins (`term-plugin`, M7 first step): WebAssembly programs in the `plugins` folder add commands. No rights by default: no files, network or processes; memory capped at 16 MB; runaway loops are stopped; a crash is an error message, not a crash of the app. `terminal.write` and `notify` work only when both the plugin's manifest asks for them and `[plugins.<id>] allow` grants them.
 - Command palette (`Cmd+Shift+P`, `Ctrl+Shift+P`): every command, profile and plugin command in one searchable list.
