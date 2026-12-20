@@ -11,6 +11,8 @@ use iced::{Background, Border, Color, Element, Fill, Font, Length, Theme};
 use term_config::{Config, TabPosition};
 use term_ui::Command;
 
+use crate::icons::{Icon, icon};
+
 /// A sidebar section.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
@@ -160,11 +162,15 @@ fn setting<'a>(
 
 fn stepper<'a>(label: String, down: Msg, up: Msg) -> Element<'a, Msg> {
     row![
-        button(text("−").size(15).center()).width(30).on_press(down),
+        button(icon(Icon::Minus, 12.0).center())
+            .width(30)
+            .on_press(down),
         container(text(label).size(14).center())
             .width(56)
             .center_x(56),
-        button(text("+").size(15).center()).width(30).on_press(up),
+        button(icon(Icon::Plus, 12.0).center())
+            .width(30)
+            .on_press(up),
     ]
     .spacing(6)
     .align_y(iced::Center)

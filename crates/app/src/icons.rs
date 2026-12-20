@@ -1,0 +1,79 @@
+//! Interface icons. One set (Font Awesome, from the bundled symbols font) so every icon has the
+//! same style; no emoji anywhere in the interface.
+
+use iced::Font;
+use iced::widget::{Text, text};
+
+const FONT: Font = Font::with_name("Symbols Nerd Font Mono");
+
+/// The icons the interface uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Icon {
+    Gear,
+    Pin,
+    Plus,
+    Minus,
+    Close,
+    ChevronDown,
+    ArrowUp,
+    ArrowDown,
+}
+
+impl Icon {
+    /// The character in the symbols font.
+    pub const fn glyph(self) -> char {
+        match self {
+            Icon::Gear => '\u{f013}',
+            Icon::Pin => '\u{f08d}',
+            Icon::Plus => '\u{f067}',
+            Icon::Minus => '\u{f068}',
+            Icon::Close => '\u{f00d}',
+            Icon::ChevronDown => '\u{f078}',
+            Icon::ArrowUp => '\u{f062}',
+            Icon::ArrowDown => '\u{f063}',
+        }
+    }
+}
+
+/// An icon as text of the given size.
+pub fn icon<'a>(i: Icon, size: f32) -> Text<'a> {
+    text(i.glyph().to_string()).font(FONT).size(size)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn glyphs_are_distinct_private_use_characters() {
+        let all = [
+            Icon::Gear,
+            Icon::Pin,
+            Icon::Plus,
+            Icon::Minus,
+            Icon::Close,
+            Icon::ChevronDown,
+            Icon::ArrowUp,
+            Icon::ArrowDown,
+        ];
+        let mut seen = std::collections::HashSet::new();
+        for i in all {
+            assert!(seen.insert(i.glyph()));
+            // Font Awesome block; an emoji or ordinary symbol here would mean a wrong code.
+            assert!(('\u{f000}'..='\u{f2ff}').contains(&i.glyph()));
+        }
+    }
+
+    #[test]
+    fn the_interface_source_has_no_emoji() {
+        for file in [include_str!("app.rs"), include_str!("settings_ui.rs")] {
+            let bad: Vec<char> = file
+                .chars()
+                .filter(
+                    |c| matches!(*c as u32, 0x1F000..=0x1FAFF | 0x2600..=0x27BF | 0x2B00..=0x2BFF),
+                )
+                .collect();
+            assert!(bad.is_empty(), "emoji or symbol characters: {bad:?}");
+        }
+    }
+}

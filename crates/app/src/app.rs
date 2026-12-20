@@ -27,6 +27,7 @@ use term_ui::paste_guard::{self, Warning};
 use term_ui::workspace::{Closed, PaneId, Rect, Split, TabId, Workspace};
 use term_ui::{Bindings, CellMetrics, Message as TermMessage, Selection, TerminalView};
 
+use crate::icons::{Icon, icon};
 use crate::persist::Saved;
 use crate::settings_ui;
 
@@ -1163,7 +1164,7 @@ impl App {
         let body = container(
             row![
                 scrollable(text(lines.join("\n")).size(13)).height(Length::Shrink),
-                button(text("×").size(13))
+                button(icon(Icon::Close, 11.0).center())
                     .style(button::text)
                     .on_press(Msg::DismissNotice),
             ]
@@ -1210,7 +1211,7 @@ impl App {
                     .center(),
             );
             if tab.pinned {
-                label = label.push(text("📌").size(11));
+                label = label.push(icon(Icon::Pin, 11.0).color(dim));
             }
             label = label.push(
                 text(title)
@@ -1222,7 +1223,7 @@ impl App {
             // The close button shows on hover or on the selected tab; pinned tabs have none.
             if !tab.pinned && (hovered || selected) {
                 label = label.push(
-                    button(text("×").size(16))
+                    button(icon(Icon::Close, 11.0).center())
                         .padding([0, 6])
                         .style(flat(fg))
                         .on_press(Msg::CloseTab(i)),
@@ -1299,7 +1300,7 @@ impl App {
                     .size(13)
                     .color(if selected { fg } else { Color { a: 0.7, ..fg } })
                     .width(Fill),
-                button(text("×").size(16))
+                button(icon(Icon::Close, 11.0).center())
                     .padding([0, 6])
                     .style(flat(fg))
                     .on_press(Msg::CloseSettings),
@@ -1338,20 +1339,20 @@ impl App {
                     .into(),
             );
         }
-        let gear = button(text("⚙").size(17).center())
+        let gear = button(icon(Icon::Gear, 15.0).center())
             .width(32)
             .height(28)
             .padding(0)
             .style(flat(fg))
             .on_press(Msg::OpenSettings);
         let controls = row![
-            button(text("+").size(20).center())
+            button(icon(Icon::Plus, 13.0).center())
                 .width(30)
                 .height(28)
                 .padding(0)
                 .style(flat(fg))
                 .on_press(Msg::NewTab),
-            button(text("⌄").size(16).center())
+            button(icon(Icon::ChevronDown, 11.0).center())
                 .width(24)
                 .height(28)
                 .padding(0)
@@ -1570,8 +1571,8 @@ impl App {
                     .on_submit(Msg::SearchNext)
                     .width(220),
                 text(count).size(13).width(70),
-                button(text("↑").size(13)).on_press(Msg::SearchPrev),
-                button(text("↓").size(13)).on_press(Msg::SearchNext),
+                button(icon(Icon::ArrowUp, 12.0).center()).on_press(Msg::SearchPrev),
+                button(icon(Icon::ArrowDown, 12.0).center()).on_press(Msg::SearchNext),
                 button(text("Aa").size(13))
                     .style(if s.case_sensitive {
                         button::primary
@@ -1593,7 +1594,7 @@ impl App {
                         button::secondary
                     })
                     .on_press(Msg::SearchRegex),
-                button(text("×").size(13))
+                button(icon(Icon::Close, 11.0).center())
                     .style(button::text)
                     .on_press(Msg::SearchClose),
             ]

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Icons: one consistent set (Font Awesome glyphs from the bundled symbols font) replaces emoji and text symbols in the tab strip, search bar and settings; a test keeps emoji out of the interface code.
 - Settings page as a tab (gear button, `Cmd+,` / `Ctrl+Shift+,`): sidebar with Application, Appearance, Terminal, Window, Hotkeys, Profiles and Config file. Changes apply at once and are saved to `config.toml`; the raw editor checks the text before saving and shows errors inline.
 - Look: macOS title bar merged with the tab strip (traffic lights inside, empty space drags the window), tab strip darker than the terminal, flat hover buttons, theme built from the colour scheme, bundled UI font (Source Sans 3) and a symbols font so Powerline and icon glyphs show instead of boxes; Menlo/Consolas as default terminal fonts.
 - Search: whole-word and regular-expression modes next to case; an invalid pattern is reported instead of silently finding nothing.

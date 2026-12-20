@@ -1,6 +1,7 @@
 //! Tessarum: a terminal window with one shell session (milestone M1).
 
 mod app;
+mod icons;
 mod persist;
 mod settings_ui;
 
