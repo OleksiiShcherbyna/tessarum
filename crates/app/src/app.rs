@@ -418,7 +418,10 @@ impl App {
         let mut registry = Registry::new();
         let mut notice = None;
         if let Err(e) = registry.load(&LocalModule) {
-            notice = Some(format!("Cannot load the shell module: {e}"));
+            notice = Some(crate::i18n::trf(
+                "Cannot load the shell module: {}",
+                &[&e.to_string()],
+            ));
         }
         let paths = Paths::default_location()
             .inspect_err(|e| tracing::warn!(%e, "no config directory; nothing will be saved"))
@@ -426,13 +429,22 @@ impl App {
         if let Some(p) = &paths
             && let Err(e) = registry.load(&term_ssh::SshModule::new(p.known_hosts()))
         {
-            notice = Some(format!("Cannot load the SSH module: {e}"));
+            notice = Some(crate::i18n::trf(
+                "Cannot load the SSH module: {}",
+                &[&e.to_string()],
+            ));
         }
         if let Err(e) = registry.load(&term_serial::SerialModule) {
-            notice = Some(format!("Cannot load the serial module: {e}"));
+            notice = Some(crate::i18n::trf(
+                "Cannot load the serial module: {}",
+                &[&e.to_string()],
+            ));
         }
         if let Err(e) = registry.load(&term_telnet::TelnetModule) {
-            notice = Some(format!("Cannot load the telnet module: {e}"));
+            notice = Some(crate::i18n::trf(
+                "Cannot load the telnet module: {}",
+                &[&e.to_string()],
+            ));
         }
         let (settings, problems) = match &paths {
             Some(p) => {
@@ -769,7 +781,10 @@ impl App {
     fn new_tab(&mut self, profile: &str, cwd: Option<PathBuf>) {
         let (_, pane) = self.workspace.open_tab(profile);
         if let Err(e) = self.spawn_pane(pane, profile, cwd) {
-            self.notice = Some(format!("Cannot open `{profile}`: {e}"));
+            self.notice = Some(crate::i18n::trf(
+                "Cannot open `{}`: {}",
+                &[profile, &e.to_string()],
+            ));
             self.workspace.close_pane(pane);
         }
         self.search = None;
@@ -782,7 +797,10 @@ impl App {
             return;
         };
         if let Err(e) = self.spawn_pane(pane, &profile, cwd) {
-            self.notice = Some(format!("Cannot open `{profile}`: {e}"));
+            self.notice = Some(crate::i18n::trf(
+                "Cannot open `{}`: {}",
+                &[&profile, &e.to_string()],
+            ));
             self.workspace.close_pane(pane);
         }
         self.search = None;
@@ -1257,7 +1275,9 @@ impl App {
                 {
                     // Dropping the vault wipes its secrets from memory.
                     self.vault = None;
-                    self.notice = Some("The vault was locked after a period of no use.".into());
+                    self.notice = Some(
+                        crate::i18n::tr("The vault was locked after a period of no use.").into(),
+                    );
                 }
             }
             Msg::CloseRequested => return self.quit(),
@@ -1379,12 +1399,20 @@ impl App {
         match self.settings.config.to_toml() {
             Ok(text) => {
                 if let Err(e) = term_config::write_private(&paths.config(), &text) {
-                    self.notice = Some(format!("Cannot save settings: {e}"));
+                    self.notice = Some(crate::i18n::trf(
+                        "Cannot save settings: {}",
+                        &[&e.to_string()],
+                    ));
                     return;
                 }
                 self.reload();
             }
-            Err(e) => self.notice = Some(format!("Cannot save settings: {e}")),
+            Err(e) => {
+                self.notice = Some(crate::i18n::trf(
+                    "Cannot save settings: {}",
+                    &[&e.to_string()],
+                ))
+            }
         }
     }
 
@@ -1838,7 +1866,7 @@ impl App {
                 if let Some(path) = self.panes.get(&pane).and_then(|p| p.session.cwd()) {
                     return clipboard::write(path.display().to_string());
                 }
-                self.notice = Some("This tab does not know its folder.".into());
+                self.notice = Some(crate::i18n::tr("This tab does not know its folder.").into());
             }
             TabAction::Rename | TabAction::SplitColumns | TabAction::SplitRows => {
                 self.settings_active = false;
@@ -1907,7 +1935,10 @@ impl App {
                 if let Some(profile) = self.panes.get(&pane).map(|p| p.profile.clone())
                     && let Err(e) = self.spawn_pane(pane, &profile, None)
                 {
-                    self.notice = Some(format!("Cannot reconnect `{profile}`: {e}"));
+                    self.notice = Some(crate::i18n::trf(
+                        "Cannot reconnect `{}`: {}",
+                        &[&profile, &e.to_string()],
+                    ));
                 }
             }
         }

@@ -365,6 +365,56 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Насколько плотен обычный текст и насколько плотен жирный.",
         "Наскільки щільний звичайний текст і наскільки щільний жирний.",
     ),
+    (
+        "Cannot load the shell module: {}",
+        "Не удалось загрузить модуль оболочки: {}",
+        "Не вдалося завантажити модуль оболонки: {}",
+    ),
+    (
+        "Cannot load the SSH module: {}",
+        "Не удалось загрузить модуль SSH: {}",
+        "Не вдалося завантажити модуль SSH: {}",
+    ),
+    (
+        "Cannot load the serial module: {}",
+        "Не удалось загрузить модуль последовательного порта: {}",
+        "Не вдалося завантажити модуль послідовного порту: {}",
+    ),
+    (
+        "Cannot load the telnet module: {}",
+        "Не удалось загрузить модуль telnet: {}",
+        "Не вдалося завантажити модуль telnet: {}",
+    ),
+    (
+        "Cannot open `{}`: {}",
+        "Не удалось открыть `{}`: {}",
+        "Не вдалося відкрити `{}`: {}",
+    ),
+    (
+        "The vault was locked after a period of no use.",
+        "Сейф заблокирован после периода бездействия.",
+        "Сховище заблоковано після періоду бездіяльності.",
+    ),
+    (
+        "Cannot save settings: {}",
+        "Не удалось сохранить настройки: {}",
+        "Не вдалося зберегти налаштування: {}",
+    ),
+    (
+        "This tab does not know its folder.",
+        "Эта вкладка не знает свою папку.",
+        "Ця вкладка не знає свою теку.",
+    ),
+    (
+        "Cannot reconnect `{}`: {}",
+        "Не удалось переподключить `{}`: {}",
+        "Не вдалося перепідключити `{}`: {}",
+    ),
+    (
+        "The other side waits for a file (ZMODEM); sending is not available yet",
+        "Другая сторона ждёт файл (ZMODEM)",
+        "Інша сторона чекає файл (ZMODEM)",
+    ),
     ("Save", "Сохранить", "Зберегти"),
     (
         "Reload from disk",
@@ -391,6 +441,24 @@ const TABLE: &[(&str, &str, &str)] = &[
 /// The text for `english` in the language in use.
 pub fn tr(english: &'static str) -> &'static str {
     in_lang(current(), english)
+}
+
+/// Like [`tr`] for a text with blanks: each `{}` is filled with the next of `args`, in order.
+pub fn trf(english: &'static str, args: &[&str]) -> String {
+    let mut out = String::new();
+    let mut rest = tr(english);
+    for a in args {
+        match rest.split_once("{}") {
+            Some((head, tail)) => {
+                out.push_str(head);
+                out.push_str(a);
+                rest = tail;
+            }
+            None => break,
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// The text for `english` in `lang`; the English text when there is no translation.
@@ -447,6 +515,25 @@ mod tests {
         for (_, title, _) in crate::settings_ui::INDEX {
             assert!(TABLE.iter().any(|(en, _, _)| en == title), "{title}");
         }
+    }
+
+    #[test]
+    fn blanks_are_the_same_in_every_language_and_trf_fills_them() {
+        for (en, ru, uk) in TABLE {
+            let n = en.matches("{}").count();
+            assert_eq!(ru.matches("{}").count(), n, "{en}");
+            assert_eq!(uk.matches("{}").count(), n, "{en}");
+        }
+        set(Lang::Ru);
+        assert_eq!(
+            trf("Cannot open `{}`: {}", &["a", "boom"]),
+            "Не удалось открыть `a`: boom"
+        );
+        set(Lang::En);
+        assert_eq!(
+            trf("Cannot open `{}`: {}", &["a", "boom"]),
+            "Cannot open `a`: boom"
+        );
     }
 
     #[test]
