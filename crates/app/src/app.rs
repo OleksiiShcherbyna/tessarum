@@ -504,7 +504,7 @@ impl App {
             iced::theme::Palette {
                 background: look.bg,
                 text: fg,
-                primary: settings_ui::ACCENT,
+                primary: crate::tokens::Tokens::for_background(look.bg).accent,
                 success: Color::from_rgb8(0x5c, 0xb8, 0x5c),
                 warning: Color::from_rgb8(0xf0, 0xad, 0x4e),
                 danger: Color::from_rgb8(0xd9, 0x53, 0x4f),
@@ -521,10 +521,19 @@ impl App {
             .settings
             .scheme_for(&self.settings.config.default_profile)
             .background);
-        Look {
-            bg,
-            chrome: darken(bg, 0.3),
-            divider: shifted(bg, 0.12),
+        let t = crate::tokens::Tokens::for_background(bg);
+        if t.matches(bg) {
+            Look {
+                bg,
+                chrome: t.surface_1,
+                divider: t.border_default,
+            }
+        } else {
+            Look {
+                bg,
+                chrome: darken(bg, 0.3),
+                divider: shifted(bg, 0.12),
+            }
         }
     }
 

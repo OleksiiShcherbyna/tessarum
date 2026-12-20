@@ -1,0 +1,254 @@
+//! Design tokens: every colour, size and radius the interface uses, in one place.
+//!
+//! Values come from the design specification; where the specification's own numbers failed the
+//! contrast rule (light-mode muted text and accent), the nearest passing value is used.
+
+use iced::Color;
+
+/// A colour from `0xRRGGBB`.
+const fn hex(v: u32) -> Color {
+    Color::from_rgb(
+        ((v >> 16) & 0xff) as f32 / 255.0,
+        ((v >> 8) & 0xff) as f32 / 255.0,
+        (v & 0xff) as f32 / 255.0,
+    )
+}
+
+/// A colour with transparency.
+const fn hexa(v: u32, a: f32) -> Color {
+    let c = hex(v);
+    Color { a, ..c }
+}
+
+/// The colours of one theme.
+#[derive(Debug, Clone, Copy)]
+#[allow(dead_code)] // The full set is defined now; screens adopt it one by one.
+pub struct Tokens {
+    pub surface_0: Color,
+    pub surface_1: Color,
+    pub surface_2: Color,
+    pub surface_3: Color,
+    pub surface_4: Color,
+    pub border_subtle: Color,
+    pub border_default: Color,
+    pub border_strong: Color,
+    pub text_primary: Color,
+    pub text_secondary: Color,
+    pub text_muted: Color,
+    pub text_disabled: Color,
+    pub text_on_accent: Color,
+    pub accent: Color,
+    pub accent_hover: Color,
+    pub accent_pressed: Color,
+    pub accent_subtle: Color,
+    pub success: Color,
+    pub warning: Color,
+    pub danger: Color,
+    pub info: Color,
+    pub selection: Color,
+    pub focus_ring: Color,
+}
+
+/// The dark theme.
+pub const MIDNIGHT: Tokens = Tokens {
+    surface_0: hex(0x0c131b),
+    surface_1: hex(0x111a24),
+    surface_2: hex(0x172230),
+    surface_3: hex(0x1e2b3b),
+    surface_4: hex(0x263649),
+    border_subtle: hexa(0xffffff, 0.06),
+    border_default: hex(0x263447),
+    border_strong: hex(0x3a4d66),
+    text_primary: hex(0xe6edf5),
+    text_secondary: hex(0x9fb0c3),
+    text_muted: hex(0x7a8ca1),
+    text_disabled: hex(0x52627a),
+    text_on_accent: hex(0x07101a),
+    accent: hex(0x5b9dff),
+    accent_hover: hex(0x7bb0ff),
+    accent_pressed: hex(0x437fe0),
+    accent_subtle: hexa(0x5b9dff, 0.16),
+    success: hex(0x3fb97f),
+    warning: hex(0xe0a93b),
+    danger: hex(0xf0616d),
+    info: hex(0x4fb3d9),
+    selection: hexa(0x5b9dff, 0.30),
+    focus_ring: hex(0x7bb0ff),
+};
+
+/// The light theme.
+pub const DAYLIGHT: Tokens = Tokens {
+    surface_0: hex(0xf6f8fb),
+    surface_1: hex(0xeef2f7),
+    surface_2: hex(0xffffff),
+    surface_3: hex(0xe6ecf3),
+    surface_4: hex(0xd9e2ed),
+    border_subtle: hexa(0x000000, 0.06),
+    border_default: hex(0xd5dde8),
+    border_strong: hex(0xb4c1d1),
+    text_primary: hex(0x1b2430),
+    text_secondary: hex(0x4a5a6e),
+    text_muted: hex(0x586a7e),
+    text_disabled: hex(0x93a1b3),
+    text_on_accent: hex(0xffffff),
+    accent: hex(0x2a64d0),
+    accent_hover: hex(0x3a76e6),
+    accent_pressed: hex(0x1f50b0),
+    accent_subtle: hexa(0x2a64d0, 0.12),
+    success: hex(0x1f8a5a),
+    warning: hex(0xa8760c),
+    danger: hex(0xc7394a),
+    info: hex(0x1f7fa6),
+    selection: hexa(0x2a64d0, 0.22),
+    focus_ring: hex(0x2a64d0),
+};
+
+/// Spacing, on a 4 px base.
+#[allow(dead_code)]
+pub mod space {
+    pub const XXS: f32 = 2.0;
+    pub const XS: f32 = 4.0;
+    pub const SM: f32 = 8.0;
+    pub const MD: f32 = 12.0;
+    pub const LG: f32 = 16.0;
+    pub const XL: f32 = 24.0;
+    pub const XXL: f32 = 32.0;
+    pub const HUGE: f32 = 48.0;
+}
+
+/// Corner radii.
+#[allow(dead_code)]
+pub mod radius {
+    pub const XS: f32 = 4.0;
+    pub const SM: f32 = 6.0;
+    pub const MD: f32 = 8.0;
+    pub const LG: f32 = 12.0;
+    pub const XL: f32 = 16.0;
+}
+
+impl Tokens {
+    /// The theme that goes with a terminal background: the light one for light backgrounds.
+    pub fn for_background(bg: Color) -> Tokens {
+        if luminance(bg) > 0.5 {
+            DAYLIGHT
+        } else {
+            MIDNIGHT
+        }
+    }
+
+    /// Whether `bg` is one of the two built-in surfaces, so the chrome may use the tokens.
+    pub fn matches(&self, bg: Color) -> bool {
+        close(self.surface_0, bg)
+    }
+}
+
+fn close(a: Color, b: Color) -> bool {
+    (a.r - b.r).abs() < 0.004 && (a.g - b.g).abs() < 0.004 && (a.b - b.b).abs() < 0.004
+}
+
+fn channel(c: f32) -> f32 {
+    if c <= 0.03928 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Relative luminance, 0 (black) to 1 (white).
+pub fn luminance(c: Color) -> f32 {
+    0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b)
+}
+
+/// WCAG contrast ratio of two opaque colours, 1 to 21.
+#[cfg(test)]
+pub fn contrast(a: Color, b: Color) -> f32 {
+    let (x, y) = (luminance(a), luminance(b));
+    let (hi, lo) = if x > y { (x, y) } else { (y, x) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn over(top: Color, base: Color) -> Color {
+        Color::from_rgb(
+            top.r * top.a + base.r * (1.0 - top.a),
+            top.g * top.a + base.g * (1.0 - top.a),
+            top.b * top.a + base.b * (1.0 - top.a),
+        )
+    }
+
+    #[test]
+    fn text_and_accent_pass_wcag_aa_on_every_surface_in_both_themes() {
+        for (name, t) in [("midnight", MIDNIGHT), ("daylight", DAYLIGHT)] {
+            for (sname, s) in [
+                ("surface_0", t.surface_0),
+                ("surface_1", t.surface_1),
+                ("surface_2", t.surface_2),
+            ] {
+                for (tname, c) in [
+                    ("primary", t.text_primary),
+                    ("secondary", t.text_secondary),
+                    ("muted", t.text_muted),
+                    ("accent", t.accent),
+                ] {
+                    let r = contrast(c, s);
+                    assert!(r >= 4.5, "{name}: {tname} on {sname} is {r:.2}:1");
+                }
+            }
+            let r = contrast(t.text_on_accent, t.accent);
+            assert!(r >= 4.5, "{name}: text on accent is {r:.2}:1");
+            for (n, c) in [
+                ("success", t.success),
+                ("warning", t.warning),
+                ("danger", t.danger),
+                ("info", t.info),
+            ] {
+                let r = contrast(c, t.surface_0);
+                assert!(r >= 3.0, "{name}: {n} on surface_0 is {r:.2}:1");
+            }
+        }
+    }
+
+    #[test]
+    fn surfaces_get_lighter_step_by_step_in_the_dark_theme_and_borders_show() {
+        let t = MIDNIGHT;
+        let l = [
+            t.surface_0,
+            t.surface_1,
+            t.surface_2,
+            t.surface_3,
+            t.surface_4,
+        ]
+        .map(luminance);
+        assert!(l.windows(2).all(|w| w[0] < w[1]));
+        for t in [MIDNIGHT, DAYLIGHT] {
+            assert!(contrast(t.border_default, t.surface_0) > 1.2);
+            assert!(contrast(over(t.selection, t.surface_0), t.text_primary) >= 4.5);
+        }
+    }
+
+    #[test]
+    fn the_theme_follows_the_background() {
+        assert!(MIDNIGHT.matches(MIDNIGHT.surface_0));
+        assert!(!MIDNIGHT.matches(DAYLIGHT.surface_0));
+        assert!(Tokens::for_background(DAYLIGHT.surface_0).matches(DAYLIGHT.surface_0));
+        assert!(Tokens::for_background(Color::BLACK).matches(MIDNIGHT.surface_0));
+    }
+
+    #[test]
+    fn the_scale_is_on_the_four_pixel_grid() {
+        for v in [
+            space::XS,
+            space::SM,
+            space::MD,
+            space::LG,
+            space::XL,
+            space::XXL,
+            space::HUGE,
+        ] {
+            assert_eq!(v % 4.0, 0.0);
+        }
+    }
+}

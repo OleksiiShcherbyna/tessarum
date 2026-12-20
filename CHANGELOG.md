@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Design tokens (`tokens.rs`): the Midnight (dark) and Daylight (light) colour sets, spacing on a 4 px grid and corner radii from the design specification, with tests that every text and accent pair passes WCAG AA. The built-in `dark` and `light` schemes now use these backgrounds, and the tab strip, dividers and accent follow them. Other schemes keep the old derived chrome.
 - Light theme that follows the system: `[appearance] scheme_light = "light"` (Settings, Appearance, Scheme in light mode) is used while the system is in light mode, and switches live when it changes. A profile's own scheme still wins.
 - Config versioning: `version = 1` in `config.toml` (optional; missing means current). A file with a newer version is refused with a clear message instead of being half understood; the place for upgrades of older files is in place for the first format change.
 - JSON Schema of `config.toml` in `schema/tessarum.schema.json` (`tessarum --schema` prints it; a test keeps the file current). Point an editor's TOML support at it to get completion and checks.

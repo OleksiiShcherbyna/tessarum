@@ -8,6 +8,7 @@ mod persist;
 mod ports_panel;
 mod settings_ui;
 mod sftp_panel;
+mod tokens;
 
 fn main() -> iced::Result {
     tracing_subscriber::fmt()
