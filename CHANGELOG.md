@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- SSH (`term-ssh`, M4 first step): profiles with `kind = "ssh"` (`host`, `user`, `port`, `identity`, `agent`). Strict host keys: a new host shows its fingerprint and asks, a changed key is refused. Keys from the SSH agent and key files (with passphrase prompt), then password; everything is typed into the terminal, nothing is stored. Trusted hosts go to Tessarum's own `known_hosts`; `~/.ssh/known_hosts` is read but never written. Tested against an SSH server started inside the tests.
 - Rename a tab (`Cmd+R`, `Ctrl+Shift+R`; an empty name restores the automatic one) and reopen the last closed tab (`Cmd+Shift+T`, `Ctrl+Shift+Z`), with its folder, profile, name, colour and pin.
 - Icons: one consistent set (Font Awesome glyphs from the bundled symbols font) replaces emoji and text symbols in the tab strip, search bar and settings; a test keeps emoji out of the interface code.
 - Settings page as a tab (gear button, `Cmd+,` / `Ctrl+Shift+,`): sidebar with Application, Appearance, Terminal, Window, Hotkeys, Profiles and Config file. Changes apply at once and are saved to `config.toml`; the raw editor checks the text before saving and shows errors inline.

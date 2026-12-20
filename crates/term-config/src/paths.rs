@@ -41,6 +41,11 @@ impl Paths {
         self.root.join("schemes")
     }
 
+    /// Servers the user has accepted for SSH.
+    pub fn known_hosts(&self) -> PathBuf {
+        self.root.join("known_hosts")
+    }
+
     /// The settings file.
     pub fn config(&self) -> PathBuf {
         self.root.join("config.toml")

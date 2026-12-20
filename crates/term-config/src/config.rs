@@ -53,6 +53,21 @@ pub struct Profile {
     /// Color scheme for this profile; the global one when empty.
     #[serde(default)]
     pub scheme: Option<String>,
+    /// Server to connect to (`ssh` profiles).
+    #[serde(default)]
+    pub host: Option<String>,
+    /// Login name (`ssh` profiles). Empty: the current user.
+    #[serde(default)]
+    pub user: Option<String>,
+    /// TCP port (`ssh` profiles). Empty: 22.
+    #[serde(default)]
+    pub port: Option<u16>,
+    /// Private key files to try (`ssh` profiles). Empty: the usual ones in `~/.ssh`.
+    #[serde(default)]
+    pub identity: Vec<String>,
+    /// Ask the SSH agent for keys first (`ssh` profiles). Empty: yes.
+    #[serde(default)]
+    pub agent: Option<bool>,
 }
 
 fn local() -> String {
@@ -170,6 +185,11 @@ impl Default for Config {
                 cwd: None,
                 env: BTreeMap::new(),
                 scheme: None,
+                host: None,
+                user: None,
+                port: None,
+                identity: Vec::new(),
+                agent: None,
             },
         );
         Self {
@@ -382,5 +402,24 @@ mod tests {
             .expect_err("bad scheme")
             .to_string();
         assert!(err.contains("profiles.x.scheme"), "{err}");
+    }
+
+    #[test]
+    fn ssh_profiles_parse_with_their_fields() {
+        let text = "[profiles.work]\nkind = \"ssh\"\nhost = \"h.example\"\nuser = \"ann\"\nport = 2200\nidentity = [\"~/.ssh/k\"]\nagent = false\n";
+        let c = Config::parse(text, "config.toml", &["dark"]).expect("parses");
+        let p = &c.profiles["work"];
+        assert_eq!(
+            (p.kind.as_str(), p.host.as_deref(), p.port),
+            ("ssh", Some("h.example"), Some(2200))
+        );
+        assert_eq!(p.identity, ["~/.ssh/k"]);
+        assert_eq!(p.agent, Some(false));
+        let bad = Config::parse(
+            "[profiles.w]\nkind = \"ssh\"\nport = 99999\n",
+            "config.toml",
+            &["dark"],
+        );
+        assert!(bad.is_err());
     }
 }

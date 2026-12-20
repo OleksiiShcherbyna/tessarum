@@ -1,1 +1,16 @@
-//! SSH client: known_hosts, keys, agent, jump hosts, port forwarding.
+//! SSH for Tessarum, in Rust on top of `russh`.
+//!
+//! The connection is a [`term_api::Transport`], so the window treats it like any shell. Host keys
+//! are checked strictly; questions (new host, passphrase, password) are asked in the terminal.
+
+#![cfg_attr(test, allow(clippy::expect_used))]
+
+mod hosts;
+mod module;
+mod prompt;
+mod transport;
+
+pub use hosts::{HostStore, Verdict, fingerprint};
+pub use module::SshModule;
+pub use prompt::{Fed, LineReader};
+pub use transport::{SshTransport, Target};

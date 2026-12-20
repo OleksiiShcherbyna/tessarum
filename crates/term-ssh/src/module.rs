@@ -1,0 +1,159 @@
+//! The SSH module: registers the `ssh` profile kind.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use term_api::{Error, Module, OpenRequest, ProfileKind, Registry, Result, Transport};
+
+use crate::hosts::HostStore;
+use crate::transport::{SshTransport, Target};
+
+/// Adds `kind = "ssh"` profiles. Settings: `host` (required), `user`, `port`, `identity` (a key
+/// file or a list of them), `agent` (default true).
+pub struct SshModule {
+    store: HostStore,
+}
+
+impl SshModule {
+    /// `known_hosts` is where hosts the user accepted are remembered.
+    pub fn new(known_hosts: PathBuf) -> Self {
+        Self {
+            store: HostStore::with_default_openssh(known_hosts),
+        }
+    }
+}
+
+fn setting(key: &str, reason: &str) -> Error {
+    Error::Setting {
+        key: key.into(),
+        reason: reason.into(),
+    }
+}
+
+/// Reads the connection target from profile settings.
+pub fn target_from(req: &OpenRequest) -> Result<Target> {
+    let host = req
+        .str("host")?
+        .map(str::trim)
+        .filter(|h| !h.is_empty())
+        .ok_or_else(|| setting("host", "a host name is required"))?
+        .to_string();
+    let port = match req.settings.get("port") {
+        None => 22,
+        Some(toml::Value::Integer(p)) => u16::try_from(*p)
+            .ok()
+            .filter(|p| *p > 0)
+            .ok_or_else(|| setting("port", "must be between 1 and 65535"))?,
+        Some(_) => return Err(setting("port", "expected a number")),
+    };
+    let user = match req.str("user")? {
+        Some(u) if !u.trim().is_empty() => u.trim().to_string(),
+        _ => std::env::var("USER")
+            .or_else(|_| std::env::var("USERNAME"))
+            .map_err(|_| setting("user", "no user given and none in the environment"))?,
+    };
+    let identities = match req.settings.get("identity") {
+        None => Vec::new(),
+        Some(toml::Value::String(p)) => vec![expand(p)],
+        Some(toml::Value::Array(a)) => a
+            .iter()
+            .map(|v| v.as_str().map(expand))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| setting("identity", "expected a path or a list of paths"))?,
+        Some(_) => return Err(setting("identity", "expected a path or a list of paths")),
+    };
+    let use_agent = match req.settings.get("agent") {
+        None => true,
+        Some(toml::Value::Boolean(b)) => *b,
+        Some(_) => return Err(setting("agent", "expected true or false")),
+    };
+    Ok(Target {
+        host,
+        port,
+        user,
+        identities,
+        use_agent,
+    })
+}
+
+fn expand(path: &str) -> PathBuf {
+    match path.strip_prefix("~/") {
+        Some(rest) => std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map_or_else(|| PathBuf::from(path), |h| PathBuf::from(h).join(rest)),
+        None => PathBuf::from(path),
+    }
+}
+
+impl Module for SshModule {
+    fn id(&self) -> &'static str {
+        "ssh"
+    }
+
+    fn title(&self) -> &'static str {
+        "SSH"
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<()> {
+        let store = self.store.clone();
+        registry.add_kind(ProfileKind::new(
+            "ssh",
+            "SSH connection",
+            move |req: &OpenRequest| {
+                let target = target_from(req)?;
+                SshTransport::connect(target, store.clone(), req.cols, req.rows)
+                    .map(|t| Arc::new(t) as Arc<dyn Transport>)
+                    .map_err(|e| Error::Open {
+                        kind: "ssh".into(),
+                        reason: e.to_string(),
+                    })
+            },
+        ))?;
+        registry.add_command("ssh.new", "New SSH connection")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn req(toml_text: &str) -> OpenRequest {
+        OpenRequest {
+            settings: toml_text.parse().expect("toml"),
+            cols: 80,
+            rows: 24,
+        }
+    }
+
+    #[test]
+    fn settings_become_a_target() {
+        let t = target_from(&req("host = \"box.example\"\nuser = \"ann\"\nport = 2222\nidentity = \"/k/id\"\nagent = false"))
+            .expect("target");
+        assert_eq!(
+            (t.host.as_str(), t.user.as_str(), t.port),
+            ("box.example", "ann", 2222)
+        );
+        assert_eq!(t.identities, [PathBuf::from("/k/id")]);
+        assert!(!t.use_agent);
+        let d = target_from(&req("host = \"h\"\nuser = \"u\"")).expect("target");
+        assert_eq!((d.port, d.use_agent), (22, true));
+    }
+
+    #[test]
+    fn bad_settings_say_which_key_and_why() {
+        for (text, key) in [
+            ("user = \"a\"", "host"),
+            ("host = \"\"", "host"),
+            ("host = \"h\"\nuser = \"u\"\nport = 0", "port"),
+            ("host = \"h\"\nuser = \"u\"\nport = 70000", "port"),
+            ("host = \"h\"\nuser = \"u\"\nport = \"22\"", "port"),
+            ("host = \"h\"\nuser = \"u\"\nidentity = 3", "identity"),
+            ("host = \"h\"\nuser = \"u\"\nagent = \"yes\"", "agent"),
+        ] {
+            match target_from(&req(text)) {
+                Err(Error::Setting { key: k, .. }) => assert_eq!(k, key, "{text}"),
+                other => panic!("{text}: {other:?}"),
+            }
+        }
+    }
+}

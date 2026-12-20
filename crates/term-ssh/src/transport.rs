@@ -1,0 +1,433 @@
+//! An SSH shell as a [`Transport`]. The connection runs on its own thread; questions (host key,
+//! passphrase, password) are asked inside the terminal.
+
+use std::collections::VecDeque;
+use std::io;
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use russh::client::{self, Handler};
+use russh::keys::{PrivateKeyWithHashAlg, PublicKeyOrCertificate};
+use russh::{ChannelMsg, Disconnect};
+use term_api::Transport;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use zeroize::Zeroizing;
+
+use crate::hosts::{HostStore, Verdict, fingerprint};
+use crate::prompt::{Fed, LineReader};
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Where to connect and how.
+#[derive(Debug, Clone)]
+pub struct Target {
+    /// Host name or address.
+    pub host: String,
+    /// TCP port.
+    pub port: u16,
+    /// Login name.
+    pub user: String,
+    /// Private key files to try, in order. Empty means the usual ones in `~/.ssh`.
+    pub identities: Vec<PathBuf>,
+    /// Ask the running SSH agent first.
+    pub use_agent: bool,
+}
+
+enum Cmd {
+    Input(Vec<u8>),
+    Resize(u16, u16),
+    Close,
+}
+
+/// The side of the connection that talks to the screen: output and questions.
+struct Io {
+    out: Sender<Vec<u8>>,
+    input: tokio::sync::Mutex<UnboundedReceiver<Cmd>>,
+    size: Mutex<(u16, u16)>,
+}
+
+impl Io {
+    fn say(&self, text: &str) {
+        let _ = self.out.send(text.replace('\n', "\r\n").into_bytes());
+    }
+
+    fn note(&self, text: &str) {
+        self.say(&format!("\x1b[2m{text}\x1b[0m\n"));
+    }
+
+    fn fail(&self, text: &str) {
+        self.say(&format!("\x1b[31m{text}\x1b[0m\n"));
+    }
+
+    fn size(&self) -> (u16, u16) {
+        self.size.lock().map(|s| *s).unwrap_or((80, 24))
+    }
+
+    /// Asks a question on the terminal and waits for the typed answer.
+    async fn ask(&self, label: &str, echo: bool) -> Option<Zeroizing<String>> {
+        self.say(label);
+        let mut reader = LineReader::new(echo);
+        let mut input = self.input.lock().await;
+        loop {
+            match input.recv().await? {
+                Cmd::Input(data) => {
+                    let (shown, fed) = reader.feed(&data);
+                    if !shown.is_empty() {
+                        let _ = self.out.send(shown);
+                    }
+                    match fed {
+                        Fed::Pending => {}
+                        Fed::Line(l) => return Some(Zeroizing::new(l)),
+                        Fed::Cancel => return None,
+                    }
+                }
+                Cmd::Resize(c, r) => {
+                    if let Ok(mut s) = self.size.lock() {
+                        *s = (c, r);
+                    }
+                }
+                Cmd::Close => return None,
+            }
+        }
+    }
+}
+
+struct Client {
+    io: Arc<Io>,
+    store: HostStore,
+    host: String,
+    port: u16,
+}
+
+impl Handler for Client {
+    type Error = russh::Error;
+
+    async fn check_server_key(
+        &mut self,
+        key: &PublicKeyOrCertificate,
+    ) -> Result<bool, Self::Error> {
+        let PublicKeyOrCertificate::PublicKey { key, .. } = key else {
+            self.io
+                .fail("The server offered a certificate, which is not supported yet.");
+            return Ok(false);
+        };
+        let fp = fingerprint(key);
+        match self.store.verdict(&self.host, self.port, key) {
+            Verdict::Known => Ok(true),
+            Verdict::Changed => {
+                self.io.fail(&format!(
+                    "WARNING: THE KEY OF {}:{} HAS CHANGED.\nSomeone may be intercepting the connection, or the server was reinstalled.\nNew fingerprint: {fp}\nConnection refused. If you are sure, remove the old line from the known hosts file and connect again.",
+                    self.host, self.port
+                ));
+                Ok(false)
+            }
+            Verdict::Unknown => {
+                let label = format!(
+                    "The authenticity of host {}:{} cannot be established.\nKey fingerprint: {fp}\nContinue connecting (yes/no)? ",
+                    self.host, self.port
+                );
+                let accepted = loop {
+                    match self.io.ask(&label, true).await {
+                        Some(a) if a.trim().eq_ignore_ascii_case("yes") => break true,
+                        Some(a) if a.trim().eq_ignore_ascii_case("no") => break false,
+                        Some(_) => self.io.say("Please type yes or no.\n"),
+                        None => break false,
+                    }
+                };
+                if accepted && let Err(e) = self.store.learn(&self.host, self.port, key) {
+                    self.io.note(&format!("Could not remember this host: {e}"));
+                }
+                Ok(accepted)
+            }
+        }
+    }
+}
+
+fn default_identities() -> Vec<PathBuf> {
+    let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) else {
+        return Vec::new();
+    };
+    let ssh = PathBuf::from(home).join(".ssh");
+    ["id_ed25519", "id_ecdsa", "id_rsa"]
+        .iter()
+        .map(|n| ssh.join(n))
+        .collect()
+}
+
+async fn rsa_hash(session: &client::Handle<Client>) -> Option<russh::keys::HashAlg> {
+    session
+        .best_supported_rsa_hash()
+        .await
+        .ok()
+        .flatten()
+        .flatten()
+}
+
+#[cfg(unix)]
+async fn try_agent(io: &Io, session: &mut client::Handle<Client>, user: &str) -> bool {
+    use russh::keys::agent::{AgentIdentity, client::AgentClient};
+    let Ok(mut agent) = AgentClient::connect_env().await else {
+        return false;
+    };
+    let Ok(identities) = agent.request_identities().await else {
+        return false;
+    };
+    let hash = rsa_hash(session).await;
+    for id in identities {
+        if let AgentIdentity::PublicKey { key, .. } = id
+            && let Ok(res) = session
+                .authenticate_publickey_with(user, key, hash, &mut agent)
+                .await
+            && res.success()
+        {
+            io.note("Signed in with a key from the SSH agent.");
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(not(unix))]
+async fn try_agent(_: &Io, _: &mut client::Handle<Client>, _: &str) -> bool {
+    false
+}
+
+async fn try_key_files(io: &Io, session: &mut client::Handle<Client>, target: &Target) -> bool {
+    let files = if target.identities.is_empty() {
+        default_identities()
+    } else {
+        target.identities.clone()
+    };
+    for path in files.into_iter().filter(|p| p.is_file()) {
+        let mut passphrase: Option<Zeroizing<String>> = None;
+        let mut attempts = 0;
+        let key = loop {
+            match russh::keys::load_secret_key(&path, passphrase.as_deref().map(String::as_str)) {
+                Ok(k) => break Some(k),
+                Err(russh::keys::Error::KeyIsEncrypted) if attempts < 3 => {
+                    attempts += 1;
+                    let label = format!("Passphrase for {}: ", path.display());
+                    match io.ask(&label, false).await {
+                        Some(p) => passphrase = Some(p),
+                        None => break None,
+                    }
+                }
+                Err(_) => break None,
+            }
+        };
+        let Some(key) = key else { continue };
+        let hash = rsa_hash(session).await;
+        if let Ok(res) = session
+            .authenticate_publickey(
+                &target.user,
+                PrivateKeyWithHashAlg::new(Arc::new(key), hash),
+            )
+            .await
+            && res.success()
+        {
+            return true;
+        }
+    }
+    false
+}
+
+async fn try_password(io: &Io, session: &mut client::Handle<Client>, target: &Target) -> bool {
+    for _ in 0..3 {
+        let label = format!("{}@{}'s password: ", target.user, target.host);
+        let Some(pw) = io.ask(&label, false).await else {
+            return false;
+        };
+        if let Ok(res) = session
+            .authenticate_password(&target.user, pw.as_str())
+            .await
+            && res.success()
+        {
+            return true;
+        }
+        io.say("Permission denied, please try again.\n");
+    }
+    false
+}
+
+async fn run(
+    io: Arc<Io>,
+    target: Target,
+    store: HostStore,
+    exit: Arc<Mutex<Option<u32>>>,
+) -> Result<(), String> {
+    io.note(&format!(
+        "Connecting to {}:{} ...",
+        target.host, target.port
+    ));
+    let config = Arc::new(client::Config {
+        inactivity_timeout: None,
+        keepalive_interval: Some(Duration::from_secs(30)),
+        ..client::Config::default()
+    });
+    let handler = Client {
+        io: Arc::clone(&io),
+        store,
+        host: target.host.clone(),
+        port: target.port,
+    };
+    let mut session = tokio::time::timeout(
+        CONNECT_TIMEOUT,
+        client::connect(config, (target.host.as_str(), target.port), handler),
+    )
+    .await
+    .map_err(|_| format!("Timed out connecting to {}:{}", target.host, target.port))?
+    .map_err(|e| format!("Cannot connect to {}:{}: {e}", target.host, target.port))?;
+
+    let signed_in = (target.use_agent && try_agent(&io, &mut session, &target.user).await)
+        || try_key_files(&io, &mut session, &target).await
+        || try_password(&io, &mut session, &target).await;
+    if !signed_in {
+        return Err("Authentication failed.".into());
+    }
+
+    let mut channel = session
+        .channel_open_session()
+        .await
+        .map_err(|e| e.to_string())?;
+    let (cols, rows) = io.size();
+    channel
+        .request_pty(
+            false,
+            "xterm-256color",
+            u32::from(cols),
+            u32::from(rows),
+            0,
+            0,
+            &[],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    channel
+        .request_shell(true)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut input = io.input.lock().await;
+    loop {
+        tokio::select! {
+            cmd = input.recv() => match cmd {
+                Some(Cmd::Input(data)) => {
+                    channel.data(&data[..]).await.map_err(|e| e.to_string())?;
+                }
+                Some(Cmd::Resize(c, r)) => {
+                    channel.window_change(u32::from(c), u32::from(r), 0, 0).await.map_err(|e| e.to_string())?;
+                }
+                Some(Cmd::Close) | None => break,
+            },
+            msg = channel.wait() => match msg {
+                Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => {
+                    let _ = io.out.send(data.to_vec());
+                }
+                Some(ChannelMsg::ExitStatus { exit_status }) => {
+                    if let Ok(mut e) = exit.lock() {
+                        *e = Some(exit_status);
+                    }
+                }
+                Some(ChannelMsg::Eof) | Some(ChannelMsg::Close) | None => break,
+                Some(_) => {}
+            },
+        }
+    }
+    let _ = session
+        .disconnect(Disconnect::ByApplication, "", "en")
+        .await;
+    Ok(())
+}
+
+/// A live (or connecting) SSH shell.
+pub struct SshTransport {
+    output: Mutex<Receiver<Vec<u8>>>,
+    leftover: Mutex<VecDeque<u8>>,
+    commands: UnboundedSender<Cmd>,
+    exit: Arc<Mutex<Option<u32>>>,
+}
+
+impl SshTransport {
+    /// Starts connecting in the background and returns at once; progress and questions appear in
+    /// the terminal. `cols` and `rows` are the size of the screen it will be drawn on.
+    pub fn connect(target: Target, store: HostStore, cols: u16, rows: u16) -> io::Result<Self> {
+        let (out_tx, out_rx) = channel();
+        let (cmd_tx, cmd_rx) = unbounded_channel();
+        let io = Arc::new(Io {
+            out: out_tx,
+            input: tokio::sync::Mutex::new(cmd_rx),
+            size: Mutex::new((cols, rows)),
+        });
+        let exit = Arc::new(Mutex::new(None));
+        let worker_exit = Arc::clone(&exit);
+        std::thread::Builder::new()
+            .name("tessarum-ssh".into())
+            .spawn(move || {
+                let runtime = match tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    Ok(r) => r,
+                    Err(e) => {
+                        io.fail(&format!("Cannot start the network runtime: {e}"));
+                        return;
+                    }
+                };
+                let result = runtime.block_on(run(Arc::clone(&io), target, store, worker_exit));
+                match result {
+                    Ok(()) => io.note("\nConnection closed."),
+                    Err(e) => io.fail(&format!("\n{e}")),
+                }
+                // Dropping `io` ends the output stream, which tells the window the session is over.
+            })?;
+        Ok(Self {
+            output: Mutex::new(out_rx),
+            leftover: Mutex::new(VecDeque::new()),
+            commands: cmd_tx,
+            exit,
+        })
+    }
+
+    fn send(&self, cmd: Cmd) -> io::Result<()> {
+        self.commands
+            .send(cmd)
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "the connection is closed"))
+    }
+}
+
+impl Transport for SshTransport {
+    fn read(&self, buf: &mut [u8]) -> io::Result<usize> {
+        let poisoned = || io::Error::other("poisoned lock");
+        let mut left = self.leftover.lock().map_err(|_| poisoned())?;
+        if left.is_empty() {
+            let rx = self.output.lock().map_err(|_| poisoned())?;
+            match rx.recv() {
+                Ok(chunk) => left.extend(chunk),
+                Err(_) => return Ok(0),
+            }
+        }
+        let n = buf.len().min(left.len());
+        for (dst, src) in buf.iter_mut().zip(left.drain(..n)) {
+            *dst = src;
+        }
+        Ok(n)
+    }
+
+    fn write_all(&self, data: &[u8]) -> io::Result<()> {
+        self.send(Cmd::Input(data.to_vec()))
+    }
+
+    fn resize(&self, cols: u16, rows: u16) -> io::Result<()> {
+        self.send(Cmd::Resize(cols, rows))
+    }
+
+    fn close(&self) {
+        let _ = self.send(Cmd::Close);
+    }
+
+    fn exit_code(&self) -> Option<u32> {
+        self.exit.lock().ok().and_then(|e| *e)
+    }
+}

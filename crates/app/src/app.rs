@@ -305,6 +305,11 @@ impl App {
         let paths = Paths::default_location()
             .inspect_err(|e| tracing::warn!(%e, "no config directory; nothing will be saved"))
             .ok();
+        if let Some(p) = &paths
+            && let Err(e) = registry.load(&term_ssh::SshModule::new(p.known_hosts()))
+        {
+            notice = Some(format!("Cannot load the SSH module: {e}"));
+        }
         let (settings, problems) = match &paths {
             Some(p) => {
                 let l = load(p, None);
@@ -467,6 +472,24 @@ impl App {
                 .map(|(k, v)| (k.clone(), v.clone().into()))
                 .collect();
             settings.insert("env".into(), env.into());
+        }
+        if let Some(h) = &cfg.host {
+            settings.insert("host".into(), h.clone().into());
+        }
+        if let Some(u) = &cfg.user {
+            settings.insert("user".into(), u.clone().into());
+        }
+        if let Some(p) = cfg.port {
+            settings.insert("port".into(), i64::from(p).into());
+        }
+        if !cfg.identity.is_empty() {
+            settings.insert(
+                "identity".into(),
+                toml::Value::Array(cfg.identity.iter().map(|i| i.clone().into()).collect()),
+            );
+        }
+        if let Some(b) = cfg.agent {
+            settings.insert("agent".into(), b.into());
         }
         let dir = cwd.or_else(|| cfg.cwd.as_deref().map(expand_home));
         if let Some(d) = dir.as_ref().and_then(|d| d.to_str()) {

@@ -1,0 +1,244 @@
+//! Talks to an SSH server started inside the test: host key question, password, data both ways,
+//! changed key refused.
+
+#![allow(clippy::expect_used)]
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use russh::keys::{Algorithm, PrivateKey};
+use russh::server::{self, Auth, Msg, Server as _, Session};
+use russh::{Channel, ChannelId};
+use term_api::Transport;
+use term_ssh::{HostStore, SshTransport, Target};
+
+#[derive(Clone)]
+struct Echo;
+
+impl server::Server for Echo {
+    type Handler = Echo;
+    fn new_client(&mut self, _: Option<std::net::SocketAddr>) -> Echo {
+        Echo
+    }
+}
+
+impl server::Handler for Echo {
+    type Error = russh::Error;
+
+    async fn auth_password(&mut self, user: &str, password: &str) -> Result<Auth, Self::Error> {
+        Ok(if user == "ann" && password == "secret" {
+            Auth::Accept
+        } else {
+            Auth::reject()
+        })
+    }
+
+    async fn channel_open_session(
+        &mut self,
+        _channel: Channel<Msg>,
+        reply: server::ChannelOpenHandle,
+        _session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        reply.accept().await;
+        Ok(())
+    }
+
+    async fn pty_request(
+        &mut self,
+        channel: ChannelId,
+        _term: &str,
+        _c: u32,
+        _r: u32,
+        _pw: u32,
+        _ph: u32,
+        _modes: &[(russh::Pty, u32)],
+        session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        session.channel_success(channel)
+    }
+
+    async fn shell_request(
+        &mut self,
+        channel: ChannelId,
+        session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        session.channel_success(channel)?;
+        session.data(channel, b"welcome\r\n".to_vec())
+    }
+
+    async fn data(
+        &mut self,
+        channel: ChannelId,
+        data: &[u8],
+        session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        let mut reply = b"got: ".to_vec();
+        reply.extend_from_slice(data);
+        session.data(channel, reply)
+    }
+}
+
+/// Starts a server on a free port with the given host key; returns the port.
+fn start_server(key: PrivateKey) -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    listener.set_nonblocking(true).expect("nonblocking");
+    let port = listener.local_addr().expect("addr").port();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("rt");
+        rt.block_on(async move {
+            let listener = tokio::net::TcpListener::from_std(listener).expect("listener");
+            let config = Arc::new(server::Config {
+                keys: vec![key],
+                auth_rejection_time: Duration::from_millis(1),
+                auth_rejection_time_initial: Some(Duration::ZERO),
+                ..server::Config::default()
+            });
+            let _ = Echo.run_on_socket(config, &listener).await;
+        });
+    });
+    port
+}
+
+fn host_key() -> PrivateKey {
+    PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).expect("key")
+}
+
+fn target(port: u16, user: &str) -> Target {
+    Target {
+        host: "127.0.0.1".into(),
+        port,
+        user: user.into(),
+        identities: vec![std::path::PathBuf::from("/nonexistent/key")],
+        use_agent: false,
+    }
+}
+
+/// Reads output on a thread so tests can wait for text with a deadline.
+struct Screen {
+    text: Arc<std::sync::Mutex<String>>,
+    t: Arc<SshTransport>,
+}
+
+impl Screen {
+    fn new(t: SshTransport) -> Self {
+        let t = Arc::new(t);
+        let text = Arc::new(std::sync::Mutex::new(String::new()));
+        let (reader, sink) = (Arc::clone(&t), Arc::clone(&text));
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 1024];
+            while let Ok(n) = reader.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                sink.lock()
+                    .expect("lock")
+                    .push_str(&String::from_utf8_lossy(&buf[..n]));
+            }
+        });
+        Self { text, t }
+    }
+
+    fn wait_for(&self, needle: &str) {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(20) {
+            if self.text.lock().expect("lock").contains(needle) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!(
+            "never saw {needle:?}; screen:\n{}",
+            self.text.lock().expect("lock")
+        );
+    }
+
+    fn type_line(&self, s: &str) {
+        self.t
+            .write_all(format!("{s}\r").as_bytes())
+            .expect("write");
+    }
+
+    fn text(&self) -> String {
+        self.text.lock().expect("lock").clone()
+    }
+}
+
+fn open(port: u16, user: &str, store: &HostStore) -> Screen {
+    Screen::new(SshTransport::connect(target(port, user), store.clone(), 80, 24).expect("connect"))
+}
+
+#[test]
+fn new_host_password_and_data_then_the_host_is_remembered_and_a_changed_key_refused() {
+    let dir = tempfile::tempdir().expect("dir");
+    let store = HostStore::new(dir.path().join("known_hosts"), None);
+    let port = start_server(host_key());
+
+    // First visit: the host is new, ask, then the password.
+    let s = open(port, "ann", &store);
+    s.wait_for("Continue connecting (yes/no)?");
+    assert!(s.text().contains("SHA256:"));
+    s.type_line("yes");
+    s.wait_for("ann@127.0.0.1's password:");
+    s.type_line("secret");
+    s.wait_for("welcome");
+    assert!(
+        !s.text().contains("secret"),
+        "the password must not be echoed"
+    );
+    s.type_line("hi");
+    s.wait_for("got: hi");
+    s.t.close();
+
+    // Second visit: known now, no question.
+    let s2 = open(port, "ann", &store);
+    s2.wait_for("password:");
+    assert!(!s2.text().contains("Continue connecting"));
+    s2.type_line("secret");
+    s2.wait_for("welcome");
+    s2.t.close();
+
+    // Same address, different key: refused before any password is asked.
+    let port_changed = start_server(host_key());
+    let store2 = HostStore::new(dir.path().join("known_hosts"), None);
+    // Pretend the new server lives at the remembered address and port.
+    let known_text = std::fs::read_to_string(dir.path().join("known_hosts")).expect("read");
+    let moved = known_text.replace(
+        &format!("[127.0.0.1]:{port}"),
+        &format!("[127.0.0.1]:{port_changed}"),
+    );
+    std::fs::write(dir.path().join("known_hosts"), moved).expect("write");
+    let s3 = open(port_changed, "ann", &store2);
+    s3.wait_for("HAS CHANGED");
+    assert!(!s3.text().contains("password:"));
+}
+
+#[test]
+fn saying_no_to_a_new_host_stops_the_connection() {
+    let dir = tempfile::tempdir().expect("dir");
+    let store = HostStore::new(dir.path().join("known_hosts"), None);
+    let port = start_server(host_key());
+    let s = open(port, "ann", &store);
+    s.wait_for("(yes/no)?");
+    s.type_line("no");
+    s.wait_for("Cannot connect");
+    assert!(!dir.path().join("known_hosts").exists());
+}
+
+#[test]
+fn a_wrong_password_is_refused_three_times() {
+    let dir = tempfile::tempdir().expect("dir");
+    let store = HostStore::new(dir.path().join("known_hosts"), None);
+    let port = start_server(host_key());
+    let s = open(port, "ann", &store);
+    s.wait_for("(yes/no)?");
+    s.type_line("yes");
+    for _ in 0..3 {
+        s.wait_for("password:");
+        s.type_line("wrong");
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    s.wait_for("Authentication failed.");
+}

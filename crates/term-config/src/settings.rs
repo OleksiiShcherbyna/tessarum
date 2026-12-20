@@ -44,6 +44,15 @@ kind = "local"
 # cwd = "~/projects"
 # scheme = "nord"
 
+# SSH: the host key is asked about the first time; passwords and passphrases are typed into
+# the terminal and never stored.
+# [profiles.work]
+# kind = "ssh"
+# host = "server.example.com"
+# user = "ann"
+# port = 22
+# identity = ["~/.ssh/id_ed25519"]
+
 # [keys]
 # "split.columns" = "ctrl+shift+d"
 "#;

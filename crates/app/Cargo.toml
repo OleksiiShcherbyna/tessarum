@@ -17,6 +17,7 @@ toml.workspace = true
 term-api.workspace = true
 term-config.workspace = true
 term-core.workspace = true
+term-ssh.workspace = true
 term-ui.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

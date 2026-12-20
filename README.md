@@ -59,6 +59,20 @@ MIT
 
 On first run Tessarum writes a commented `config.toml` (in the user config folder under `tessarum/`, mode 0600). Edit it while the app runs: changes apply at once, and a broken edit keeps the last good settings and shows the problem with file, line and column. Your own colour schemes go into the `schemes/` folder next to it (`.toml`, Windows Terminal `.json`, iTerm `.itermcolors`). Shortcuts are changed in `[keys]`.
 
+## SSH
+
+Add a profile to `config.toml` and pick it from the dropdown menu next to `+`:
+
+```toml
+[profiles.work]
+kind = "ssh"
+host = "server.example.com"
+user = "ann"
+identity = ["~/.ssh/id_ed25519"]
+```
+
+The first connection shows the server's fingerprint and asks; a changed key is refused. Passwords and passphrases are typed into the terminal and never stored. Port forwarding, jump hosts, SFTP and the connection toolbar are next.
+
 ## Credits
 
 Bundled fonts: Source Sans 3 (SIL OFL 1.1, Adobe) and Symbols Nerd Font Mono (Nerd Fonts project). See `crates/app/assets/fonts/NOTICE.txt`.

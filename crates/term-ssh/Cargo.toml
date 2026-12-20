@@ -4,8 +4,19 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish = false
-description = "Tessarum: term-ssh"
+description = "SSH connections for Tessarum, in pure Rust"
 
 [lints]
 workspace = true
+
+[dependencies]
+term-api.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+tokio.workspace = true
+zeroize.workspace = true
+russh = { version = "0.66", default-features = false, features = ["ring", "flate2", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+rand = "0.10"
