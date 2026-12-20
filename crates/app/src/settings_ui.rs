@@ -419,6 +419,104 @@ pub struct Colors {
     pub chrome: Color,
     pub bg: Color,
     pub fg: Color,
+    /// The scheme in use, for the preview.
+    pub preview: Preview,
+}
+
+/// What the colour scheme preview draws.
+#[derive(Clone, Copy)]
+pub struct Preview {
+    pub fg: Color,
+    pub bg: Color,
+    pub cursor: Color,
+    pub selection: Color,
+    pub ansi: [Color; 16],
+}
+
+/// A sample of the scheme: the 16 colours, a line with a selection and a cursor, and a line of
+/// text that is hard to read on purpose, so low contrast shows.
+fn scheme_preview<'a>(p: Preview) -> Element<'a, Msg> {
+    let swatch = |c: Color| -> Element<'a, Msg> {
+        container(text(""))
+            .width(28)
+            .height(20)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(c)),
+                border: Border {
+                    radius: crate::tokens::radius::XS.into(),
+                    ..Border::default()
+                },
+                ..container::Style::default()
+            })
+            .into()
+    };
+    let mut normal = iced::widget::Row::new().spacing(4);
+    let mut bright = iced::widget::Row::new().spacing(4);
+    for (i, c) in p.ansi.iter().enumerate() {
+        if i < 8 {
+            normal = normal.push(swatch(*c));
+        } else {
+            bright = bright.push(swatch(*c));
+        }
+    }
+    let mono = iced::Font::MONOSPACE;
+    let on = |t: iced::widget::Text<'a>, c: Color| -> Element<'a, Msg> {
+        container(t)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(c)),
+                ..container::Style::default()
+            })
+            .into()
+    };
+    let line = |content: Element<'a, Msg>| content;
+    let sample = column![
+        line(
+            row![
+                text("$ ls -la ").font(mono).size(13).color(p.fg),
+                on(
+                    text("selected").font(mono).size(13).color(p.fg),
+                    p.selection
+                ),
+                on(text(" ").font(mono).size(13), p.cursor),
+            ]
+            .into()
+        ),
+        line(
+            text("error: not found")
+                .font(mono)
+                .size(13)
+                .color(p.ansi[1])
+                .into()
+        ),
+        line(
+            text("ok  done  https://example.org")
+                .font(mono)
+                .size(13)
+                .color(p.ansi[2])
+                .into()
+        ),
+        line(
+            text("dim text on the background")
+                .font(mono)
+                .size(13)
+                .color(p.ansi[8])
+                .into()
+        ),
+    ]
+    .spacing(2);
+    container(column![normal, bright, sample].spacing(8))
+        .padding(12)
+        .width(Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(p.bg)),
+            border: Border {
+                color: Color { a: 0.2, ..p.fg },
+                width: 1.0,
+                radius: crate::tokens::radius::MD.into(),
+            },
+            ..container::Style::default()
+        })
+        .into()
 }
 
 /// Draws the whole page. `chrome` is the sidebar colour, `bg` the page colour.
@@ -430,7 +528,12 @@ pub fn view<'a>(
     vault: &VaultInfo,
     colors: Colors,
 ) -> Element<'a, Msg> {
-    let Colors { chrome, bg, fg } = colors;
+    let Colors {
+        chrome,
+        bg,
+        fg,
+        preview,
+    } = colors;
     let mut nav = Column::new().spacing(2).padding([20, 10]).width(222);
     nav = nav.push(
         text_input(crate::i18n::tr("Search settings"), &state.search)
@@ -478,7 +581,7 @@ pub fn view<'a>(
         });
     let found = search(&state.search);
     let page: Element<'a, Msg> = if state.search.trim().is_empty() {
-        page_for(state, config, schemes, vault, fg)
+        page_for(state, config, schemes, vault, fg, preview)
     } else {
         let mut col = Column::new().spacing(6);
         if found.is_empty() {
@@ -541,6 +644,7 @@ fn page_for<'a>(
     schemes: &[String],
     vault: &VaultInfo,
     fg: Color,
+    preview: Preview,
 ) -> Element<'a, Msg> {
     let a = &config.appearance;
     let t = &config.terminal;
@@ -580,6 +684,7 @@ fn page_for<'a>(
                 "Built-in and your own from the schemes folder.",
                 pick_list(schemes.to_vec(), Some(a.scheme.clone()), Msg::Scheme).width(220),
             ),
+            scheme_preview(preview),
             setting(
                 fg,
                 "Scheme in light mode",

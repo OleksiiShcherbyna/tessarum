@@ -2315,6 +2315,18 @@ impl App {
                         chrome: look.chrome,
                         bg: look.bg,
                         fg,
+                        preview: {
+                            let s = self
+                                .settings
+                                .scheme_for(&self.settings.config.default_profile);
+                            settings_ui::Preview {
+                                fg: rgb(s.foreground),
+                                bg: rgb(s.background),
+                                cursor: rgb(s.cursor),
+                                selection: rgb(s.selection),
+                                ansi: s.ansi.map(rgb),
+                            }
+                        },
                     },
                 )
                 .map(Msg::Settings)
