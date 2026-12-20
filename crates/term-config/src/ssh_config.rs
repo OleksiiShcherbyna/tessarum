@@ -1,0 +1,229 @@
+//! Reads the hosts of an OpenSSH client config (`~/.ssh/config`) as SSH profiles, so that servers
+//! you already have are in the menu without retyping them.
+//!
+//! Understood: `Host` (plain names; patterns with `*`, `?` or `!` are not hosts), `HostName`,
+//! `User`, `Port`, `IdentityFile` and `ProxyJump` (one hop). Values from a `Host *` block fill in
+//! what a host does not say. `Match` blocks, `Include` and everything else are ignored. A host
+//! that needs more than one jump is left out rather than imported wrongly.
+
+use std::collections::BTreeMap;
+
+use crate::Profile;
+
+/// The label added to the name so that these profiles are told apart from your own.
+pub const SUFFIX: &str = " (.ssh/config)";
+
+#[derive(Default, Clone)]
+struct Options {
+    host_name: Option<String>,
+    user: Option<String>,
+    port: Option<u16>,
+    identity: Vec<String>,
+    jump: Option<String>,
+    multi_jump: bool,
+}
+
+impl Options {
+    /// The first value given for a keyword wins, as in ssh (identity files add up).
+    fn set(&mut self, key: &str, value: &str) {
+        match key {
+            "hostname" if self.host_name.is_none() => self.host_name = Some(value.to_string()),
+            "user" if self.user.is_none() => self.user = Some(value.to_string()),
+            "port" if self.port.is_none() => {
+                self.port = value.parse().ok().filter(|p| *p > 0);
+            }
+            "identityfile" => self.identity.push(value.to_string()),
+            "proxyjump" if self.jump.is_none() && !self.multi_jump => {
+                if value.eq_ignore_ascii_case("none") {
+                    // Explicitly no jump.
+                } else if value.contains(',') {
+                    self.multi_jump = true;
+                } else {
+                    self.jump = Some(value.to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Splits a line into keyword and value (`Key value` or `Key=value`), without comments.
+fn split(line: &str) -> Option<(String, String)> {
+    let line = line.trim();
+    if line.is_empty() || line.starts_with('#') {
+        return None;
+    }
+    let at = line.find(|c: char| c.is_whitespace() || c == '=')?;
+    let key = line[..at].to_ascii_lowercase();
+    let value = line[at..]
+        .trim_start_matches(|c: char| c.is_whitespace() || c == '=')
+        .trim()
+        .trim_matches('"')
+        .to_string();
+    (!value.is_empty()).then_some((key, value))
+}
+
+fn is_pattern(name: &str) -> bool {
+    name.contains(['*', '?', '!'])
+}
+
+/// Profiles for every plain host in the config text, by name.
+pub fn parse(text: &str) -> BTreeMap<String, Profile> {
+    let mut blocks: Vec<(Vec<String>, Options)> = Vec::new();
+    let mut current: Option<usize> = None;
+    for line in text.lines() {
+        let Some((key, value)) = split(line) else {
+            continue;
+        };
+        match key.as_str() {
+            "host" => {
+                blocks.push((
+                    value.split_whitespace().map(str::to_string).collect(),
+                    Options::default(),
+                ));
+                current = Some(blocks.len() - 1);
+            }
+            // The options of a Match block are not for any host we list.
+            "match" => current = None,
+            _ => {
+                if let Some(i) = current {
+                    blocks[i].1.set(&key, &value);
+                }
+            }
+        }
+    }
+    // What `Host *` says applies to everyone as a default.
+    let mut defaults = Options::default();
+    for (names, o) in &blocks {
+        if names.iter().any(|n| n == "*") {
+            for id in &o.identity {
+                defaults.identity.push(id.clone());
+            }
+            defaults.user = defaults.user.or_else(|| o.user.clone());
+            defaults.port = defaults.port.or(o.port);
+            defaults.jump = defaults.jump.or_else(|| o.jump.clone());
+        }
+    }
+    // A ProxyJump that names another host of the file means that host's address, user and port.
+    let mut addresses: BTreeMap<String, String> = BTreeMap::new();
+    for (names, o) in &blocks {
+        for alias in names.iter().filter(|n| !is_pattern(n)) {
+            let host = o.host_name.clone().unwrap_or_else(|| alias.clone());
+            let user = o.user.clone().or_else(|| defaults.user.clone());
+            let port = o.port.or(defaults.port);
+            let text = format!(
+                "{}{host}{}",
+                user.map(|u| format!("{u}@")).unwrap_or_default(),
+                port.map(|p| format!(":{p}")).unwrap_or_default()
+            );
+            addresses.entry(alias.clone()).or_insert(text);
+        }
+    }
+    let mut out = BTreeMap::new();
+    for (names, o) in blocks {
+        for alias in names.iter().filter(|n| !is_pattern(n)) {
+            if o.multi_jump {
+                continue;
+            }
+            let mut p = Profile::ssh_blank();
+            p.host = Some(o.host_name.clone().unwrap_or_else(|| alias.clone()));
+            p.user = o.user.clone().or_else(|| defaults.user.clone());
+            p.port = o.port.or(defaults.port);
+            p.identity = if o.identity.is_empty() {
+                defaults.identity.clone()
+            } else {
+                o.identity.clone()
+            };
+            p.jump = o
+                .jump
+                .clone()
+                .or_else(|| defaults.jump.clone())
+                .map(|j| addresses.get(&j).cloned().unwrap_or(j));
+            // The first block that names a host wins, as in ssh.
+            out.entry(format!("{alias}{SUFFIX}")).or_insert(p);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE: &str = r#"
+# my servers
+Host dev-server
+    HostName 23.19.228.158
+    User quix
+    Port 2200
+    IdentityFile ~/.ssh/dev_ed25519
+
+Host build *.internal !secret
+    HostName=build.example.com
+    ProxyJump gate
+
+Host gate
+    User jump
+
+Host far
+    ProxyJump a,b
+
+Match host foo
+    User nobody
+
+Host *
+    User fallback
+    IdentityFile ~/.ssh/id_default
+    ServerAliveInterval 30
+"#;
+
+    #[test]
+    fn hosts_become_profiles_with_their_options() {
+        let p = parse(SAMPLE);
+        let d = &p["dev-server (.ssh/config)"];
+        assert_eq!(d.kind, "ssh");
+        assert_eq!(
+            (d.host.as_deref(), d.user.as_deref(), d.port),
+            (Some("23.19.228.158"), Some("quix"), Some(2200))
+        );
+        assert_eq!(d.identity, ["~/.ssh/dev_ed25519"]);
+    }
+
+    #[test]
+    fn patterns_and_unsupported_hosts_are_left_out() {
+        let p = parse(SAMPLE);
+        assert!(p.keys().all(|k| !k.contains('*') && !k.contains('!')));
+        assert!(
+            !p.contains_key("far (.ssh/config)"),
+            "two jumps cannot be expressed"
+        );
+        assert!(p.contains_key("build (.ssh/config)"));
+        assert_eq!(p.len(), 3);
+    }
+
+    #[test]
+    fn jump_equals_syntax_and_the_star_block_fill_in_defaults() {
+        let p = parse(SAMPLE);
+        let b = &p["build (.ssh/config)"];
+        assert_eq!(b.host.as_deref(), Some("build.example.com"));
+        assert_eq!(
+            b.jump.as_deref(),
+            Some("jump@gate"),
+            "the alias is replaced by its address"
+        );
+        assert_eq!(b.user.as_deref(), Some("fallback"));
+        assert_eq!(b.identity, ["~/.ssh/id_default"]);
+        // A host with its own identity keeps it and ignores the default.
+        assert_eq!(p["dev-server (.ssh/config)"].identity.len(), 1);
+        // Without HostName the alias is the host.
+        assert_eq!(p["gate (.ssh/config)"].host.as_deref(), Some("gate"));
+        assert_eq!(p["gate (.ssh/config)"].user.as_deref(), Some("jump"));
+    }
+
+    #[test]
+    fn match_blocks_and_garbage_do_not_leak() {
+        let p = parse("Host a\n  HostName x\nMatch all\n  User nobody\n\n=\nHost\n");
+        assert_eq!(p["a (.ssh/config)"].user, None);
+        assert!(parse("").is_empty());
+    }
+}

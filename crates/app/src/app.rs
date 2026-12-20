@@ -421,7 +421,8 @@ impl App {
         }
         let (settings, problems) = match &paths {
             Some(p) => {
-                let l = load(p, None);
+                let mut l = load(p, None);
+                l.settings.ssh_hosts = term_config::read_ssh_hosts();
                 (l.settings, l.problems)
             }
             None => (Settings::default(), Vec::new()),
@@ -570,9 +571,7 @@ impl App {
         let (cols, rows) = self.grid_hint();
         let cfg = self
             .settings
-            .config
-            .profiles
-            .get(profile)
+            .profile(profile)
             .cloned()
             .ok_or_else(|| format!("no profile `{profile}`"))?;
         let mut settings = toml::Table::new();
@@ -776,7 +775,7 @@ impl App {
         for pane in self.workspace.all_panes() {
             let profile = saved
                 .profile_of(pane)
-                .filter(|p| self.settings.config.profiles.contains_key(*p))
+                .filter(|p| self.settings.profile(p).is_some())
                 .unwrap_or(&fallback)
                 .to_string();
             if let Err(e) = self.spawn_pane(pane, &profile, saved.cwd_of(pane)) {
@@ -1237,7 +1236,8 @@ impl App {
 
     fn reload(&mut self) {
         if let Some(paths) = self.paths.clone() {
-            let loaded = load(&paths, Some(&self.settings));
+            let mut loaded = load(&paths, Some(&self.settings));
+            loaded.settings.ssh_hosts = term_config::read_ssh_hosts();
             self.apply_settings(loaded);
         }
     }
@@ -1528,7 +1528,7 @@ impl App {
                 action: palette::Action::Builtin(cmd),
             });
         }
-        for (name, p) in &self.settings.config.profiles {
+        for (name, p) in self.settings.all_profiles() {
             items.push(palette::Item {
                 title: format!("New tab: {name}"),
                 hint: p.kind.clone(),
@@ -1675,9 +1675,7 @@ impl App {
 
     fn profile_needs_vault(&self, profile: &str) -> bool {
         self.settings
-            .config
-            .profiles
-            .get(profile)
+            .profile(profile)
             .is_some_and(|p| p.vault_password.is_some() || p.vault_passphrase.is_some())
     }
 
@@ -1910,7 +1908,7 @@ impl App {
             .workspace
             .active_tab()
             .map(|t| t.shown_title().to_string())
-            .filter(|t| !self.settings.config.profiles.contains_key(t))
+            .filter(|t| self.settings.profile(t).is_none())
             .unwrap_or_else(|| "Tessarum".into());
     }
 
@@ -2584,7 +2582,7 @@ impl App {
 
     fn profile_menu_view(&self) -> Element<'_, Msg> {
         let mut col = Column::new().spacing(2);
-        for (name, p) in &self.settings.config.profiles {
+        for (name, p) in self.settings.all_profiles() {
             let default = *name == self.settings.config.default_profile;
             col = col.push(
                 button(

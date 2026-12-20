@@ -11,6 +11,7 @@ mod paths;
 mod scheme;
 mod secure;
 mod settings;
+mod ssh_config;
 
 pub use config::{
     Appearance, Config, Issue, PluginRights, Profile, TabPosition, Terminal, VaultSettings, Window,
@@ -22,5 +23,7 @@ pub use scheme::{
     Scheme, builtin_schemes, import_alacritty, import_iterm, import_windows_terminal,
 };
 pub use secure::{read_private, read_private_bytes, write_private, write_private_bytes};
+pub use settings::read_ssh_hosts;
 pub use settings::{DEFAULT_CONFIG, Loaded, Settings, Watch, load, watch};
+pub use ssh_config::{SUFFIX as SSH_CONFIG_SUFFIX, parse as parse_ssh_config};
 pub use term_api::{Color, contrast_ratio, ensure_contrast};

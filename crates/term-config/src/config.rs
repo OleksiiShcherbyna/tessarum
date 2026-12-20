@@ -246,6 +246,35 @@ pub struct PluginRights {
     pub allow: Vec<String>,
 }
 
+impl Profile {
+    /// An SSH profile with nothing filled in yet.
+    pub fn ssh_blank() -> Profile {
+        Profile {
+            kind: "ssh".into(),
+            program: None,
+            args: Vec::new(),
+            cwd: None,
+            env: BTreeMap::new(),
+            scheme: None,
+            host: None,
+            user: None,
+            port: None,
+            identity: Vec::new(),
+            agent: None,
+            forwards: Vec::new(),
+            device: None,
+            baud: None,
+            data_bits: None,
+            parity: None,
+            stop_bits: None,
+            flow: None,
+            vault_password: None,
+            vault_passphrase: None,
+            jump: None,
+        }
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
         let mut profiles = BTreeMap::new();

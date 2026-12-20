@@ -1,12 +1,13 @@
 //! Loading the settings and color schemes, and noticing when they change.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;
 
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 
-use crate::config::Config;
+use crate::config::{Config, Profile};
 use crate::error::{Error, Result};
 use crate::paths::Paths;
 use crate::scheme::{
@@ -73,6 +74,9 @@ pub struct Settings {
     pub config: Config,
     /// Built-in plus user color schemes.
     pub schemes: Vec<Scheme>,
+    /// Hosts read from `~/.ssh/config`, by name. Not part of the settings file and never written
+    /// to it.
+    pub ssh_hosts: BTreeMap<String, Profile>,
 }
 
 impl Default for Settings {
@@ -80,11 +84,29 @@ impl Default for Settings {
         Self {
             config: Config::default(),
             schemes: builtin_schemes(),
+            ssh_hosts: BTreeMap::new(),
         }
     }
 }
 
 impl Settings {
+    /// A profile by name: your own first, then the hosts from `~/.ssh/config`.
+    pub fn profile(&self, name: &str) -> Option<&Profile> {
+        self.config
+            .profiles
+            .get(name)
+            .or_else(|| self.ssh_hosts.get(name))
+    }
+
+    /// Every profile to offer: your own, then the hosts from `~/.ssh/config` whose names are free.
+    pub fn all_profiles(&self) -> impl Iterator<Item = (&String, &Profile)> {
+        self.config.profiles.iter().chain(
+            self.ssh_hosts
+                .iter()
+                .filter(|(n, _)| !self.config.profiles.contains_key(*n)),
+        )
+    }
+
     /// The scheme called `name`.
     pub fn scheme(&self, name: &str) -> Option<&Scheme> {
         self.schemes.iter().find(|s| s.name == name)
@@ -93,9 +115,7 @@ impl Settings {
     /// The scheme a profile uses: its own, else the global one, else the first.
     pub fn scheme_for(&self, profile: &str) -> &Scheme {
         let own = self
-            .config
-            .profiles
-            .get(profile)
+            .profile(profile)
             .and_then(|p| p.scheme.as_deref())
             .and_then(|n| self.scheme(n));
         own.or_else(|| self.scheme(&self.config.appearance.scheme))
@@ -110,6 +130,14 @@ pub struct Loaded {
     pub settings: Settings,
     /// Readable problems; empty when everything loaded cleanly.
     pub problems: Vec<String>,
+}
+
+/// The hosts of `~/.ssh/config`, if there is one. Not part of [`load`]: the window asks for them.
+pub fn read_ssh_hosts() -> BTreeMap<String, Profile> {
+    dirs::home_dir()
+        .and_then(|h| std::fs::read_to_string(h.join(".ssh").join("config")).ok())
+        .map(|t| crate::ssh_config::parse(&t))
+        .unwrap_or_default()
 }
 
 fn load_user_schemes(dir: &Path, problems: &mut Vec<String>) -> Vec<Scheme> {
@@ -178,7 +206,11 @@ pub fn load(paths: &Paths, previous: Option<&Settings>) -> Loaded {
         }
     };
     Loaded {
-        settings: Settings { config, schemes },
+        settings: Settings {
+            config,
+            schemes,
+            ssh_hosts: previous.map(|p| p.ssh_hosts.clone()).unwrap_or_default(),
+        },
         problems,
     }
 }
