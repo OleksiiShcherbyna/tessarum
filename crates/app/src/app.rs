@@ -365,6 +365,9 @@ fn shifted(bg: Color, amount: f32) -> Color {
 }
 
 /// A button without chrome: transparent, with a soft highlight on hover. Used in the tab strip.
+/// Width of a tab in the horizontal strip.
+const TAB_WIDTH: f32 = 150.0;
+
 /// Colors offered for tabs.
 const TAB_COLORS: [(&str, &str); 7] = [
     ("blue", "#0275d8"),
@@ -3124,12 +3127,12 @@ impl App {
                     .width(
                         match (vertical, self.settings.config.window.tab_width.as_str()) {
                             (true, _) => Fill,
-                            (false, "fixed") => Length::Fixed(160.0),
                             (false, "dynamic") => Length::Shrink,
-                            _ => Length::FillPortion(1),
+                            // "fill" and "fixed": a short tab of a set width, like a browser's.
+                            _ => Length::Fixed(TAB_WIDTH),
                         },
                     )
-                    .max_width(if vertical { f32::INFINITY } else { 150.0 })
+                    .max_width(if vertical { f32::INFINITY } else { TAB_WIDTH })
                     .into(),
             );
         }
@@ -3166,9 +3169,8 @@ impl App {
                     .width(if vertical {
                         Fill
                     } else {
-                        Length::FillPortion(1)
+                        Length::Fixed(TAB_WIDTH)
                     })
-                    .max_width(if vertical { f32::INFINITY } else { 150.0 })
                     .into(),
             );
         }
