@@ -118,6 +118,8 @@ pub enum Msg {
     Search(String),
     ProfileFilter(String),
     SchemeFilter(String),
+    ShowDefaults,
+    RevealConfig,
     SchemeTab(bool),
     ThemeMode(String),
     StatusBar(bool),
@@ -236,6 +238,8 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         Msg::Search(_)
         | Msg::ProfileFilter(_)
         | Msg::SchemeFilter(_)
+        | Msg::ShowDefaults
+        | Msg::RevealConfig
         | Msg::SchemeTab(_)
         | Msg::Open(_) => {}
         Msg::ThemeMode(m) => config.appearance.theme_mode = m.clone(),
@@ -1516,9 +1520,17 @@ fn page_for<'a>(
             }
             col.push(
                 row![
-                    button(text("Save").size(14)).on_press(Msg::SaveRaw),
-                    button(text("Reload from disk").size(14))
+                    button(row![icon(Icon::Check, 13.0), text(crate::i18n::tr("Save and apply")).size(14)].spacing(8).align_y(iced::Center))
+                        .on_press(Msg::SaveRaw),
+                    button(text(crate::i18n::tr("Reload from disk")).size(14))
                         .on_press(Msg::ReloadRaw)
+                        .style(button::secondary),
+                    container(text("")).width(Fill),
+                    button(text(crate::i18n::tr("Show defaults")).size(14))
+                        .on_press(Msg::ShowDefaults)
+                        .style(button::secondary),
+                    button(text(crate::i18n::tr("Show config file")).size(14))
+                        .on_press(Msg::RevealConfig)
                         .style(button::secondary),
                 ]
                 .spacing(8),

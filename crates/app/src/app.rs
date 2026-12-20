@@ -59,6 +59,25 @@ fn window_icon() -> Option<window::Icon> {
     window::icon::from_rgba(buf, info.width, info.height).ok()
 }
 
+/// Shows a file in the system's file manager. A missing file manager is not an error worth a
+/// dialog: nothing happens.
+fn reveal_in_file_manager(path: &std::path::Path) {
+    use std::process::Command;
+    #[cfg(target_os = "macos")]
+    let child = Command::new("open").arg("-R").arg(path).spawn();
+    #[cfg(target_os = "windows")]
+    let child = Command::new("explorer")
+        .arg(format!("/select,{}", path.display()))
+        .spawn();
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let child = Command::new("xdg-open")
+        .arg(path.parent().unwrap_or(path))
+        .spawn();
+    if let Err(e) = child {
+        tracing::warn!("cannot open the file manager: {e}");
+    }
+}
+
 pub fn run() -> iced::Result {
     iced::application(App::boot, App::update, App::view)
         .title(App::title)
@@ -1370,6 +1389,20 @@ impl App {
                 if let Some(page) = &mut self.settings_page {
                     page.raw = iced::widget::text_editor::Content::with_text(&text);
                     page.raw_error = None;
+                }
+                return;
+            }
+            S::ShowDefaults => {
+                if let Some(page) = &mut self.settings_page {
+                    page.raw =
+                        iced::widget::text_editor::Content::with_text(term_config::DEFAULT_CONFIG);
+                    page.raw_error = None;
+                }
+                return;
+            }
+            S::RevealConfig => {
+                if let Some(p) = &self.paths {
+                    reveal_in_file_manager(&p.config());
                 }
                 return;
             }
