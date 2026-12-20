@@ -124,6 +124,8 @@ pub struct Appearance {
     pub ligatures: bool,
     /// Interface language: `auto` (the system's), `en`, `ru` or `uk`.
     pub language: String,
+    /// Extra space between lines, in points (0 to 12).
+    pub line_padding: f32,
 }
 
 impl Default for Appearance {
@@ -137,6 +139,7 @@ impl Default for Appearance {
             reduced_motion: false,
             ligatures: true,
             language: "auto".into(),
+            line_padding: 0.0,
         }
     }
 }
@@ -417,6 +420,12 @@ impl Config {
                     a.scheme,
                     known_schemes.join(", ")
                 ),
+            );
+        }
+        if !(0.0..=12.0).contains(&a.line_padding) {
+            bad(
+                "appearance.line_padding",
+                format!("{} is out of range; use 0 to 12", a.line_padding),
             );
         }
         if let Some(l) = &a.scheme_light

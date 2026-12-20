@@ -448,7 +448,8 @@ impl App {
         let mut app = Self {
             registry,
             paths: paths.clone(),
-            metrics: CellMetrics::measure(font, settings.config.appearance.font_size),
+            metrics: CellMetrics::measure(font, settings.config.appearance.font_size)
+                .with_line_padding(settings.config.appearance.line_padding),
             settings,
             font,
             bindings,
@@ -559,7 +560,8 @@ impl App {
         let a = &self.settings.config.appearance;
         self.font = font_for(&a.font_family);
         let size = a.font_size;
-        self.metrics = CellMetrics::measure(self.font, size + self.zoom);
+        self.metrics = CellMetrics::measure(self.font, size + self.zoom)
+            .with_line_padding(self.settings.config.appearance.line_padding);
         let min_contrast = a.min_contrast;
         for pane in self.panes.values() {
             let scheme = self.settings.scheme_for(&pane.profile);
@@ -2264,7 +2266,8 @@ impl App {
                     Command::ZoomOut => (self.zoom - 1.0).max(6.0 - base),
                     _ => 0.0,
                 };
-                self.metrics = CellMetrics::measure(self.font, base + self.zoom);
+                self.metrics = CellMetrics::measure(self.font, base + self.zoom)
+                    .with_line_padding(self.settings.config.appearance.line_padding);
             }
             Command::Clear => self.send(pane, b"\x0c"),
             Command::Settings => self.open_settings(),

@@ -115,6 +115,7 @@ pub enum Msg {
     Search(String),
     StatusBar(bool),
     Padding(String),
+    LinePadding(String),
     Language(String),
     Open(Section),
     VaultKeychain(bool),
@@ -190,6 +191,9 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
     match msg {
         Msg::Scheme(s) => config.appearance.scheme = s.clone(),
         Msg::StatusBar(v) => config.window.status_bar = *v,
+        Msg::LinePadding(v) => {
+            config.appearance.line_padding = v.parse().unwrap_or(0.0_f32).clamp(0.0, 12.0);
+        }
         Msg::Padding(v) => config.terminal.padding = v.parse().unwrap_or(8).min(48),
         Msg::Language(l) => config.appearance.language = l.clone(),
         Msg::Search(_) | Msg::Open(_) => {}
@@ -283,6 +287,11 @@ pub const INDEX: &[(Section, &str, &str)] = &[
         Section::Appearance,
         "Language",
         "language locale russian ukrainian english",
+    ),
+    (
+        Section::Appearance,
+        "Line spacing",
+        "line_padding leading height",
     ),
     (Section::Appearance, "Ligatures", "ligatures arrows"),
     (Section::Terminal, "Scrollback", "history lines buffer"),
@@ -768,6 +777,17 @@ fn page_for<'a>(
                     Msg::Language,
                 )
                 .width(120),
+            ),
+            setting(
+                fg,
+                "Line spacing",
+                "Extra space between lines, in points.",
+                pick_list(
+                    ["0", "1", "2", "3", "4", "6"].map(String::from).to_vec(),
+                    Some(format!("{}", a.line_padding)),
+                    Msg::LinePadding,
+                )
+                .width(100),
             ),
             setting(
                 fg,

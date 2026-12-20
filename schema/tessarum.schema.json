@@ -12,6 +12,7 @@
         "font_size": 14.0,
         "language": "auto",
         "ligatures": true,
+        "line_padding": 0.0,
         "min_contrast": 1.0,
         "reduced_motion": false,
         "scheme": "dark",
@@ -139,6 +140,12 @@
           "description": "Draw ligatures such as `=>` and `!=`.",
           "type": "boolean",
           "default": true
+        },
+        "line_padding": {
+          "description": "Extra space between lines, in points (0 to 12).",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
         },
         "min_contrast": {
           "description": "Minimum contrast between text and its background (1 turns it off, 4.5 is the WCAG AA level).",

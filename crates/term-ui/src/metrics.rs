@@ -17,6 +17,15 @@ pub struct CellMetrics {
 
 impl CellMetrics {
     /// Measures a monospace font by shaping a run of `M`.
+    /// The same cell with `extra` points added to its height (line spacing); negative values
+    /// are ignored.
+    pub fn with_line_padding(mut self, extra: f32) -> Self {
+        if extra.is_finite() && extra > 0.0 {
+            self.height += extra.round();
+        }
+        self
+    }
+
     pub fn measure(font: Font, font_size: f32) -> Self {
         const SAMPLE: &str = "MMMMMMMMMMMMMMMMMMMM";
         let height = (font_size * 1.3).ceil();
