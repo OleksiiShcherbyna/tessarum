@@ -61,6 +61,14 @@ pub enum Command {
     Settings,
     /// Clear the screen (the shell redraws its prompt).
     Clear,
+    /// Full screen on or off.
+    Fullscreen,
+    /// Show only the focused pane of the tab, or bring the others back.
+    MaximizePane,
+    /// Type into every pane of the tab at once, or stop doing so.
+    Broadcast,
+    /// Write the whole scrollback and screen to a text file.
+    ExportOutput,
 }
 
 fn letter(key: &Key) -> Option<String> {
@@ -145,6 +153,8 @@ fn mac_binding(key: &Key, m: Modifiers) -> Option<Command> {
         ("r", false) => Some(Command::RenameTab),
         ("t", true) => Some(Command::ReopenTab),
         ("p", true) => Some(Command::Palette),
+        ("m", true) => Some(Command::MaximizePane),
+        ("i", true) => Some(Command::Broadcast),
         (",", false) => Some(Command::Settings),
         ("]" | "}", true) => Some(Command::NextTab),
         ("[" | "{", true) => Some(Command::PrevTab),
@@ -188,6 +198,8 @@ fn other_binding(key: &Key, m: Modifiers) -> Option<Command> {
         "r" => Some(Command::RenameTab),
         "z" => Some(Command::ReopenTab),
         "p" => Some(Command::Palette),
+        "m" => Some(Command::MaximizePane),
+        "i" => Some(Command::Broadcast),
         "," | "<" => Some(Command::Settings),
         _ => None,
     }
@@ -222,6 +234,10 @@ impl Command {
             Command::ReopenTab => "Reopen closed tab",
             Command::Palette => "Command palette",
             Command::Settings => "Open settings",
+            Command::Fullscreen => "Toggle full screen",
+            Command::MaximizePane => "Maximize pane",
+            Command::Broadcast => "Type into all panes",
+            Command::ExportOutput => "Save output to a file",
         }
     }
 
@@ -256,6 +272,10 @@ impl Command {
             ("palette", Command::Palette),
             ("tab.rename", Command::RenameTab),
             ("tab.reopen", Command::ReopenTab),
+            ("fullscreen", Command::Fullscreen),
+            ("pane.maximize", Command::MaximizePane),
+            ("broadcast", Command::Broadcast),
+            ("export", Command::ExportOutput),
         ];
         const SELECT: [&str; 9] = [
             "tab.select_1",

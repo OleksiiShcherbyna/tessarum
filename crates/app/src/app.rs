@@ -213,6 +213,7 @@ enum Msg {
     CloseTab(usize),
     NewTab,
     ProfileMenu,
+    Fullscreen,
     QuickMenu(PaneId),
     QuickRun(PaneId, usize),
     NewTabProfile(String),
@@ -496,6 +497,11 @@ struct App {
     transfers: std::collections::HashSet<PaneId>,
     palette: Option<CommandPalette>,
     tab_menu: Option<usize>,
+    /// A pane shown alone in its tab.
+    maximized: Option<PaneId>,
+    /// Typing goes to every pane of the active tab.
+    broadcast: bool,
+    fullscreen: bool,
     /// The pane whose quick commands menu is open.
     quick_menu: Option<PaneId>,
     plugins: Vec<term_plugin::Plugin>,
@@ -599,6 +605,9 @@ impl App {
             transfers: std::collections::HashSet::new(),
             palette: None,
             tab_menu: None,
+            maximized: None,
+            broadcast: false,
+            fullscreen: false,
             quick_menu: None,
             plugins: Vec::new(),
             vault: None,
@@ -989,6 +998,19 @@ impl App {
     }
 
     fn send(&mut self, pane: PaneId, bytes: &[u8]) {
+        if self.broadcast
+            && let Some(tab) = self.workspace.active_tab()
+            && tab.root.panes().contains(&pane)
+        {
+            for id in tab.root.panes() {
+                if let Some(p) = self.panes.get(&id)
+                    && let Err(e) = p.session.write(bytes)
+                {
+                    tracing::warn!(%e, "write to the shell failed");
+                }
+            }
+            return;
+        }
         if let Some(p) = self.panes.get(&pane)
             && let Err(e) = p.session.write(bytes)
         {
@@ -1301,6 +1323,12 @@ impl App {
             Msg::DragWindow => return window::oldest().and_then(window::drag),
             Msg::TabMenu(i) => self.tab_menu = Some(i),
             Msg::CloseTabMenu => self.tab_menu = None,
+            Msg::Fullscreen => {
+                let pane = self.workspace.active_tab().map(|t| t.active);
+                if let Some(pane) = pane {
+                    return self.command(pane, Command::Fullscreen);
+                }
+            }
             Msg::QuickMenu(p) => {
                 self.quick_menu = if self.quick_menu == Some(p) {
                     None
@@ -2512,6 +2540,40 @@ impl App {
             .unwrap_or_else(|| "Tessarum".into());
     }
 
+    /// Writes everything the pane holds (history and screen) to a private text file.
+    fn export_output(&self, pane: PaneId) -> Result<PathBuf, String> {
+        let p = self.panes.get(&pane).ok_or("no such pane")?;
+        let paths = self.paths.as_ref().ok_or("no config folder")?;
+        let snap = &p.snapshot;
+        let text = p
+            .session
+            .text_in_range(
+                (-(snap.history as i32), 0),
+                (snap.rows as i32 - 1, snap.cols),
+            )
+            .map_err(|e| e.to_string())?;
+        let mut out = String::with_capacity(text.len());
+        for line in text.lines() {
+            out.push_str(line.trim_end());
+            out.push('\n');
+        }
+        let out = out.trim_end().to_string() + "\n";
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let name: String = p
+            .profile
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        let path = paths
+            .root()
+            .join("exports")
+            .join(format!("{name}-{stamp}.txt"));
+        term_config::write_private(&path, &out).map_err(|e| e.to_string())?;
+        Ok(path)
+    }
+
     fn paste(&mut self, pane: PaneId, text: &str) {
         let text = &prepare_paste(text, &self.settings.config.terminal);
         let bracketed = self
@@ -2680,6 +2742,39 @@ impl App {
                     .with_line_padding(self.settings.config.appearance.line_padding);
             }
             Command::Clear => self.send(pane, b"\x0c"),
+            Command::Fullscreen => {
+                self.fullscreen = !self.fullscreen;
+                let mode = if self.fullscreen {
+                    window::Mode::Fullscreen
+                } else {
+                    window::Mode::Windowed
+                };
+                return window::oldest().and_then(move |id| window::set_mode(id, mode));
+            }
+            Command::MaximizePane => {
+                self.maximized = if self.maximized.is_some() {
+                    None
+                } else {
+                    Some(pane)
+                };
+            }
+            Command::ExportOutput => {
+                self.notice = Some(match self.export_output(pane) {
+                    Ok(path) => crate::i18n::trf("Saved to {}", &[&path.display().to_string()]),
+                    Err(e) => crate::i18n::trf("Cannot save the output: {}", &[&e]),
+                });
+            }
+            Command::Broadcast => {
+                self.broadcast = !self.broadcast;
+                self.notice = Some(
+                    crate::i18n::tr(if self.broadcast {
+                        "Typing goes to every pane of this tab."
+                    } else {
+                        "Typing goes to one pane again."
+                    })
+                    .to_string(),
+                );
+            }
             Command::Settings => self.open_settings(),
             Command::Palette => {
                 self.palette = Some(CommandPalette {
@@ -3679,7 +3774,14 @@ impl App {
         let t = &self.settings.config.terminal;
         let mut layers: Vec<Element<'_, Msg>> = Vec::new();
         let many = tab.root.panes().len() > 1;
-        for (id, r) in tab.root.layout(area, GAP) {
+        let mut placed = tab.root.layout(area, GAP);
+        // A maximized pane takes the whole area; the others wait, hidden.
+        if let Some(m) = self.maximized
+            && placed.iter().any(|(id, _)| *id == m)
+        {
+            placed = vec![(m, area)];
+        }
+        for (id, r) in placed {
             let Some(p) = self.panes.get(&id) else {
                 continue;
             };
@@ -3970,6 +4072,10 @@ impl App {
                     key: keyboard::Key::Named(keyboard::key::Named::Escape),
                     ..
                 }) => Some(Msg::Escape),
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::F11),
+                    ..
+                }) => Some(Msg::Fullscreen),
                 _ => None,
             }),
         ];

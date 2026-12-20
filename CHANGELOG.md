@@ -4,6 +4,7 @@
 
 - Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).
+- New commands (palette, `[keys]`, no-conflict defaults): `pane.maximize` (Ctrl+Shift+M or Cmd+Shift+M), `broadcast` typing to all panes of a tab (…+I), `fullscreen` (also F11), `export` the scrollback to a private text file under `exports/` in the config folder.
 - Tabs have one short fixed width (150 pt) in every width mode but "dynamic"; they no longer stretch across the strip.
 - Quick commands: `[[quick_commands]]` (name, one-line command, Enter or not). A lightbulb button in the pane bar opens them; Settings has a page to add and remove.
 - 16 more built-in colour schemes (dracula, tokyo-night, one-dark, solarized-light, gruvbox-light, three catppuccin flavours, rose-pine, github-dark and light, monokai, everforest-dark, kanagawa, ayu-dark, material-ocean, night-owl).
