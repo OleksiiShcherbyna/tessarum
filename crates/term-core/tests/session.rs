@@ -355,3 +355,35 @@ fn minimum_contrast_and_palette_changes_apply_to_snapshots() {
     );
     assert!(ratio >= 4.5, "{ratio}");
 }
+
+#[test]
+fn search_by_whole_word_and_by_regex() {
+    use term_core::SearchOptions;
+    let s = sh("printf 'cat concat cat2 cat\\nB-17 and B-204\\n'");
+    let (_, _) = finish(&s);
+    let opts = |whole_word, regex| SearchOptions {
+        case_sensitive: true,
+        whole_word,
+        regex,
+    };
+    assert_eq!(
+        s.search_with("cat", opts(false, false))
+            .expect("search")
+            .len(),
+        4
+    );
+    let words = s.search_with("cat", opts(true, false)).expect("search");
+    assert_eq!(words.len(), 2, "{words:?}");
+    assert_eq!((words[0].start_col, words[0].end_col), (0, 2));
+    let ids = s.search_with(r"B-\d+", opts(false, true)).expect("search");
+    assert_eq!(ids.len(), 2);
+    assert_eq!((ids[1].start_col, ids[1].end_col), (9, 13));
+    // Plain mode treats regex characters literally.
+    assert!(
+        s.search_with("B-\\d+", opts(false, false))
+            .expect("search")
+            .is_empty()
+    );
+    let bad = s.search_with("(", opts(false, true));
+    assert!(bad.is_err(), "an invalid pattern is reported");
+}

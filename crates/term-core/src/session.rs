@@ -114,6 +114,17 @@ impl Dimensions for Size {
 /// The most matches [`Session::search`] returns.
 pub const MAX_MATCHES: usize = 10_000;
 
+/// How [`Session::search_with`] reads the query.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SearchOptions {
+    /// Upper and lower case differ.
+    pub case_sensitive: bool,
+    /// Only whole words match.
+    pub whole_word: bool,
+    /// The query is a regular expression.
+    pub regex: bool,
+}
+
 /// A place where search text was found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Match {
@@ -282,26 +293,55 @@ impl Session {
     /// Finds `query` in the scrollback and on screen, top to bottom. Matches never span lines.
     /// At most [`MAX_MATCHES`] are returned.
     pub fn search(&self, query: &str, case_sensitive: bool) -> Result<Vec<Match>> {
+        self.search_with(
+            query,
+            SearchOptions {
+                case_sensitive,
+                ..SearchOptions::default()
+            },
+        )
+    }
+
+    /// Like [`Session::search`], with whole-word and regular-expression modes. A pattern that
+    /// does not compile is an error whose text says why.
+    pub fn search_with(&self, query: &str, options: SearchOptions) -> Result<Vec<Match>> {
         use alacritty_terminal::index::{Column, Line};
-        let fold = |c: char| {
-            if case_sensitive {
-                c
-            } else {
-                c.to_lowercase().next().unwrap_or(c)
-            }
-        };
-        let needle: Vec<char> = query.chars().map(fold).collect();
-        if needle.is_empty() {
+        if query.is_empty() {
             return Ok(Vec::new());
         }
+        let body = if options.regex {
+            query.to_string()
+        } else {
+            regex::escape(query)
+        };
+        let pattern = if options.whole_word {
+            format!(r"\b(?:{body})\b")
+        } else {
+            body
+        };
+        let re = regex::RegexBuilder::new(&pattern)
+            .case_insensitive(!options.case_sensitive)
+            .size_limit(1 << 20)
+            .build()
+            .map_err(|e| {
+                Error::Search(
+                    e.to_string()
+                        .lines()
+                        .last()
+                        .unwrap_or("")
+                        .trim()
+                        .to_string(),
+                )
+            })?;
         let term = lock(&self.term)?;
         let grid = term.grid();
         let lo = -(term.history_size() as i32);
         let hi = term.screen_lines() as i32 - 1;
         let mut found = Vec::new();
         for line in lo..=hi {
-            let mut chars = Vec::new();
-            let mut cols = Vec::new();
+            let mut text = String::new();
+            // For each char of `text`: the first and last column it covers.
+            let mut cols: Vec<(usize, usize)> = Vec::new();
             for col in 0..term.columns() {
                 let cell = &grid[Line(line)][Column(col)];
                 if cell
@@ -310,7 +350,7 @@ impl Session {
                 {
                     continue;
                 }
-                chars.push(fold(if cell.c == '\0' { ' ' } else { cell.c }));
+                text.push(if cell.c == '\0' { ' ' } else { cell.c });
                 cols.push((
                     col,
                     if cell.flags.contains(Flags::WIDE_CHAR) {
@@ -320,20 +360,24 @@ impl Session {
                     },
                 ));
             }
-            let mut i = 0;
-            while i + needle.len() <= chars.len() {
-                if chars[i..i + needle.len()] == needle[..] {
-                    found.push(Match {
-                        line,
-                        start_col: cols[i].0,
-                        end_col: cols[i + needle.len() - 1].1,
-                    });
-                    if found.len() >= MAX_MATCHES {
-                        return Ok(found);
-                    }
-                    i += needle.len();
-                } else {
-                    i += 1;
+            // Byte offset of each char, to turn regex offsets into columns.
+            let starts: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
+            for m in re.find_iter(&text) {
+                if m.is_empty() {
+                    continue;
+                }
+                let first = starts.partition_point(|&b| b < m.start());
+                let last = starts.partition_point(|&b| b < m.end()).saturating_sub(1);
+                let (Some(f), Some(l)) = (cols.get(first), cols.get(last)) else {
+                    continue;
+                };
+                found.push(Match {
+                    line,
+                    start_col: f.0,
+                    end_col: l.1,
+                });
+                if found.len() >= MAX_MATCHES {
+                    return Ok(found);
                 }
             }
         }

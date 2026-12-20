@@ -77,6 +77,8 @@ enum Msg {
     SearchNext,
     SearchPrev,
     SearchCase,
+    SearchWord,
+    SearchRegex,
     SearchClose,
     Escape,
     // Housekeeping
@@ -101,6 +103,10 @@ struct PendingPaste {
 struct Search {
     query: String,
     case_sensitive: bool,
+    whole_word: bool,
+    regex: bool,
+    /// Why the pattern cannot be used.
+    error: Option<String>,
     pane: PaneId,
     matches: Vec<Match>,
     current: Option<usize>,
@@ -635,6 +641,18 @@ impl App {
                 }
                 self.run_search(true);
             }
+            Msg::SearchWord => {
+                if let Some(s) = &mut self.search {
+                    s.whole_word = !s.whole_word;
+                }
+                self.run_search(true);
+            }
+            Msg::SearchRegex => {
+                if let Some(s) = &mut self.search {
+                    s.regex = !s.regex;
+                }
+                self.run_search(true);
+            }
             Msg::SearchClose => self.search = None,
             Msg::Escape => {
                 if self.pending_paste.take().is_none() {
@@ -811,6 +829,9 @@ impl App {
                 self.search = Some(Search {
                     query: String::new(),
                     case_sensitive: false,
+                    whole_word: false,
+                    regex: false,
+                    error: None,
                     pane,
                     matches: Vec::new(),
                     current: None,
@@ -1255,6 +1276,7 @@ impl App {
 
     fn search_bar<'a>(&'a self, s: &'a Search) -> Element<'a, Msg> {
         let count = match s.current {
+            _ if s.error.is_some() => "bad pattern".into(),
             Some(i) => format!("{}/{}", i + 1, s.matches.len()),
             None if s.query.is_empty() => String::new(),
             None => "no matches".into(),
@@ -1276,6 +1298,20 @@ impl App {
                         button::secondary
                     })
                     .on_press(Msg::SearchCase),
+                button(text("W").size(13))
+                    .style(if s.whole_word {
+                        button::primary
+                    } else {
+                        button::secondary
+                    })
+                    .on_press(Msg::SearchWord),
+                button(text(".*").size(13))
+                    .style(if s.regex {
+                        button::primary
+                    } else {
+                        button::secondary
+                    })
+                    .on_press(Msg::SearchRegex),
                 button(text("×").size(13))
                     .style(button::text)
                     .on_press(Msg::SearchClose),

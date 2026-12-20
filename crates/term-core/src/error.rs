@@ -5,6 +5,9 @@ use thiserror::Error;
 /// Everything that can go wrong while starting or driving a terminal session.
 #[derive(Debug, Error)]
 pub enum Error {
+    /// A search pattern is not valid.
+    #[error("search pattern: {0}")]
+    Search(String),
     /// The pseudo-terminal could not be created or resized.
     #[error("pty: {0}")]
     Pty(String),
