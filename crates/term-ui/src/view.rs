@@ -9,7 +9,7 @@ use iced::{Color, Event, Font, Pixels, Point, Rectangle, Renderer, Size, Theme, 
 use term_core::{CursorShape, Rgb, Snapshot};
 
 use crate::input::{self, MouseButton};
-use crate::keymap::{self, Command};
+use crate::keymap::{Bindings, Command};
 use crate::metrics::CellMetrics;
 use crate::selection::{Mode, Selection};
 
@@ -29,6 +29,8 @@ pub enum Message {
     Scroll(i32),
     /// The selection changed (`None` clears it).
     Select(Option<Selection>),
+    /// A drag selection ended with something selected.
+    SelectionDone,
     /// The user clicked this pane: give it focus.
     Focus,
     /// An application shortcut was pressed (new tab, split, copy, paste, ...).
@@ -51,6 +53,12 @@ pub struct TerminalView<'a> {
     pub selection_color: Rgb,
     /// This pane has keyboard focus.
     pub focused: bool,
+    /// Keyboard shortcuts.
+    pub bindings: &'a Bindings,
+    /// Right click pastes (PuTTY style) unless the program takes the mouse.
+    pub right_click_paste: bool,
+    /// Draw ligatures. Off uses plain per-character shaping.
+    pub ligatures: bool,
     /// Search matches to highlight.
     pub matches: &'a [term_core::Match],
     /// The match search is on now.
@@ -175,7 +183,10 @@ impl Program<Message> for TerminalView<'_> {
                 if !self.focused {
                     return None;
                 }
-                if let Some(cmd) = keymap::lookup(key, *modifiers, cfg!(target_os = "macos")) {
+                if let Some(cmd) = self
+                    .bindings
+                    .lookup(key, *modifiers, cfg!(target_os = "macos"))
+                {
                     return Some(Action::publish(Message::Command(cmd)).and_capture());
                 }
                 let bytes = input::key_bytes(key, text.as_deref(), *modifiers, modes)?;
@@ -233,6 +244,9 @@ impl Program<Message> for TerminalView<'_> {
                     state.pressed_button = Some(button);
                     let out = input::mouse_report(button, true, col, row, state.modifiers, modes)?;
                     return Some(Action::publish(Message::Input(out)).and_capture());
+                }
+                if button == MouseButton::Right && self.right_click_paste {
+                    return Some(Action::publish(Message::Command(Command::Paste)).and_capture());
                 }
                 if button != MouseButton::Left {
                     return None;
@@ -302,6 +316,9 @@ impl Program<Message> for TerminalView<'_> {
                     state.dragging = false;
                     if self.selection.is_some_and(|s| s.is_empty()) {
                         return Some(Action::publish(Message::Select(None)));
+                    }
+                    if self.selection.is_some() {
+                        return Some(Action::publish(Message::SelectionDone));
                     }
                 }
                 None
@@ -538,7 +555,11 @@ impl TerminalView<'_> {
             font,
             align_x: iced::advanced::text::Alignment::Left,
             align_y: alignment::Vertical::Top,
-            shaping: iced::advanced::text::Shaping::Advanced,
+            shaping: if self.ligatures {
+                iced::advanced::text::Shaping::Advanced
+            } else {
+                iced::advanced::text::Shaping::Basic
+            },
             ..Text::default()
         });
     }

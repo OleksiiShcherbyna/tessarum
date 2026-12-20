@@ -12,6 +12,9 @@ use term_ui::workspace::{PaneId, Workspace};
 pub struct SavedPane {
     /// The directory the shell was in.
     pub cwd: Option<String>,
+    /// The profile it was opened from.
+    #[serde(default)]
+    pub profile: Option<String>,
 }
 
 /// The whole saved window.
@@ -25,13 +28,18 @@ pub struct Saved {
 
 impl Saved {
     /// Builds a record from the live workspace and the directory of each pane.
-    pub fn capture(workspace: &Workspace, cwds: &BTreeMap<PaneId, PathBuf>) -> Self {
+    pub fn capture(
+        workspace: &Workspace,
+        cwds: &BTreeMap<PaneId, PathBuf>,
+        profiles: &BTreeMap<PaneId, String>,
+    ) -> Self {
         let panes = workspace
             .all_panes()
             .into_iter()
             .map(|id| {
                 let cwd = cwds.get(&id).map(|p| p.to_string_lossy().into_owned());
-                (id.to_string(), SavedPane { cwd })
+                let profile = profiles.get(&id).cloned();
+                (id.to_string(), SavedPane { cwd, profile })
             })
             .collect();
         Self {
@@ -44,6 +52,11 @@ impl Saved {
     pub fn cwd_of(&self, pane: PaneId) -> Option<PathBuf> {
         let dir = PathBuf::from(self.panes.get(&pane.to_string())?.cwd.as_ref()?);
         dir.is_dir().then_some(dir)
+    }
+
+    /// The profile a pane was opened from.
+    pub fn profile_of(&self, pane: PaneId) -> Option<&str> {
+        self.panes.get(&pane.to_string())?.profile.as_deref()
     }
 
     /// Serializes to TOML.
@@ -110,7 +123,7 @@ mod tests {
         let mut cwds = BTreeMap::new();
         cwds.insert(a, dir.path().to_path_buf());
         cwds.insert(b, PathBuf::from("/definitely/not/there"));
-        let saved = Saved::capture(&ws, &cwds);
+        let saved = Saved::capture(&ws, &cwds, &BTreeMap::new());
         let back = Saved::from_toml(&saved.to_toml().expect("encode")).expect("decode");
         assert_eq!(back, saved);
         assert_eq!(back.workspace.tabs().len(), 2);
@@ -124,7 +137,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("dir");
         let paths = Paths::at(dir.path().join("tw"));
         assert!(Saved::load(&paths).is_none());
-        let saved = Saved::capture(&ws, &BTreeMap::new());
+        let saved = Saved::capture(&ws, &BTreeMap::new(), &BTreeMap::new());
         saved.save(&paths);
         assert_eq!(Saved::load(&paths), Some(saved));
     }
@@ -132,7 +145,7 @@ mod tests {
     #[test]
     fn damaged_or_empty_files_mean_a_fresh_start() {
         assert!(Saved::from_toml("garbage {{").is_err());
-        let empty = Saved::capture(&Workspace::new(), &BTreeMap::new());
+        let empty = Saved::capture(&Workspace::new(), &BTreeMap::new(), &BTreeMap::new());
         assert!(Saved::from_toml(&empty.to_toml().expect("encode")).is_err());
         let dir = tempfile::tempdir().expect("dir");
         let paths = Paths::at(dir.path());
@@ -147,7 +160,7 @@ mod tests {
         let (ws, ..) = sample();
         let dir = tempfile::tempdir().expect("dir");
         let paths = Paths::at(dir.path());
-        Saved::capture(&ws, &BTreeMap::new()).save(&paths);
+        Saved::capture(&ws, &BTreeMap::new(), &BTreeMap::new()).save(&paths);
         std::fs::set_permissions(paths.session(), std::fs::Permissions::from_mode(0o644))
             .expect("chmod");
         assert!(Saved::load(&paths).is_none());

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Settings loader: commented default `config.toml` on first run, user colour schemes (TOML, JSON, iTerm), last good settings kept after a bad edit, live reload when the file changes.
+- Keyboard shortcuts can be changed in `[keys]` (`"split.columns" = "ctrl+shift+d"`, `"none"` turns one off).
+- Window follows the settings: font, colour scheme per profile, minimum contrast, ligatures, copy on select, right-click paste, paste warnings, tab bar position (top, bottom, left, right).
+- Profiles menu next to `+`; sessions remember which profile they came from.
 - Project skeleton: workspace of crates, CI, manual macOS build (`cargo xtask mac`).
 - M1 steps 1-2: `term-core` runs a program on a PTY, feeds `alacritty_terminal`, and hands out colour-resolved screen snapshots (alt-screen, bracketed paste, scrollback, resize). OSC 52 clipboard access is off; window titles are cleaned of control characters.
 - Toolchain: Rust 1.100, edition 2024; GitHub Actions bumped to current majors.

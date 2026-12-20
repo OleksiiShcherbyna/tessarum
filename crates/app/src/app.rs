@@ -1,4 +1,4 @@
-//! The window: tabs, split panes, search, paste confirmation and session restore.
+//! The window: tabs, split panes, search, paste confirmation, settings and session restore.
 //!
 //! The window only talks to sessions through `term-api`: every shell is opened from the module
 //! registry, so SSH, serial and plugin-provided kinds will plug in the same way.
@@ -6,36 +6,34 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use iced::futures::{SinkExt, StreamExt, channel::mpsc};
 use iced::widget::{
-    Canvas, button, center, column, container, mouse_area, pin, responsive, row, stack, text,
-    text_input,
+    Canvas, Column, Row, button, center, column, container, mouse_area, pin, responsive, row,
+    scrollable, stack, text, text_input,
 };
 use iced::{
     Background, Border, Color, Element, Fill, Font, Length, Point, Size, Subscription, Task, Theme,
     clipboard, keyboard, mouse, window,
 };
 use term_api::{OpenRequest, Registry};
-use term_config::Paths;
-use term_core::{LocalModule, Match, Rgb, Session, SessionConfig, SessionEvent, Snapshot};
+use term_config::{Paths, Scheme, Settings};
+use term_config::{TabPosition, load, watch as watch_config};
+use term_core::{LocalModule, Match, Palette, Rgb, Session, SessionConfig, SessionEvent, Snapshot};
 use term_ui::keymap::Command;
 use term_ui::paste_guard::{self, Warning};
 use term_ui::workspace::{Closed, PaneId, Rect, Split, Workspace};
-use term_ui::{CellMetrics, Message as TermMessage, Selection, TerminalView};
+use term_ui::{Bindings, CellMetrics, Message as TermMessage, Selection, TerminalView};
 
 use crate::persist::Saved;
 
-const FONT_SIZE: f32 = 14.0;
 const INITIAL_SIZE: Size = Size::new(960.0, 600.0);
 const TAB_BAR: f32 = 34.0;
+const SIDE_TABS: f32 = 190.0;
 const GAP: f32 = 4.0;
 const ACCENT: Color = Color::from_rgb(0.506, 0.635, 0.745);
-const CHROME: Color = Color::from_rgb(0.086, 0.094, 0.102);
-const DIVIDER: Color = Color::from_rgb(0.165, 0.176, 0.192);
-const TERMINAL_BG: Color = Color::from_rgb(0.114, 0.122, 0.129);
 const MUTED: Color = Color::from_rgb(0.55, 0.57, 0.6);
 
 pub fn run() -> iced::Result {
@@ -66,6 +64,8 @@ enum Msg {
     TabHover(usize),
     CloseTab(usize),
     NewTab,
+    ProfileMenu,
+    NewTabProfile(String),
     // Dividers
     DividerPress(usize),
     PointerMoved(Point),
@@ -78,6 +78,8 @@ enum Msg {
     SearchClose,
     Escape,
     // Housekeeping
+    ConfigChanged,
+    DismissNotice,
     Autosave,
     CloseRequested,
 }
@@ -86,6 +88,7 @@ struct Pane {
     session: Arc<Session>,
     snapshot: Snapshot,
     selection: Option<Selection>,
+    profile: String,
 }
 
 struct PendingPaste {
@@ -107,9 +110,65 @@ struct DividerDrag {
     area: Rect,
 }
 
+/// Colors derived from the active scheme.
+struct Look {
+    bg: Color,
+    chrome: Color,
+    divider: Color,
+}
+
+fn rgb(c: term_api::Color) -> Color {
+    Color::from_rgb8(c.r, c.g, c.b)
+}
+
+/// A color a little darker (dark schemes) or lighter (light schemes) than `bg`, for the chrome.
+fn shifted(bg: Color, amount: f32) -> Color {
+    let luma = 0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b;
+    let target = if luma > 0.5 { 0.0 } else { 1.0 };
+    let m = |c: f32| c + (target - c) * amount;
+    Color::from_rgb(m(bg.r), m(bg.g), m(bg.b))
+}
+
+fn palette_of(scheme: &Scheme, min_contrast: f32) -> Palette {
+    let r = |c: term_api::Color| Rgb {
+        r: c.r,
+        g: c.g,
+        b: c.b,
+    };
+    let mut ansi = [Rgb::default(); 16];
+    for (dst, src) in ansi.iter_mut().zip(scheme.ansi) {
+        *dst = r(src);
+    }
+    Palette {
+        ansi,
+        foreground: r(scheme.foreground),
+        background: r(scheme.background),
+        cursor: r(scheme.cursor),
+        min_contrast: f64::from(min_contrast),
+    }
+}
+
+/// `Font::with_name` needs a `'static` name; each distinct family is leaked once.
+fn font_for(family: &str) -> Font {
+    static NAMES: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
+    if family.trim().is_empty() {
+        return Font::MONOSPACE;
+    }
+    let Ok(mut names) = NAMES.get_or_init(Default::default).lock() else {
+        return Font::MONOSPACE;
+    };
+    let name = *names
+        .entry(family.to_string())
+        .or_insert_with(|| Box::leak(family.to_string().into_boxed_str()));
+    Font::with_name(name)
+}
+
 struct App {
     registry: Registry,
     paths: Option<Paths>,
+    settings: Settings,
+    font: Font,
+    bindings: Bindings,
     workspace: Workspace,
     panes: HashMap<PaneId, Pane>,
     metrics: CellMetrics,
@@ -120,6 +179,8 @@ struct App {
     search: Option<Search>,
     divider_drag: Option<DividerDrag>,
     tab_drag: Option<usize>,
+    profile_menu: bool,
+    problems: Vec<String>,
     notice: Option<String>,
 }
 
@@ -135,16 +196,28 @@ impl App {
             notice = Some(format!("Cannot load the shell module: {e}"));
         }
         let paths = Paths::default_location()
-            .inspect_err(
-                |e| tracing::warn!(%e, "no config directory; the session will not be saved"),
-            )
+            .inspect_err(|e| tracing::warn!(%e, "no config directory; nothing will be saved"))
             .ok();
+        let (settings, problems) = match &paths {
+            Some(p) => {
+                let l = load(p, None);
+                (l.settings, l.problems)
+            }
+            None => (Settings::default(), Vec::new()),
+        };
+        let font = font_for(&settings.config.appearance.font_family);
+        let (bindings, key_problems) = Bindings::from_config(&settings.config.keys);
+        let mut all_problems = problems;
+        all_problems.extend(key_problems);
         let mut app = Self {
             registry,
             paths: paths.clone(),
+            metrics: CellMetrics::measure(font, settings.config.appearance.font_size),
+            settings,
+            font,
+            bindings,
             workspace: Workspace::new(),
             panes: HashMap::new(),
-            metrics: CellMetrics::measure(Font::MONOSPACE, FONT_SIZE),
             window: INITIAL_SIZE,
             dirty: HashSet::new(),
             title: "Tessarum".into(),
@@ -152,15 +225,19 @@ impl App {
             search: None,
             divider_drag: None,
             tab_drag: None,
+            profile_menu: false,
+            problems: all_problems,
             notice,
         };
-        let fresh = std::env::args().any(|a| a == "--fresh");
+        let fresh = std::env::args().any(|a| a == "--fresh")
+            || app.settings.config.window.restore_session == Some(false);
         let saved = paths.as_ref().filter(|_| !fresh).and_then(Saved::load);
         if let Some(saved) = saved {
             app.restore(&saved);
         }
         if app.workspace.tabs().is_empty() {
-            app.new_tab(None);
+            let profile = app.settings.config.default_profile.clone();
+            app.new_tab(&profile, None);
         }
         (app, Task::none())
     }
@@ -169,15 +246,53 @@ impl App {
         self.title.clone()
     }
 
+    fn look(&self) -> Look {
+        let bg = rgb(self
+            .settings
+            .scheme_for(&self.settings.config.default_profile)
+            .background);
+        Look {
+            bg,
+            chrome: shifted(bg, 0.22),
+            divider: shifted(bg, 0.12),
+        }
+    }
+
+    // ---- settings ---------------------------------------------------------------------------
+
+    /// Applies freshly loaded settings to everything that is already open.
+    fn apply_settings(&mut self, loaded: term_config::Loaded) {
+        self.settings = loaded.settings;
+        self.problems = loaded.problems;
+        let (bindings, key_problems) = Bindings::from_config(&self.settings.config.keys);
+        self.bindings = bindings;
+        self.problems.extend(key_problems);
+        let a = &self.settings.config.appearance;
+        self.font = font_for(&a.font_family);
+        self.metrics = CellMetrics::measure(self.font, a.font_size);
+        let min_contrast = a.min_contrast;
+        for pane in self.panes.values() {
+            let scheme = self.settings.scheme_for(&pane.profile);
+            let _ = pane.session.set_palette(palette_of(scheme, min_contrast));
+        }
+        let ids: Vec<PaneId> = self.panes.keys().copied().collect();
+        for id in ids {
+            self.dirty.insert(id);
+        }
+    }
+
     // ---- sessions ---------------------------------------------------------------------------
 
     fn area(&self) -> Rect {
-        Rect::new(
-            0.0,
-            0.0,
-            self.window.width,
-            (self.window.height - TAB_BAR).max(1.0),
-        )
+        let (w, h) = match self.settings.config.window.tab_position {
+            TabPosition::Top | TabPosition::Bottom => {
+                (self.window.width, self.window.height - TAB_BAR)
+            }
+            TabPosition::Left | TabPosition::Right => {
+                (self.window.width - SIDE_TABS, self.window.height)
+            }
+        };
+        Rect::new(0.0, 0.0, w.max(1.0), h.max(1.0))
     }
 
     fn grid_hint(&self) -> (u16, u16) {
@@ -185,17 +300,47 @@ impl App {
         self.metrics.grid_for(a.w, a.h)
     }
 
-    /// Opens a shell for `pane` through the module registry.
-    fn spawn_pane(&mut self, pane: PaneId, cwd: Option<PathBuf>) -> Result<(), String> {
+    /// Opens a shell for `pane` from a profile, through the module registry.
+    fn spawn_pane(
+        &mut self,
+        pane: PaneId,
+        profile: &str,
+        cwd: Option<PathBuf>,
+    ) -> Result<(), String> {
         let (cols, rows) = self.grid_hint();
+        let cfg = self
+            .settings
+            .config
+            .profiles
+            .get(profile)
+            .cloned()
+            .ok_or_else(|| format!("no profile `{profile}`"))?;
         let mut settings = toml::Table::new();
-        if let Some(dir) = cwd.as_ref().and_then(|d| d.to_str()) {
-            settings.insert("cwd".into(), dir.into());
+        if let Some(p) = &cfg.program {
+            settings.insert("program".into(), p.clone().into());
+        }
+        if !cfg.args.is_empty() {
+            settings.insert(
+                "args".into(),
+                toml::Value::Array(cfg.args.iter().map(|a| a.clone().into()).collect()),
+            );
+        }
+        if !cfg.env.is_empty() {
+            let env: toml::Table = cfg
+                .env
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone().into()))
+                .collect();
+            settings.insert("env".into(), env.into());
+        }
+        let dir = cwd.or_else(|| cfg.cwd.as_deref().map(expand_home));
+        if let Some(d) = dir.as_ref().and_then(|d| d.to_str()) {
+            settings.insert("cwd".into(), d.into());
         }
         let transport = self
             .registry
             .open(
-                "local",
+                &cfg.kind,
                 &OpenRequest {
                     settings,
                     cols,
@@ -203,9 +348,12 @@ impl App {
                 },
             )
             .map_err(|e| e.to_string())?;
+        let scheme = self.settings.scheme_for(profile);
         let config = SessionConfig {
             cols,
             rows,
+            scrollback: self.settings.config.terminal.scrollback,
+            palette: palette_of(scheme, self.settings.config.appearance.min_contrast),
             ..SessionConfig::default()
         };
         let session = Session::with_transport(transport, &config).map_err(|e| e.to_string())?;
@@ -216,6 +364,7 @@ impl App {
                 session: Arc::new(session),
                 snapshot,
                 selection: None,
+                profile: profile.to_string(),
             },
         );
         Ok(())
@@ -226,10 +375,18 @@ impl App {
         self.panes.get(&id)?.session.cwd()
     }
 
-    fn new_tab(&mut self, cwd: Option<PathBuf>) {
-        let (_, pane) = self.workspace.open_tab("shell");
-        if let Err(e) = self.spawn_pane(pane, cwd) {
-            self.notice = Some(format!("Cannot open a shell: {e}"));
+    fn active_profile(&self) -> String {
+        self.workspace
+            .active_pane()
+            .and_then(|id| self.panes.get(&id))
+            .map(|p| p.profile.clone())
+            .unwrap_or_else(|| self.settings.config.default_profile.clone())
+    }
+
+    fn new_tab(&mut self, profile: &str, cwd: Option<PathBuf>) {
+        let (_, pane) = self.workspace.open_tab(profile);
+        if let Err(e) = self.spawn_pane(pane, profile, cwd) {
+            self.notice = Some(format!("Cannot open `{profile}`: {e}"));
             self.workspace.close_pane(pane);
         }
         self.search = None;
@@ -237,11 +394,12 @@ impl App {
 
     fn split(&mut self, split: Split) {
         let cwd = self.active_cwd();
+        let profile = self.active_profile();
         let Some(pane) = self.workspace.split_active(split) else {
             return;
         };
-        if let Err(e) = self.spawn_pane(pane, cwd) {
-            self.notice = Some(format!("Cannot open a shell: {e}"));
+        if let Err(e) = self.spawn_pane(pane, &profile, cwd) {
+            self.notice = Some(format!("Cannot open `{profile}`: {e}"));
             self.workspace.close_pane(pane);
         }
         self.search = None;
@@ -260,8 +418,14 @@ impl App {
 
     fn restore(&mut self, saved: &Saved) {
         self.workspace = saved.workspace.clone();
+        let fallback = self.settings.config.default_profile.clone();
         for pane in self.workspace.all_panes() {
-            if let Err(e) = self.spawn_pane(pane, saved.cwd_of(pane)) {
+            let profile = saved
+                .profile_of(pane)
+                .filter(|p| self.settings.config.profiles.contains_key(*p))
+                .unwrap_or(&fallback)
+                .to_string();
+            if let Err(e) = self.spawn_pane(pane, &profile, saved.cwd_of(pane)) {
                 tracing::warn!(pane, %e, "cannot restore a pane");
                 self.workspace.close_pane(pane);
             }
@@ -275,7 +439,12 @@ impl App {
             .iter()
             .filter_map(|(id, p)| Some((*id, p.session.cwd()?)))
             .collect();
-        Saved::capture(&self.workspace, &cwds).save(paths);
+        let profiles: BTreeMap<PaneId, String> = self
+            .panes
+            .iter()
+            .map(|(id, p)| (*id, p.profile.clone()))
+            .collect();
+        Saved::capture(&self.workspace, &cwds, &profiles).save(paths);
     }
 
     fn refresh(&mut self, pane: PaneId) {
@@ -333,7 +502,8 @@ impl App {
             Msg::Pasted(Some(text)) if !text.is_empty() => {
                 if let Some(pane) = self.workspace.active_pane() {
                     let verdict = paste_guard::inspect(&text);
-                    if verdict.needs_confirmation() {
+                    if verdict.needs_confirmation() && self.settings.config.terminal.paste_warnings
+                    {
                         self.pending_paste = Some(PendingPaste {
                             text,
                             warnings: verdict.warnings,
@@ -356,6 +526,7 @@ impl App {
                 self.workspace.activate(i);
                 self.tab_drag = Some(i);
                 self.search = None;
+                self.profile_menu = false;
                 self.sync_title();
             }
             Msg::TabHover(j) => {
@@ -379,8 +550,17 @@ impl App {
                 self.save();
             }
             Msg::NewTab => {
-                let cwd = self.active_cwd();
-                self.new_tab(cwd);
+                let (profile, cwd) = (
+                    self.settings.config.default_profile.clone(),
+                    self.active_cwd(),
+                );
+                self.new_tab(&profile, cwd);
+                self.save();
+            }
+            Msg::ProfileMenu => self.profile_menu = !self.profile_menu,
+            Msg::NewTabProfile(name) => {
+                self.profile_menu = false;
+                self.new_tab(&name, None);
                 self.save();
             }
             Msg::DividerPress(i) => {
@@ -419,7 +599,18 @@ impl App {
             Msg::Escape => {
                 if self.pending_paste.take().is_none() {
                     self.search = None;
+                    self.profile_menu = false;
                 }
+            }
+            Msg::ConfigChanged => {
+                if let Some(paths) = self.paths.clone() {
+                    let loaded = load(&paths, Some(&self.settings));
+                    self.apply_settings(loaded);
+                }
+            }
+            Msg::DismissNotice => {
+                self.notice = None;
+                self.problems.clear();
             }
             Msg::Autosave => self.save(),
             Msg::CloseRequested => return self.quit(),
@@ -437,7 +628,7 @@ impl App {
             .workspace
             .active_tab()
             .map(|t| t.title.clone())
-            .filter(|t| t != "shell")
+            .filter(|t| !self.settings.config.profiles.contains_key(t))
             .unwrap_or_else(|| "Tessarum".into());
     }
 
@@ -455,7 +646,12 @@ impl App {
 
     fn on_pointer(&mut self, p: Point) {
         let Some(d) = &self.divider_drag else { return };
-        let (x, y) = (p.x, p.y - TAB_BAR);
+        let (ox, oy) = match self.settings.config.window.tab_position {
+            TabPosition::Top => (0.0, TAB_BAR),
+            TabPosition::Left => (SIDE_TABS, 0.0),
+            TabPosition::Bottom | TabPosition::Right => (0.0, 0.0),
+        };
+        let (x, y) = (p.x - ox, p.y - oy);
         let ratio = match d.split {
             Split::Columns => (x - d.area.x) / (d.area.w - GAP).max(1.0),
             Split::Rows => (y - d.area.y) / (d.area.h - GAP).max(1.0),
@@ -464,6 +660,20 @@ impl App {
         if let Some(tab) = self.workspace.active_tab_mut() {
             tab.root.set_ratio(&path, ratio);
         }
+    }
+
+    fn copy_selection(&self, pane: PaneId) -> Task<Msg> {
+        if let Some(p) = self.panes.get(&pane)
+            && let Some(sel) = p.selection
+        {
+            let (a, b) = sel.ordered();
+            if let Ok(text) = p.session.text_in_range(a, b)
+                && !text.is_empty()
+            {
+                return clipboard::write(text);
+            }
+        }
+        Task::none()
     }
 
     fn on_term(&mut self, pane: PaneId, m: TermMessage) -> Task<Msg> {
@@ -497,9 +707,15 @@ impl App {
                     p.selection = sel;
                 }
             }
+            TermMessage::SelectionDone => {
+                if self.settings.config.terminal.copy_on_select {
+                    return self.copy_selection(pane);
+                }
+            }
             TermMessage::Focus => {
                 self.workspace.focus_pane(pane);
                 self.search = None;
+                self.profile_menu = false;
                 self.sync_title();
             }
             TermMessage::Command(cmd) => return self.command(pane, cmd),
@@ -510,8 +726,8 @@ impl App {
     fn command(&mut self, pane: PaneId, cmd: Command) -> Task<Msg> {
         match cmd {
             Command::NewTab => {
-                let cwd = self.active_cwd();
-                self.new_tab(cwd);
+                let (profile, cwd) = (self.active_profile(), self.active_cwd());
+                self.new_tab(&profile, cwd);
                 self.save();
             }
             Command::ClosePane => {
@@ -561,18 +777,7 @@ impl App {
                 });
                 return iced::widget::operation::focus(search_id());
             }
-            Command::Copy => {
-                if let Some(p) = self.panes.get(&pane)
-                    && let Some(sel) = p.selection
-                {
-                    let (a, b) = sel.ordered();
-                    if let Ok(text) = p.session.text_in_range(a, b)
-                        && !text.is_empty()
-                    {
-                        return clipboard::write(text);
-                    }
-                }
-            }
+            Command::Copy => return self.copy_selection(pane),
             Command::Paste => return clipboard::read().map(Msg::Pasted),
             Command::ScrollPage(dir) => {
                 if let Some(p) = self.panes.get(&pane) {
@@ -638,35 +843,75 @@ impl App {
     // ---- view -------------------------------------------------------------------------------
 
     fn view(&self) -> Element<'_, Msg> {
-        let body = column![
-            self.tab_bar(),
-            responsive(move |size| self.panes_view(size))
-        ];
-        let mut layers: Vec<Element<'_, Msg>> = vec![body.into()];
+        let look = self.look();
+        let panes = responsive(move |size| self.panes_view(size));
+        let strip = self.tab_strip(&look);
+        let body: Element<'_, Msg> = match self.settings.config.window.tab_position {
+            TabPosition::Top => column![strip, panes].into(),
+            TabPosition::Bottom => column![panes, strip].into(),
+            TabPosition::Left => row![strip, panes].into(),
+            TabPosition::Right => row![panes, strip].into(),
+        };
+        let mut layers: Vec<Element<'_, Msg>> = vec![body];
+        if self.profile_menu {
+            layers.push(self.profile_menu_view());
+        }
         if let Some(search) = &self.search {
             layers.push(self.search_bar(search));
         }
         if let Some(p) = &self.pending_paste {
             layers.push(paste_dialog(p));
         }
-        if let Some(n) = &self.notice {
-            layers.push(
-                container(text(n.clone()).size(13))
-                    .padding(8)
-                    .style(container::rounded_box)
-                    .into(),
-            );
+        if let Some(banner) = self.banner() {
+            layers.push(banner);
         }
         stack(layers).into()
     }
 
-    fn tab_bar(&self) -> Element<'_, Msg> {
+    /// A strip at the bottom with config problems or other notices; click to dismiss.
+    fn banner(&self) -> Option<Element<'_, Msg>> {
+        let mut lines: Vec<String> = self.problems.clone();
+        lines.extend(self.notice.clone());
+        if lines.is_empty() {
+            return None;
+        }
+        let body = container(
+            row![
+                scrollable(text(lines.join("\n")).size(13)).height(Length::Shrink),
+                button(text("×").size(13))
+                    .style(button::text)
+                    .on_press(Msg::DismissNotice),
+            ]
+            .spacing(8),
+        )
+        .padding(10)
+        .max_width(720)
+        .style(container::rounded_box);
+        Some(
+            container(body)
+                .width(Fill)
+                .height(Fill)
+                .align_bottom(Fill)
+                .center_x(Fill)
+                .padding(12)
+                .into(),
+        )
+    }
+
+    fn tab_strip(&self, look: &Look) -> Element<'_, Msg> {
+        let vertical = matches!(
+            self.settings.config.window.tab_position,
+            TabPosition::Left | TabPosition::Right
+        );
         let active = self.workspace.active_index();
-        let mut tabs = row![].spacing(2).align_y(iced::Center);
+        let chrome = look.chrome;
+        let bg = look.bg;
+        let mut cells: Vec<Element<'_, Msg>> = Vec::new();
         for (i, tab) in self.workspace.tabs().iter().enumerate() {
             let selected = i == active;
             let title: String = tab.title.chars().take(24).collect();
             let label = row![
+                text(format!("{}", i + 1)).size(11).color(MUTED),
                 text(title)
                     .size(13)
                     .color(if selected { Color::WHITE } else { MUTED }),
@@ -679,54 +924,120 @@ impl App {
             .align_y(iced::Center);
             let cell = container(label)
                 .padding([6, 12])
+                .width(if vertical { Fill } else { Length::Shrink })
                 .style(move |_| container::Style {
-                    background: Some(Background::Color(if selected {
-                        TERMINAL_BG
-                    } else {
-                        CHROME
-                    })),
-                    border: Border {
-                        color: if selected { ACCENT } else { CHROME },
-                        width: 0.0,
-                        radius: 0.0.into(),
-                    },
+                    background: Some(Background::Color(if selected { bg } else { chrome })),
                     ..container::Style::default()
                 });
-            let underline =
-                container(text(""))
-                    .height(2)
-                    .width(Fill)
-                    .style(move |_| container::Style {
-                        background: Some(Background::Color(if selected { ACCENT } else { CHROME })),
-                        ..container::Style::default()
-                    });
-            tabs = tabs.push(
-                mouse_area(column![cell, underline])
+            let accent = container(text(""))
+                .height(2)
+                .width(if vertical { Length::Fixed(0.0) } else { Fill })
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(if selected { ACCENT } else { chrome })),
+                    ..container::Style::default()
+                });
+            let item: Element<'_, Msg> = if vertical {
+                cell.into()
+            } else {
+                column![cell, accent].into()
+            };
+            cells.push(
+                mouse_area(item)
                     .on_press(Msg::TabPress(i))
-                    .on_enter(Msg::TabHover(i)),
+                    .on_enter(Msg::TabHover(i))
+                    .into(),
             );
         }
-        tabs = tabs.push(
+        let controls = row![
             button(text("+").size(15))
                 .style(button::text)
                 .on_press(Msg::NewTab),
-        );
-        container(tabs)
+            button(text("▾").size(13))
+                .style(button::text)
+                .on_press(Msg::ProfileMenu),
+        ];
+        let strip: Element<'_, Msg> = if vertical {
+            let mut col = Column::new().spacing(2);
+            for c in cells {
+                col = col.push(c);
+            }
+            container(col.push(controls))
+                .width(SIDE_TABS)
+                .height(Fill)
+                .padding(4)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(chrome)),
+                    ..container::Style::default()
+                })
+                .into()
+        } else {
+            let mut r = Row::new().spacing(2).align_y(iced::Center);
+            for c in cells {
+                r = r.push(c);
+            }
+            container(r.push(controls))
+                .width(Fill)
+                .height(TAB_BAR)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(chrome)),
+                    ..container::Style::default()
+                })
+                .into()
+        };
+        strip
+    }
+
+    fn profile_menu_view(&self) -> Element<'_, Msg> {
+        let mut col = Column::new().spacing(2);
+        for (name, p) in &self.settings.config.profiles {
+            let default = *name == self.settings.config.default_profile;
+            col = col.push(
+                button(
+                    row![
+                        text(name.clone()).size(13),
+                        text(format!(
+                            "{}{}",
+                            p.kind,
+                            if default { " · default" } else { "" }
+                        ))
+                        .size(11)
+                        .color(MUTED),
+                    ]
+                    .spacing(10),
+                )
+                .width(Fill)
+                .style(button::text)
+                .on_press(Msg::NewTabProfile(name.clone())),
+            );
+        }
+        let menu = container(col)
+            .padding(6)
+            .width(240)
+            .style(container::rounded_box);
+        let (pad_top, pad_left) = match self.settings.config.window.tab_position {
+            TabPosition::Top => (TAB_BAR, 8.0),
+            TabPosition::Left => (40.0, SIDE_TABS),
+            _ => (TAB_BAR, 8.0),
+        };
+        container(menu)
             .width(Fill)
-            .height(TAB_BAR)
-            .style(|_| container::Style {
-                background: Some(Background::Color(CHROME)),
-                ..container::Style::default()
+            .height(Fill)
+            .padding(iced::Padding {
+                top: pad_top,
+                left: pad_left,
+                ..iced::Padding::ZERO
             })
             .into()
     }
 
     fn panes_view(&self, size: Size) -> Element<'_, Msg> {
+        let look = self.look();
         let Some(tab) = self.workspace.active_tab() else {
             return center(text("No tabs")).into();
         };
         let area = Rect::new(0.0, 0.0, size.width, size.height);
-        let overlay = self.overlay_open();
+        let overlay = self.overlay_open() || self.profile_menu;
+        let t = &self.settings.config.terminal;
         let mut layers: Vec<Element<'_, Msg>> = Vec::new();
         let many = tab.root.panes().len() > 1;
         for (id, r) in tab.root.layout(area, GAP) {
@@ -737,14 +1048,22 @@ impl App {
                 Some(s) if s.pane == id => (&s.matches, s.current),
                 _ => (&[], None),
             };
+            let scheme = self.settings.scheme_for(&p.profile);
             let view = TerminalView {
                 snapshot: &p.snapshot,
                 metrics: self.metrics,
                 selection: p.selection,
-                font: Font::MONOSPACE,
-                cursor_color: Rgb::hex(0xc5c8c6),
-                selection_color: Rgb::hex(0x81a2be),
+                font: self.font,
+                cursor_color: palette_of(scheme, 1.0).cursor,
+                selection_color: Rgb {
+                    r: scheme.selection.r,
+                    g: scheme.selection.g,
+                    b: scheme.selection.b,
+                },
                 focused: id == tab.active && !overlay,
+                bindings: &self.bindings,
+                right_click_paste: t.right_click_paste,
+                ligatures: self.settings.config.appearance.ligatures,
                 matches,
                 current_match: current,
             };
@@ -777,6 +1096,7 @@ impl App {
                 );
             }
         }
+        let divider = look.divider;
         for (i, d) in tab.root.dividers(area, GAP).into_iter().enumerate() {
             let interaction = match d.split {
                 Split::Columns => mouse::Interaction::ResizingHorizontally,
@@ -785,8 +1105,8 @@ impl App {
             let bar = container(text(""))
                 .width(Length::Fixed(d.rect.w))
                 .height(Length::Fixed(d.rect.h))
-                .style(|_| container::Style {
-                    background: Some(Background::Color(DIVIDER)),
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(divider)),
                     ..container::Style::default()
                 });
             layers.push(
@@ -798,11 +1118,12 @@ impl App {
                 .into(),
             );
         }
+        let bg = look.bg;
         container(stack(layers))
             .width(Fill)
             .height(Fill)
-            .style(|_| container::Style {
-                background: Some(Background::Color(TERMINAL_BG)),
+            .style(move |_| container::Style {
+                background: Some(Background::Color(bg)),
                 ..container::Style::default()
             })
             .into()
@@ -862,6 +1183,12 @@ impl App {
                 _ => None,
             }),
         ];
+        if let Some(paths) = &self.paths {
+            subs.push(Subscription::run_with(
+                ConfigWatch(paths.clone()),
+                config_events,
+            ));
+        }
         if self.divider_drag.is_some() || self.tab_drag.is_some() {
             subs.push(iced::event::listen_with(|event, _, _| match event {
                 iced::Event::Mouse(mouse::Event::CursorMoved { position }) => {
@@ -884,6 +1211,22 @@ impl App {
         }
         Subscription::batch(subs)
     }
+}
+
+fn expand_home(path: &str) -> PathBuf {
+    match path
+        .strip_prefix("~/")
+        .or_else(|| (path == "~").then_some(""))
+    {
+        Some(rest) => dirs_home().map_or_else(|| PathBuf::from(path), |h| h.join(rest)),
+        None => PathBuf::from(path),
+    }
+}
+
+fn dirs_home() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
 }
 
 fn paste_dialog(p: &PendingPaste) -> Element<'_, Msg> {
@@ -975,6 +1318,36 @@ fn watch(w: &Watch) -> impl iced::futures::Stream<Item = Msg> + use<> {
         }
         while let Some(e) = rx.next().await {
             if out.send(Msg::Session(pane, e)).await.is_err() {
+                break;
+            }
+        }
+    })
+}
+
+struct ConfigWatch(Paths);
+
+impl Hash for ConfigWatch {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.root().hash(state);
+    }
+}
+
+/// Reports changes of the config file and scheme files.
+fn config_events(w: &ConfigWatch) -> impl iced::futures::Stream<Item = Msg> + use<> {
+    let paths = w.0.clone();
+    iced::stream::channel(4, async move |mut out| {
+        let (tx, mut rx) = mpsc::unbounded();
+        let _watch = match watch_config(&paths, move || {
+            let _ = tx.unbounded_send(());
+        }) {
+            Ok(w) => w,
+            Err(e) => {
+                tracing::warn!(%e, "settings will not reload automatically");
+                return;
+            }
+        };
+        while rx.next().await.is_some() {
+            if out.send(Msg::ConfigChanged).await.is_err() {
                 break;
             }
         }

@@ -46,7 +46,7 @@ pub enum Split {
 }
 
 /// A direction for moving focus.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Direction {
     /// Towards the top.
     Up,

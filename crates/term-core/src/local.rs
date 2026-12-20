@@ -181,7 +181,19 @@ impl Module for LocalModule {
                     program: req.str("program")?.map(String::from),
                     args,
                     cwd: req.str("cwd")?.map(PathBuf::from),
-                    env: Vec::new(),
+                    env: match req.settings.get("env") {
+                        None => Vec::new(),
+                        Some(toml::Value::Table(t)) => t
+                            .iter()
+                            .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                            .collect(),
+                        Some(_) => {
+                            return Err(term_api::Error::Setting {
+                                key: "env".into(),
+                                reason: "expected a table of text".into(),
+                            });
+                        }
+                    },
                 };
                 LocalPty::spawn(&config, req.cols, req.rows)
                     .map(|p| Arc::new(p) as Arc<dyn Transport>)

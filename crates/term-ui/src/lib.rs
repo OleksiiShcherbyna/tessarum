@@ -10,7 +10,7 @@ pub mod selection;
 mod view;
 pub mod workspace;
 
-pub use keymap::Command;
+pub use keymap::{Bindings, Chord, Command};
 pub use metrics::CellMetrics;
 pub use selection::Selection;
 pub use view::{Message, TerminalView};

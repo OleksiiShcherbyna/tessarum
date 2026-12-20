@@ -2,7 +2,7 @@
 
 A fast, safe, good-looking terminal written in Rust. Tabs, panes, profiles, SSH, SFTP, serial, an encrypted vault, themes and WASM plugins, with no Electron, no Node.js and no WebView.
 
-**Status: M1 done, M2 in progress.** `term-core` (PTY, emulator, snapshots) and the iced window with input, selection, scrollback and paste protection are in; vttest/vim/htop/tmux checks on a real screen are still to do. Targets: cold start < 150 ms, < 80 MB with one tab, input latency < 16 ms, `cat` of a large file within 20% of the fastest terminals.
+**Status: M1 done, M2 and M3 (settings) in progress.** `term-core` (PTY, emulator, snapshots) and the iced window with input, selection, scrollback and paste protection are in; vttest/vim/htop/tmux checks on a real screen are still to do. Targets: cold start < 150 ms, < 80 MB with one tab, input latency < 16 ms, `cat` of a large file within 20% of the fastest terminals.
 
 ## Build
 
@@ -54,3 +54,7 @@ Core, modules, plugins on one API (`term-api`): `term-core` (sessions, emulator,
 ## License
 
 MIT
+
+## Settings
+
+On first run Tessarum writes a commented `config.toml` (in the user config folder under `tessarum/`, mode 0600). Edit it while the app runs: changes apply at once, and a broken edit keeps the last good settings and shows the problem with file, line and column. Your own colour schemes go into the `schemes/` folder next to it (`.toml`, Windows Terminal `.json`, iTerm `.itermcolors`). Shortcuts are changed in `[keys]`.

@@ -11,7 +11,7 @@ mod scheme;
 mod secure;
 mod settings;
 
-pub use config::{Config, Issue, Profile};
+pub use config::{Appearance, Config, Issue, Profile, TabPosition, Terminal, Window};
 pub use error::{Error, Result};
 pub use paths::Paths;
 pub use scheme::{

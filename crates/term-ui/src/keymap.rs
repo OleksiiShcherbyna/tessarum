@@ -1,13 +1,15 @@
 //! Application shortcuts. They are checked before keys go to the program, so a shortcut never
 //! reaches the shell. Bindings follow platform habits: Cmd on macOS, Ctrl+Shift elsewhere.
 
+use std::collections::{BTreeMap, HashSet};
+
 use iced::keyboard::key::Named;
 use iced::keyboard::{Key, Modifiers};
 
 use crate::workspace::Direction;
 
 /// Something the user can ask the window to do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Command {
     /// Open a tab.
     NewTab,
@@ -159,6 +161,201 @@ fn other_binding(key: &Key, m: Modifiers) -> Option<Command> {
     }
 }
 
+impl Command {
+    /// Every command with its stable id, as used in the `[keys]` table of the config.
+    pub fn all() -> Vec<(&'static str, Command)> {
+        let mut v = vec![
+            ("tab.new", Command::NewTab),
+            ("pane.close", Command::ClosePane),
+            ("split.columns", Command::SplitColumns),
+            ("split.rows", Command::SplitRows),
+            ("tab.next", Command::NextTab),
+            ("tab.prev", Command::PrevTab),
+            ("tab.move_left", Command::MoveTabLeft),
+            ("tab.move_right", Command::MoveTabRight),
+            ("pane.focus_up", Command::FocusPane(Direction::Up)),
+            ("pane.focus_down", Command::FocusPane(Direction::Down)),
+            ("pane.focus_left", Command::FocusPane(Direction::Left)),
+            ("pane.focus_right", Command::FocusPane(Direction::Right)),
+            ("pane.next", Command::NextPane),
+            ("find", Command::Find),
+            ("copy", Command::Copy),
+            ("paste", Command::Paste),
+            ("scroll.page_up", Command::ScrollPage(1)),
+            ("scroll.page_down", Command::ScrollPage(-1)),
+            ("scroll.top", Command::ScrollTop),
+            ("scroll.bottom", Command::ScrollBottom),
+        ];
+        const SELECT: [&str; 9] = [
+            "tab.select_1",
+            "tab.select_2",
+            "tab.select_3",
+            "tab.select_4",
+            "tab.select_5",
+            "tab.select_6",
+            "tab.select_7",
+            "tab.select_8",
+            "tab.select_9",
+        ];
+        v.extend(
+            SELECT
+                .iter()
+                .enumerate()
+                .map(|(i, id)| (*id, Command::SelectTab(i))),
+        );
+        v
+    }
+
+    /// The command with this id.
+    pub fn from_id(id: &str) -> Option<Command> {
+        Self::all()
+            .into_iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, c)| c)
+    }
+
+    /// This command's id.
+    pub fn id(self) -> &'static str {
+        Self::all()
+            .into_iter()
+            .find(|(_, c)| *c == self)
+            .map_or("", |(i, _)| i)
+    }
+}
+
+/// A key and the modifiers held with it, parsed from text such as `ctrl+shift+d`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chord {
+    key: ChordKey,
+    mods: Modifiers,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ChordKey {
+    Char(String),
+    Named(Named),
+}
+
+impl Chord {
+    /// Parses `ctrl+shift+d`, `cmd+t`, `alt+1`, `ctrl+tab`, `shift+pageup`, `f5`. Case does not
+    /// matter. Modifier names: ctrl, shift, alt (option), cmd (command, super, meta, win).
+    pub fn parse(text: &str) -> Result<Chord, String> {
+        let mut mods = Modifiers::empty();
+        let mut key = None;
+        for part in text.split('+').map(|p| p.trim().to_lowercase()) {
+            match part.as_str() {
+                "" => return Err(format!("`{text}` has an empty part")),
+                "ctrl" | "control" => mods |= Modifiers::CTRL,
+                "shift" => mods |= Modifiers::SHIFT,
+                "alt" | "option" | "opt" => mods |= Modifiers::ALT,
+                "cmd" | "command" | "super" | "meta" | "win" => mods |= Modifiers::LOGO,
+                other => {
+                    if key.replace(parse_key(other)?).is_some() {
+                        return Err(format!("`{text}` names more than one key"));
+                    }
+                }
+            }
+        }
+        let key = key.ok_or_else(|| format!("`{text}` has no key, only modifiers"))?;
+        Ok(Chord { key, mods })
+    }
+
+    fn matches(&self, key: &Key, m: Modifiers) -> bool {
+        if self.mods != m {
+            return false;
+        }
+        match (&self.key, key) {
+            (ChordKey::Char(c), Key::Character(k)) => k.to_lowercase() == *c,
+            (ChordKey::Named(n), Key::Named(k)) => n == k,
+            _ => false,
+        }
+    }
+}
+
+fn parse_key(name: &str) -> Result<ChordKey, String> {
+    let named = match name {
+        "enter" | "return" => Named::Enter,
+        "tab" => Named::Tab,
+        "escape" | "esc" => Named::Escape,
+        "space" => Named::Space,
+        "backspace" => Named::Backspace,
+        "delete" | "del" => Named::Delete,
+        "insert" => Named::Insert,
+        "home" => Named::Home,
+        "end" => Named::End,
+        "pageup" => Named::PageUp,
+        "pagedown" => Named::PageDown,
+        "up" => Named::ArrowUp,
+        "down" => Named::ArrowDown,
+        "left" => Named::ArrowLeft,
+        "right" => Named::ArrowRight,
+        "f1" => Named::F1,
+        "f2" => Named::F2,
+        "f3" => Named::F3,
+        "f4" => Named::F4,
+        "f5" => Named::F5,
+        "f6" => Named::F6,
+        "f7" => Named::F7,
+        "f8" => Named::F8,
+        "f9" => Named::F9,
+        "f10" => Named::F10,
+        "f11" => Named::F11,
+        "f12" => Named::F12,
+        _ => {
+            return if name.chars().count() == 1 {
+                Ok(ChordKey::Char(name.to_string()))
+            } else {
+                Err(format!("unknown key `{name}`"))
+            };
+        }
+    };
+    Ok(ChordKey::Named(named))
+}
+
+/// The default shortcuts plus the user's changes.
+#[derive(Debug, Clone, Default)]
+pub struct Bindings {
+    custom: Vec<(Chord, Command)>,
+    rebound: HashSet<Command>,
+}
+
+impl Bindings {
+    /// Builds bindings from the config's `[keys]` table (command id to chord; an empty string or
+    /// `none` removes the default shortcut). Bad entries are skipped and described in the list.
+    pub fn from_config(keys: &BTreeMap<String, String>) -> (Bindings, Vec<String>) {
+        let mut b = Bindings::default();
+        let mut problems = Vec::new();
+        for (id, text) in keys {
+            let Some(cmd) = Command::from_id(id) else {
+                problems.push(format!("keys.{id}: no such command"));
+                continue;
+            };
+            let spec = text.trim();
+            if spec.is_empty() || spec.eq_ignore_ascii_case("none") {
+                b.rebound.insert(cmd);
+                continue;
+            }
+            match Chord::parse(spec) {
+                Ok(chord) => {
+                    b.rebound.insert(cmd);
+                    b.custom.push((chord, cmd));
+                }
+                Err(e) => problems.push(format!("keys.{id}: {e}")),
+            }
+        }
+        (b, problems)
+    }
+
+    /// The command for a key press: the user's chords first, then the defaults for commands the
+    /// user has not rebound.
+    pub fn lookup(&self, key: &Key, m: Modifiers, mac: bool) -> Option<Command> {
+        if let Some((_, cmd)) = self.custom.iter().find(|(c, _)| c.matches(key, m)) {
+            return Some(*cmd);
+        }
+        lookup(key, m, mac).filter(|cmd| !self.rebound.contains(cmd))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,5 +458,60 @@ mod tests {
             None
         );
         assert_eq!(lookup(&ch("t"), Modifiers::LOGO, false), None);
+    }
+
+    #[test]
+    fn command_ids_are_unique_and_round_trip() {
+        let all = Command::all();
+        let mut ids: Vec<_> = all.iter().map(|(i, _)| *i).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), all.len());
+        for (id, cmd) in all {
+            assert_eq!(Command::from_id(id), Some(cmd));
+            assert_eq!(cmd.id(), id);
+        }
+        assert_eq!(Command::from_id("nope"), None);
+    }
+
+    #[test]
+    fn chords_parse_in_any_case_and_reject_nonsense() {
+        let c = Chord::parse("Ctrl+Shift+D").expect("chord");
+        assert!(c.matches(&ch("D"), Modifiers::CTRL | Modifiers::SHIFT));
+        assert!(!c.matches(&ch("d"), Modifiers::CTRL));
+        let t = Chord::parse("alt+tab").expect("chord");
+        assert!(t.matches(&Key::Named(Named::Tab), Modifiers::ALT));
+        assert!(Chord::parse("cmd+option+left").is_ok());
+        assert!(Chord::parse("f5").is_ok());
+        for bad in ["", "ctrl+", "ctrl+shift", "a+b", "ctrl+nope", "++"] {
+            assert!(Chord::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn user_bindings_replace_defaults_and_can_disable_them() {
+        let keys: BTreeMap<String, String> = [
+            ("split.columns", "ctrl+alt+v"),
+            ("tab.new", "none"),
+            ("bogus", "ctrl+x"),
+            ("find", "ctrl+oops"),
+        ]
+        .iter()
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .collect();
+        let (b, problems) = Bindings::from_config(&keys);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        let cs = Modifiers::CTRL | Modifiers::SHIFT;
+        // New chord works, the old default for that command does not.
+        assert_eq!(
+            b.lookup(&ch("v"), Modifiers::CTRL | Modifiers::ALT, false),
+            Some(Command::SplitColumns)
+        );
+        assert_eq!(b.lookup(&ch("D"), cs, false), None);
+        // Disabled and untouched commands.
+        assert_eq!(b.lookup(&ch("T"), cs, false), None);
+        assert_eq!(b.lookup(&ch("W"), cs, false), Some(Command::ClosePane));
+        // A bad entry leaves the default in place.
+        assert_eq!(b.lookup(&ch("F"), cs, false), Some(Command::Find));
     }
 }
