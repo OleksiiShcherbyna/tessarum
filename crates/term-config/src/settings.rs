@@ -52,6 +52,7 @@ kind = "local"
 # user = "ann"
 # port = 22
 # identity = ["~/.ssh/id_ed25519"]
+# vault_password = "work-server"   # name of an entry in the encrypted vault (Settings, Vault)
 
 # [keys]
 # "split.columns" = "ctrl+shift+d"

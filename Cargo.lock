@@ -4291,11 +4291,13 @@ dependencies = [
  "term-sftp",
  "term-ssh",
  "term-ui",
+ "term-vault",
  "thiserror 2.0.21",
  "tokio",
  "toml",
  "tracing",
  "tracing-subscriber",
+ "zeroize",
 ]
 
 [[package]]

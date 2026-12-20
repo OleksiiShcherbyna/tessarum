@@ -74,6 +74,17 @@ forwards = ["8080:localhost:80"]   # local port 8080 reaches port 80 on the serv
 
 The first connection shows the server's fingerprint and asks; a changed key is refused. Passwords and passphrases are typed into the terminal and never stored. The SFTP button above an SSH pane opens a file panel: browse, download, drop files to upload, make folders, delete. Jump hosts and a Ports panel are next.
 
+## Vault
+
+Settings, Vault creates an encrypted file (`vault.bin` next to the config, mode 0600) for passwords and key passphrases. The key comes from your passphrase with Argon2id; the data is sealed with ChaCha20-Poly1305. There is no recovery if the passphrase is lost. Refer to an entry from a profile:
+
+```toml
+[profiles.work]
+kind = "ssh"
+host = "server.example.com"
+vault_password = "work"      # entry name; the password never appears in this file
+```
+
 ## Serial ports
 
 ```toml

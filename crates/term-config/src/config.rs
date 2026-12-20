@@ -89,6 +89,12 @@ pub struct Profile {
     /// `none`, `software` or `hardware` (`serial` profiles).
     #[serde(default)]
     pub flow: Option<String>,
+    /// Name of the vault entry that holds the login password (`ssh` profiles).
+    #[serde(default)]
+    pub vault_password: Option<String>,
+    /// Name of the vault entry that holds the key passphrase (`ssh` profiles).
+    #[serde(default)]
+    pub vault_passphrase: Option<String>,
 }
 
 fn local() -> String {
@@ -218,6 +224,8 @@ impl Default for Config {
                 parity: None,
                 stop_bits: None,
                 flow: None,
+                vault_password: None,
+                vault_passphrase: None,
             },
         );
         Self {

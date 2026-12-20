@@ -41,6 +41,11 @@ impl Paths {
         self.root.join("schemes")
     }
 
+    /// The encrypted vault.
+    pub fn vault(&self) -> PathBuf {
+        self.root.join("vault.bin")
+    }
+
     /// Servers the user has accepted for SSH.
     pub fn known_hosts(&self) -> PathBuf {
         self.root.join("known_hosts")

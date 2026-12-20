@@ -31,6 +31,7 @@ use crate::icons::{Icon, icon};
 use crate::persist::Saved;
 use crate::settings_ui;
 use crate::sftp_panel;
+use zeroize::Zeroizing;
 
 const INITIAL_SIZE: Size = Size::new(960.0, 600.0);
 const TAB_BAR: f32 = 38.0;
@@ -82,6 +83,9 @@ enum Msg {
     TabHover(usize),
     TabLeave,
     DragWindow,
+    UnlockInput(String),
+    UnlockSubmit,
+    UnlockCancel,
     Reconnect(PaneId),
     SftpToggle(PaneId),
     Sftp(PaneId, sftp_panel::Msg),
@@ -170,6 +174,19 @@ struct ClosedTab {
     name: Option<String>,
     pinned: bool,
     color: Option<String>,
+}
+
+/// What to do once the vault is open.
+enum Pending {
+    NewTab(String, Option<PathBuf>),
+    Split(Split),
+    Reconnect(PaneId),
+}
+
+struct Unlock {
+    pass: Zeroizing<String>,
+    error: Option<String>,
+    then: Option<Pending>,
 }
 
 struct Rename {
@@ -308,6 +325,8 @@ struct App {
     /// The settings page, when open as a tab.
     settings_page: Option<settings_ui::State>,
     rename: Option<Rename>,
+    vault: Option<term_vault::Vault>,
+    unlock: Option<Unlock>,
     sftp: HashMap<PaneId, sftp_panel::Panel>,
     /// Recently closed tabs, newest last.
     closed: Vec<ClosedTab>,
@@ -374,6 +393,8 @@ impl App {
             hover_tab: None,
             settings_page: None,
             rename: None,
+            vault: None,
+            unlock: None,
             sftp: HashMap::new(),
             closed: Vec::new(),
             settings_active: false,
@@ -553,7 +574,17 @@ impl App {
         if let Some(d) = dir.as_ref().and_then(|d| d.to_str()) {
             settings.insert("cwd".into(), d.into());
         }
-        let secrets = std::collections::BTreeMap::new();
+        let mut secrets = std::collections::BTreeMap::new();
+        if let Some(v) = &self.vault {
+            for (role, entry) in [
+                ("password", &cfg.vault_password),
+                ("passphrase", &cfg.vault_passphrase),
+            ] {
+                if let Some(secret) = entry.as_deref().and_then(|n| v.get(n)) {
+                    secrets.insert(role.to_string(), Zeroizing::new(secret.to_string()));
+                }
+            }
+        }
         let transport = self
             .registry
             .open(
@@ -716,6 +747,7 @@ impl App {
         self.pending_paste.is_some()
             || self.search.is_some()
             || self.rename.is_some()
+            || self.unlock.is_some()
             || self.settings_active
     }
 
@@ -815,15 +847,14 @@ impl App {
                     self.save();
                 }
             }
-            Msg::Reconnect(pane) => {
-                let (profile, cwd) = match self.panes.get(&pane) {
-                    Some(p) => (p.profile.clone(), None::<PathBuf>),
-                    None => return Task::none(),
-                };
-                if let Err(e) = self.spawn_pane(pane, &profile, cwd) {
-                    self.notice = Some(format!("Cannot reconnect `{profile}`: {e}"));
+            Msg::Reconnect(pane) => return self.begin(Pending::Reconnect(pane)),
+            Msg::UnlockInput(t) => {
+                if let Some(u) = &mut self.unlock {
+                    *u.pass = t;
                 }
             }
+            Msg::UnlockCancel => self.unlock = None,
+            Msg::UnlockSubmit => return self.try_unlock(),
             Msg::SftpToggle(pane) => return self.sftp_toggle(pane),
             Msg::Sftp(pane, m) => return self.on_sftp(pane, m),
             Msg::SftpReady(pane, result) => {
@@ -874,7 +905,12 @@ impl App {
                 self.settings_page = None;
                 self.settings_active = false;
             }
-            Msg::Settings(m) => self.on_settings(m),
+            Msg::Settings(m) => {
+                if let Some(task) = self.on_vault_message(&m) {
+                    return task;
+                }
+                self.on_settings(m);
+            }
             Msg::DragWindow => return window::oldest().and_then(window::drag),
             Msg::TabPin(i) => self.workspace.toggle_pin(i),
             Msg::TabHover(j) => {
@@ -904,14 +940,12 @@ impl App {
                     self.settings.config.default_profile.clone(),
                     self.active_cwd(),
                 );
-                self.new_tab(&profile, cwd);
-                self.save();
+                return self.begin(Pending::NewTab(profile, cwd));
             }
             Msg::ProfileMenu => self.profile_menu = !self.profile_menu,
             Msg::NewTabProfile(name) => {
                 self.profile_menu = false;
-                self.new_tab(&name, None);
-                self.save();
+                return self.begin(Pending::NewTab(name, None));
             }
             Msg::DividerPress(i) => {
                 if let Some(tab) = self.workspace.active_tab()
@@ -1281,6 +1315,172 @@ impl App {
         Task::none()
     }
 
+    fn profile_needs_vault(&self, profile: &str) -> bool {
+        self.settings
+            .config
+            .profiles
+            .get(profile)
+            .is_some_and(|p| p.vault_password.is_some() || p.vault_passphrase.is_some())
+    }
+
+    fn vault_exists(&self) -> bool {
+        self.paths.as_ref().is_some_and(|p| p.vault().exists())
+    }
+
+    /// Does the action now, or first asks for the vault passphrase when the profile uses the vault
+    /// and the vault is locked.
+    fn begin(&mut self, action: Pending) -> Task<Msg> {
+        let profile = match &action {
+            Pending::NewTab(p, _) => Some(p.clone()),
+            Pending::Split(_) => Some(self.active_profile()),
+            Pending::Reconnect(pane) => self.panes.get(pane).map(|p| p.profile.clone()),
+        };
+        let locked = self.vault.is_none() && self.vault_exists();
+        if locked && profile.is_some_and(|p| self.profile_needs_vault(&p)) {
+            self.unlock = Some(Unlock {
+                pass: Zeroizing::new(String::new()),
+                error: None,
+                then: Some(action),
+            });
+            return iced::widget::operation::focus(iced::widget::Id::new("unlock"));
+        }
+        self.run_pending(action);
+        Task::none()
+    }
+
+    fn run_pending(&mut self, action: Pending) {
+        match action {
+            Pending::NewTab(profile, cwd) => self.new_tab(&profile, cwd),
+            Pending::Split(s) => self.split(s),
+            Pending::Reconnect(pane) => {
+                if let Some(profile) = self.panes.get(&pane).map(|p| p.profile.clone())
+                    && let Err(e) = self.spawn_pane(pane, &profile, None)
+                {
+                    self.notice = Some(format!("Cannot reconnect `{profile}`: {e}"));
+                }
+            }
+        }
+        self.save();
+    }
+
+    fn try_unlock(&mut self) -> Task<Msg> {
+        let Some(u) = &mut self.unlock else {
+            return Task::none();
+        };
+        let Some(path) = self.paths.as_ref().map(Paths::vault) else {
+            self.unlock = None;
+            return Task::none();
+        };
+        match term_vault::Vault::open(&path, &u.pass) {
+            Ok(v) => {
+                self.vault = Some(v);
+                if let Some(u) = self.unlock.take()
+                    && let Some(action) = u.then
+                {
+                    self.run_pending(action);
+                }
+            }
+            Err(e) => {
+                u.error = Some(e.to_string());
+                *u.pass = String::new();
+            }
+        }
+        Task::none()
+    }
+
+    fn vault_info(&self) -> settings_ui::VaultInfo {
+        match &self.vault {
+            Some(v) => settings_ui::VaultInfo::Open(
+                v.names()
+                    .into_iter()
+                    .map(|n| {
+                        let kind = match v.kind(n) {
+                            Some(term_vault::Kind::Password) => "password",
+                            Some(term_vault::Kind::Passphrase) => "passphrase",
+                            _ => "note",
+                        };
+                        (n.to_string(), kind.to_string())
+                    })
+                    .collect(),
+            ),
+            None if self.vault_exists() => settings_ui::VaultInfo::Locked,
+            None => settings_ui::VaultInfo::Missing,
+        }
+    }
+
+    /// Handles the Vault page. Returns true when the message was one of its own.
+    fn on_vault_message(&mut self, m: &settings_ui::Msg) -> Option<Task<Msg>> {
+        use settings_ui::Msg as S;
+        let page = self.settings_page.as_mut()?;
+        let f = &mut page.vault;
+        match m {
+            S::VaultFirst(t) => *f.first = t.clone(),
+            S::VaultSecond(t) => *f.second = t.clone(),
+            S::VaultName(t) => f.name = t.clone(),
+            S::VaultKind(t) => f.kind = t.clone(),
+            S::VaultValue(t) => *f.value = t.clone(),
+            S::VaultCreate => {
+                f.error = None;
+                if f.first.len() < 8 {
+                    f.error = Some("Use at least 8 characters.".into());
+                } else if *f.first != *f.second {
+                    f.error = Some("The two passphrases differ.".into());
+                } else if let Some(path) = self.paths.as_ref().map(Paths::vault) {
+                    match term_vault::Vault::create(&path, &f.first, term_vault::KdfCost::STRONG) {
+                        Ok(v) => {
+                            self.vault = Some(v);
+                            *f.first = String::new();
+                            *f.second = String::new();
+                        }
+                        Err(e) => f.error = Some(e.to_string()),
+                    }
+                }
+            }
+            S::VaultUnlock => {
+                self.unlock = Some(Unlock {
+                    pass: Zeroizing::new(String::new()),
+                    error: None,
+                    then: None,
+                });
+                return Some(iced::widget::operation::focus(iced::widget::Id::new(
+                    "unlock",
+                )));
+            }
+            S::VaultLock => {
+                self.vault = None;
+            }
+            S::VaultAdd => {
+                f.error = None;
+                let name = f.name.trim().to_string();
+                let kind = match f.kind.as_str() {
+                    "passphrase" => term_vault::Kind::Passphrase,
+                    "note" => term_vault::Kind::Note,
+                    _ => term_vault::Kind::Password,
+                };
+                if name.is_empty() || f.value.is_empty() {
+                    f.error = Some("Give the entry a name and a secret.".into());
+                } else if let Some(v) = &mut self.vault {
+                    match v.set(&name, kind, &f.value) {
+                        Ok(()) => {
+                            f.name.clear();
+                            *f.value = String::new();
+                        }
+                        Err(e) => f.error = Some(e.to_string()),
+                    }
+                }
+            }
+            S::VaultDelete(name) => {
+                if let Some(v) = &mut self.vault
+                    && let Err(e) = v.remove(name)
+                {
+                    f.error = Some(e.to_string());
+                }
+            }
+            _ => return None,
+        }
+        Some(Task::none())
+    }
+
     /// Notes tab `index` so that it can be reopened.
     fn remember_tab(&mut self, index: usize) {
         let Some(tab) = self.workspace.tabs().get(index) else {
@@ -1423,8 +1623,7 @@ impl App {
         match cmd {
             Command::NewTab => {
                 let (profile, cwd) = (self.active_profile(), self.active_cwd());
-                self.new_tab(&profile, cwd);
-                self.save();
+                return self.begin(Pending::NewTab(profile, cwd));
             }
             Command::ClosePane => {
                 if self.close_pane(pane) {
@@ -1433,14 +1632,8 @@ impl App {
                 self.sync_title();
                 self.save();
             }
-            Command::SplitColumns => {
-                self.split(Split::Columns);
-                self.save();
-            }
-            Command::SplitRows => {
-                self.split(Split::Rows);
-                self.save();
-            }
+            Command::SplitColumns => return self.begin(Pending::Split(Split::Columns)),
+            Command::SplitRows => return self.begin(Pending::Split(Split::Rows)),
             Command::NextTab => self.workspace.next_tab(),
             Command::PrevTab => self.workspace.prev_tab(),
             Command::SelectTab(n) => {
@@ -1576,14 +1769,18 @@ impl App {
                     Color::WHITE
                 };
                 let names = self.scheme_names();
+                let vault_info = self.vault_info();
                 settings_ui::view(
                     page,
                     &self.settings.config,
                     &names,
                     &self.problems,
-                    look.chrome,
-                    look.bg,
-                    fg,
+                    &vault_info,
+                    settings_ui::Colors {
+                        chrome: look.chrome,
+                        bg: look.bg,
+                        fg,
+                    },
                 )
                 .map(Msg::Settings)
             }
@@ -1608,6 +1805,9 @@ impl App {
         }
         if let Some(p) = &self.pending_paste {
             layers.push(paste_dialog(p));
+        }
+        if let Some(u) = &self.unlock {
+            layers.push(unlock_dialog(u));
         }
         if let Some(banner) = self.banner() {
             layers.push(banner);
@@ -2266,6 +2466,39 @@ fn rename_bar(r: &Rename) -> Element<'_, Msg> {
         .center_x(Fill)
         .align_top(Fill)
         .into()
+}
+
+fn unlock_dialog(u: &Unlock) -> Element<'_, Msg> {
+    let mut col = column![
+        text("Unlock the vault").size(18),
+        text("Type the vault passphrase. It is checked on this computer and never stored.")
+            .size(13),
+        text_input("Passphrase", &u.pass)
+            .id(iced::widget::Id::new("unlock"))
+            .secure(true)
+            .on_input(Msg::UnlockInput)
+            .on_submit(Msg::UnlockSubmit)
+            .width(320),
+    ]
+    .spacing(12)
+    .max_width(420);
+    if let Some(e) = &u.error {
+        col = col.push(
+            text(e.as_str())
+                .size(13)
+                .color(Color::from_rgb8(0xd9, 0x53, 0x4f)),
+        );
+    }
+    col = col.push(
+        row![
+            button("Cancel")
+                .style(button::secondary)
+                .on_press(Msg::UnlockCancel),
+            button("Unlock").on_press(Msg::UnlockSubmit),
+        ]
+        .spacing(10),
+    );
+    center(container(col).padding(20).style(container::rounded_box)).into()
 }
 
 fn paste_dialog(p: &PendingPaste) -> Element<'_, Msg> {

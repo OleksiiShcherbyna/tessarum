@@ -10,6 +10,7 @@ use iced::widget::{
 use iced::{Background, Border, Color, Element, Fill, Font, Length, Theme};
 use term_config::{Config, TabPosition};
 use term_ui::Command;
+use zeroize::Zeroizing;
 
 use crate::icons::{Icon, icon};
 
@@ -22,17 +23,19 @@ pub enum Section {
     Window,
     Hotkeys,
     Profiles,
+    Vault,
     ConfigFile,
 }
 
 impl Section {
-    pub const ALL: [Section; 7] = [
+    pub const ALL: [Section; 8] = [
         Section::Application,
         Section::Appearance,
         Section::Terminal,
         Section::Window,
         Section::Hotkeys,
         Section::Profiles,
+        Section::Vault,
         Section::ConfigFile,
     ];
 
@@ -44,6 +47,7 @@ impl Section {
             Section::Window => "Window",
             Section::Hotkeys => "Hotkeys",
             Section::Profiles => "Profiles",
+            Section::Vault => "Vault",
             Section::ConfigFile => "Config file",
         }
     }
@@ -68,6 +72,16 @@ pub enum Msg {
     Edit(text_editor::Action),
     SaveRaw,
     ReloadRaw,
+    VaultFirst(String),
+    VaultSecond(String),
+    VaultCreate,
+    VaultUnlock,
+    VaultLock,
+    VaultName(String),
+    VaultKind(String),
+    VaultValue(String),
+    VaultAdd,
+    VaultDelete(String),
 }
 
 /// Page state that is not part of the config.
@@ -76,6 +90,28 @@ pub struct State {
     pub raw: text_editor::Content,
     /// Why the raw text was not saved.
     pub raw_error: Option<String>,
+    pub vault: VaultForm,
+}
+
+/// What is typed on the Vault page. Wiped when dropped.
+#[derive(Default)]
+pub struct VaultForm {
+    pub first: Zeroizing<String>,
+    pub second: Zeroizing<String>,
+    pub name: String,
+    pub kind: String,
+    pub value: Zeroizing<String>,
+    pub error: Option<String>,
+}
+
+/// The vault as the page needs to see it. Never contains a secret.
+pub enum VaultInfo {
+    /// No vault file yet.
+    Missing,
+    /// There is a file, but it is not open.
+    Locked,
+    /// Open: names and kinds of the entries.
+    Open(Vec<(String, String)>),
 }
 
 impl State {
@@ -84,6 +120,10 @@ impl State {
             section: Section::Appearance,
             raw: text_editor::Content::with_text(config_text),
             raw_error: None,
+            vault: VaultForm {
+                kind: "password".into(),
+                ..VaultForm::default()
+            },
         }
     }
 }
@@ -124,7 +164,8 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         Msg::RightClickPaste(v) => config.terminal.right_click_paste = *v,
         Msg::PasteWarnings(v) => config.terminal.paste_warnings = *v,
         Msg::RestoreSession(v) => config.window.restore_session = Some(*v),
-        Msg::Section(_) | Msg::Edit(_) | Msg::SaveRaw | Msg::ReloadRaw => {}
+        // The page itself and the vault are handled by the window.
+        _ => {}
     }
     *config != before
 }
@@ -177,16 +218,24 @@ fn stepper<'a>(label: String, down: Msg, up: Msg) -> Element<'a, Msg> {
     .into()
 }
 
+/// The three colours the page is drawn with: sidebar, page and text.
+#[derive(Clone, Copy)]
+pub struct Colors {
+    pub chrome: Color,
+    pub bg: Color,
+    pub fg: Color,
+}
+
 /// Draws the whole page. `chrome` is the sidebar colour, `bg` the page colour.
 pub fn view<'a>(
     state: &'a State,
     config: &'a Config,
     schemes: &[String],
     problems: &'a [String],
-    chrome: Color,
-    bg: Color,
-    fg: Color,
+    vault: &VaultInfo,
+    colors: Colors,
 ) -> Element<'a, Msg> {
+    let Colors { chrome, bg, fg } = colors;
     let mut nav = Column::new().spacing(2).padding([20, 10]).width(222);
     for s in Section::ALL {
         let selected = s == state.section;
@@ -377,6 +426,88 @@ pub fn view<'a>(
                     .size(12)
                     .color(muted(fg)),
                 ]);
+            }
+            col.into()
+        }
+        Section::Vault => {
+            let f = &state.vault;
+            let secret = |label: &'static str, v: &str, on: fn(String) -> Msg| {
+                text_input(label, v).secure(true).on_input(on).width(260)
+            };
+            let mut col = Column::new().spacing(16).push(
+                text("Passwords and key passphrases, encrypted with a passphrase of your own. Profiles refer to an entry by name, for example vault_password = \"work\".")
+                    .size(12)
+                    .color(muted(fg)),
+            );
+            match vault {
+                VaultInfo::Missing => {
+                    col = col
+                        .push(text("There is no vault yet. Choose a passphrase; it cannot be recovered if you forget it.").size(13))
+                        .push(secret("Passphrase", &f.first, Msg::VaultFirst))
+                        .push(secret("Repeat the passphrase", &f.second, Msg::VaultSecond))
+                        .push(button(text("Create the vault").size(14)).on_press(Msg::VaultCreate));
+                }
+                VaultInfo::Locked => {
+                    col = col
+                        .push(text("The vault is locked.").size(13))
+                        .push(button(text("Unlock").size(14)).on_press(Msg::VaultUnlock));
+                }
+                VaultInfo::Open(entries) => {
+                    col = col.push(
+                        row![
+                            text("The vault is open.").size(13).width(Fill),
+                            button(text("Lock").size(13))
+                                .style(button::secondary)
+                                .on_press(Msg::VaultLock),
+                        ]
+                        .align_y(iced::Center),
+                    );
+                    if entries.is_empty() {
+                        col = col.push(text("No entries yet.").size(13).color(muted(fg)));
+                    }
+                    for (name, kind) in entries {
+                        col = col.push(
+                            row![
+                                text(name.clone()).size(14).width(Fill),
+                                text(kind.clone()).size(12).color(muted(fg)),
+                                button(icon(Icon::Trash, 12.0).center())
+                                    .style(button::text)
+                                    .on_press(Msg::VaultDelete(name.clone())),
+                            ]
+                            .spacing(10)
+                            .align_y(iced::Center),
+                        );
+                    }
+                    col = col
+                        .push(text("Add an entry").size(15))
+                        .push(
+                            row![
+                                text_input("Name, e.g. work", &f.name)
+                                    .on_input(Msg::VaultName)
+                                    .width(160),
+                                pick_list(
+                                    vec![
+                                        "password".to_string(),
+                                        "passphrase".into(),
+                                        "note".into()
+                                    ],
+                                    Some(f.kind.clone()),
+                                    Msg::VaultKind,
+                                )
+                                .width(120),
+                            ]
+                            .spacing(8),
+                        )
+                        .push(secret("The secret", &f.value, Msg::VaultValue))
+                        .push(button(text("Add").size(14)).on_press(Msg::VaultAdd));
+                }
+            }
+            if let Some(e) = &f.error {
+                col = col.push(
+                    text(e.as_str())
+                        .size(13)
+                        .color(Color::from_rgb8(0xd9, 0x53, 0x4f)),
+                );
             }
             col.into()
         }
