@@ -358,14 +358,28 @@ fn setting<'a>(
     hint: &'a str,
     control: impl Into<Element<'a, Msg>>,
 ) -> Element<'a, Msg> {
-    row![
-        column![text(title).size(15), text(hint).size(12).color(muted(fg))]
-            .spacing(2)
-            .width(Fill),
-        container(control.into()).align_right(Length::Shrink),
-    ]
-    .spacing(20)
-    .align_y(iced::Center)
+    // Each setting sits on a card: a faint lift from the page, a hairline edge, soft corners.
+    container(
+        row![
+            column![text(title).size(15), text(hint).size(12).color(muted(fg))]
+                .spacing(2)
+                .width(Fill),
+            container(control.into()).align_right(Length::Shrink),
+        ]
+        .spacing(20)
+        .align_y(iced::Center),
+    )
+    .padding(16)
+    .width(Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(Color { a: 0.05, ..fg })),
+        border: Border {
+            color: Color { a: 0.10, ..fg },
+            width: 1.0,
+            radius: crate::tokens::radius::MD.into(),
+        },
+        ..container::Style::default()
+    })
     .into()
 }
 
@@ -544,7 +558,7 @@ fn page_for<'a>(
                 toggler(a.reduced_motion).on_toggle(Msg::ReducedMotion),
             ),
         ]
-        .spacing(22)
+        .spacing(12)
         .into(),
         Section::Appearance => column![
             setting(
@@ -605,7 +619,7 @@ fn page_for<'a>(
                 toggler(a.ligatures).on_toggle(Msg::Ligatures),
             ),
         ]
-        .spacing(22)
+        .spacing(12)
         .into(),
         Section::Terminal => column![
             setting(
@@ -680,7 +694,7 @@ fn page_for<'a>(
                     .width(200),
             ),
         ]
-        .spacing(22)
+        .spacing(12)
         .into(),
         Section::Window => column![setting(
             fg,
@@ -698,7 +712,7 @@ fn page_for<'a>(
             )
             .width(140),
         )]
-        .spacing(22)
+        .spacing(12)
         .into(),
         Section::Hotkeys => {
             let mut col = Column::new().spacing(6).push(

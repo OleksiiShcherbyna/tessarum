@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Settings sit on cards (soft lift, hairline edge, radius 8) with more air between them.
 - Settings search: a box at the top of the sidebar finds settings by title, config key or section name; a click opens the page. A test keeps the search list and the pages in step.
 - Design tokens (`tokens.rs`): the Midnight (dark) and Daylight (light) colour sets, spacing on a 4 px grid and corner radii from the design specification, with tests that every text and accent pair passes WCAG AA. The built-in `dark` and `light` schemes now use these backgrounds, and the tab strip, dividers and accent follow them. Other schemes keep the old derived chrome.
 - Light theme that follows the system: `[appearance] scheme_light = "light"` (Settings, Appearance, Scheme in light mode) is used while the system is in light mode, and switches live when it changes. A profile's own scheme still wins.
