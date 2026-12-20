@@ -8,3 +8,4 @@
 - M1 steps 3-5: iced window with a canvas terminal widget (ligature-friendly text runs, cursor shapes, selection with word/line modes, scrollback, mouse reports, xterm key encoding) and paste-jacking protection (confirmation for control characters, multi-line text and early bracketed-paste end).
 - CI: `Build GUI` workflow builds Windows, Linux, macOS on x86_64 and arm64.
 - `cargo xtask install-mac`: pull, build, replace /Applications/Tessarum.app.
+- docs/PARITY.md: Tabby feature list mapped to milestones, with what must be better.
