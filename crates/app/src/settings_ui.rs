@@ -1692,16 +1692,18 @@ mod picture_tests {
                 ansi,
             },
         };
-        let mut extras = Extras::default();
-        extras.schemes = ["dark", "light", "nord"]
-            .iter()
-            .map(|n| SchemeSwatch {
-                name: (*n).into(),
-                fg: t.text_primary,
-                bg: t.surface_1,
-                ansi: [t.accent; 16],
-            })
-            .collect();
+        let extras = Extras {
+            schemes: ["dark", "light", "nord"]
+                .iter()
+                .map(|n| SchemeSwatch {
+                    name: (*n).into(),
+                    fg: t.text_primary,
+                    bg: t.surface_1,
+                    ansi: [t.accent; 16],
+                })
+                .collect(),
+            ..Extras::default()
+        };
         let element = view(
             &state,
             &config,
