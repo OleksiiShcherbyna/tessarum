@@ -209,7 +209,7 @@ pub enum TabPosition {
 }
 
 /// Window behaviour.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Window {
     /// Tab strip position.
@@ -218,6 +218,20 @@ pub struct Window {
     pub restore_session: Option<bool>,
     /// A thin strip at the bottom with the profile, the connection and the grid size.
     pub status_bar: bool,
+    /// Width of tabs on a horizontal strip: `fill` (share the strip), `fixed` or `dynamic` (fit
+    /// the title).
+    pub tab_width: String,
+}
+
+impl Default for Window {
+    fn default() -> Self {
+        Self {
+            tab_position: TabPosition::default(),
+            restore_session: None,
+            status_bar: false,
+            tab_width: "fill".into(),
+        }
+    }
 }
 
 /// The version of the settings file format this program writes.
@@ -436,6 +450,15 @@ impl Config {
                 format!(
                     "no color scheme `{l}`; available: {}",
                     known_schemes.join(", ")
+                ),
+            );
+        }
+        if !["fill", "fixed", "dynamic"].contains(&self.window.tab_width.as_str()) {
+            bad(
+                "window.tab_width",
+                format!(
+                    "`{}` is not one of fill, fixed, dynamic",
+                    self.window.tab_width
                 ),
             );
         }

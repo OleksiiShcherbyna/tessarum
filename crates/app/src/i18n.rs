@@ -353,6 +353,12 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Сбросить по умолчанию",
         "Скинути до типових",
     ),
+    ("Tab width", "Ширина вкладок", "Ширина вкладок"),
+    (
+        "fill shares the strip, fixed gives every tab the same width, dynamic fits the title.",
+        "fill делит полосу поровну, fixed даёт всем вкладкам одну ширину, dynamic подгоняет под название.",
+        "fill ділить смугу порівну, fixed дає всім вкладкам однакову ширину, dynamic підганяє під назву.",
+    ),
     ("Save", "Сохранить", "Зберегти"),
     (
         "Reload from disk",

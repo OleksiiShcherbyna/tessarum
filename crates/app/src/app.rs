@@ -2577,7 +2577,11 @@ impl App {
                 text(title)
                     .size(13)
                     .color(if selected { fg } else { Color { a: 0.7, ..fg } })
-                    .width(Fill)
+                    .width(if self.settings.config.window.tab_width == "dynamic" {
+                        Length::Shrink
+                    } else {
+                        Fill
+                    })
                     .wrapping(iced::widget::text::Wrapping::None),
             );
             // The close button shows on hover or on the selected tab; pinned tabs have none.
@@ -2607,7 +2611,11 @@ impl App {
             let activity = self.activity.contains(&tab.id) && !selected;
             let body = container(label)
                 .padding([if vertical { 8 } else { 9 }, 10])
-                .width(Fill)
+                .width(if self.settings.config.window.tab_width == "dynamic" {
+                    Length::Shrink
+                } else {
+                    Fill
+                })
                 .height(if vertical { Length::Shrink } else { Fill })
                 .align_y(iced::Center)
                 .style(move |_| container::Style {
@@ -2642,12 +2650,15 @@ impl App {
                 .on_exit(Msg::TabLeave);
             cells.push(
                 container(cell)
-                    .width(if vertical {
-                        Fill
-                    } else {
-                        Length::FillPortion(1)
-                    })
-                    .max_width(if vertical { f32::INFINITY } else { 220.0 })
+                    .width(
+                        match (vertical, self.settings.config.window.tab_width.as_str()) {
+                            (true, _) => Fill,
+                            (false, "fixed") => Length::Fixed(200.0),
+                            (false, "dynamic") => Length::Shrink,
+                            _ => Length::FillPortion(1),
+                        },
+                    )
+                    .max_width(if vertical { f32::INFINITY } else { 260.0 })
                     .into(),
             );
         }

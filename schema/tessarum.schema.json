@@ -110,7 +110,8 @@
       "default": {
         "restore_session": null,
         "status_bar": false,
-        "tab_position": "top"
+        "tab_position": "top",
+        "tab_width": "fill"
       }
     }
   },
@@ -503,6 +504,11 @@
           "description": "Tab strip position.",
           "$ref": "#/$defs/TabPosition",
           "default": "top"
+        },
+        "tab_width": {
+          "description": "Width of tabs on a horizontal strip: `fill` (share the strip), `fixed` or `dynamic` (fit\nthe title).",
+          "type": "string",
+          "default": "fill"
         }
       },
       "additionalProperties": false

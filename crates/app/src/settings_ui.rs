@@ -115,6 +115,7 @@ pub enum Msg {
     Search(String),
     StatusBar(bool),
     Padding(String),
+    TabWidth(String),
     ResetSection,
     LinePadding(String),
     Language(String),
@@ -209,6 +210,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
             config.appearance.line_padding = v.parse().unwrap_or(0.0_f32).clamp(0.0, 12.0);
         }
         Msg::ResetSection => {}
+        Msg::TabWidth(v) => config.window.tab_width = v.clone(),
         Msg::Padding(v) => config.terminal.padding = v.parse().unwrap_or(8).min(48),
         Msg::Language(l) => config.appearance.language = l.clone(),
         Msg::Search(_) | Msg::Open(_) => {}
@@ -356,6 +358,7 @@ pub const INDEX: &[(Section, &str, &str)] = &[
         "Tab bar position",
         "tabs top bottom left right",
     ),
+    (Section::Window, "Tab width", "tab_width fixed dynamic fill"),
     (Section::Window, "Status bar", "status_bar footer grid size"),
     (Section::Vault, "Lock after", "autolock_minutes idle"),
     (
@@ -926,6 +929,17 @@ fn page_for<'a>(
                 ],
                 Some(position_name(config.window.tab_position).to_string()),
                 Msg::TabPosition,
+            )
+            .width(140),
+        ),
+        setting(
+            fg,
+            "Tab width",
+            "fill shares the strip, fixed gives every tab the same width, dynamic fits the title.",
+            pick_list(
+                vec!["fill".to_string(), "fixed".into(), "dynamic".into()],
+                Some(config.window.tab_width.clone()),
+                Msg::TabWidth,
             )
             .width(140),
         ),
