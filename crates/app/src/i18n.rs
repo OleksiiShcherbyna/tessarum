@@ -397,9 +397,9 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Автовведення пароля sudo",
     ),
     (
-        "Types the sudo password for you when it is asked.",
-        "Вводит пароль sudo сам, когда его спрашивают.",
-        "Вводить пароль sudo сам, коли його питають.",
+        "Types the vault entry named sudo when sudo asks for a password.",
+        "Вводит запись sudo из хранилища, когда sudo спрашивает пароль.",
+        "Вводить запис sudo зі сховища, коли sudo питає пароль.",
     ),
     (
         "One-time codes (TOTP)",
@@ -407,9 +407,9 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Одноразові коди (TOTP)",
     ),
     (
-        "Fills in the code for two-step logins over SSH.",
-        "Подставляет код двухэтапного входа по SSH.",
-        "Підставляє код двоетапного входу по SSH.",
+        "Types the code for two-step logins from the vault entry totp:<profile>, a secret in base32.",
+        "Вводит код двухэтапного входа; секрет в base32 лежит в записи хранилища totp:<профиль>.",
+        "Вводить код двоетапного входу; секрет у base32 лежить у записі сховища totp:<профіль>.",
     ),
     (
         "Sync and backup",

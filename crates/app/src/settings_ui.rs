@@ -642,12 +642,12 @@ const CATALOG: [(&str, &str, &str); 26] = [
     (
         "Input to many sessions",
         "Type once and send to several terminals at the same time.",
-        "soon",
+        "built",
     ),
     (
         "Save output to a file",
         "Streams what a terminal or serial port prints into a text file.",
-        "soon",
+        "built",
     ),
     (
         "Server load",
@@ -671,13 +671,13 @@ const CATALOG: [(&str, &str, &str); 26] = [
     ),
     (
         "Automatic sudo password",
-        "Types the sudo password for you when it is asked.",
-        "soon",
+        "Types the vault entry named sudo when sudo asks for a password.",
+        "auto_sudo",
     ),
     (
         "One-time codes (TOTP)",
-        "Fills in the code for two-step logins over SSH.",
-        "soon",
+        "Types the code for two-step logins from the vault entry totp:<profile>, a secret in base32.",
+        "one_time_codes",
     ),
     (
         "Sync and backup",
@@ -722,7 +722,7 @@ const CATALOG: [(&str, &str, &str); 26] = [
     (
         "Connect all at start",
         "Opens every restored connection in the background on start.",
-        "soon",
+        "built",
     ),
     (
         "Background picture",

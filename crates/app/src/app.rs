@@ -309,6 +309,10 @@ struct Pane {
     label: Option<String>,
     /// The connection ended but the pane stays so it can be reconnected.
     ended: bool,
+    /// A password or code was typed for the question on the screen now.
+    answered: bool,
+    /// When the last one was typed; a wrong answer is not repeated at once.
+    answered_at: Option<std::time::Instant>,
 }
 
 /// A close that waits for the answer to "Close this?".
@@ -1032,6 +1036,8 @@ impl App {
                         })
                     }),
                 ended: false,
+                answered: false,
+                answered_at: None,
             },
         );
         Ok(())
@@ -1172,6 +1178,62 @@ impl App {
             p.snapshot = s;
         }
         self.dirty.remove(&pane);
+        self.answer_prompt(pane);
+    }
+
+    /// Types the sudo password or the one-time code when the line at the cursor asks for it and
+    /// the matching feature is on. The secret comes from the open vault; a locked vault or a
+    /// missing entry does nothing. The same question is not answered twice, and a new answer
+    /// waits ten seconds, so a wrong password is not tried again and again.
+    fn answer_prompt(&mut self, pane: PaneId) {
+        let f = &self.settings.config.features;
+        if !f.auto_sudo && !f.one_time_codes {
+            return;
+        }
+        let Some(p) = self.panes.get(&pane) else {
+            return;
+        };
+        let Some(cursor) = p.snapshot.cursor else {
+            return;
+        };
+        let line = p.snapshot.row_text(cursor.row);
+        let sudo = f.auto_sudo && term_config::prompts::sudo_prompt(&line);
+        let code = f.one_time_codes && term_config::totp::asks_for_code(&line);
+        if !sudo && !code {
+            if let Some(p) = self.panes.get_mut(&pane) {
+                p.answered = false;
+            }
+            return;
+        }
+        if p.answered
+            || p.answered_at
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(10))
+        {
+            return;
+        }
+        let Some(v) = &self.vault else {
+            return;
+        };
+        let answer = if sudo {
+            v.get("sudo").map(|s| s.to_string())
+        } else {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            v.get(&format!("totp:{}", p.profile))
+                .and_then(|secret| term_config::totp::code(secret, now))
+        };
+        let Some(answer) = answer else {
+            return;
+        };
+        let bytes = Zeroizing::new(format!("{answer}\r").into_bytes());
+        if let Err(e) = p.session.write(&bytes) {
+            tracing::warn!(%e, "cannot answer the prompt");
+        }
+        if let Some(p) = self.panes.get_mut(&pane) {
+            p.answered = true;
+            p.answered_at = Some(std::time::Instant::now());
+        }
     }
 
     fn send(&mut self, pane: PaneId, bytes: &[u8]) {
@@ -5635,6 +5697,8 @@ mod tests {
                 kind: "local".into(),
                 label: None,
                 ended: false,
+                answered: false,
+                answered_at: None,
             },
         );
     }

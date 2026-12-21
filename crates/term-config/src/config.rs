@@ -304,17 +304,28 @@ pub struct Features {
     pub confirm_close: bool,
     /// `clear` and `reset` keep the history above the screen instead of erasing it.
     pub keep_scrollback: bool,
+    /// Type the vault entry `sudo` when `sudo` asks for a password.
+    pub auto_sudo: bool,
+    /// Type the one-time code when a login asks for it, from the vault entry `totp:<profile>`.
+    pub one_time_codes: bool,
 }
 
 impl Features {
     /// The ids of the switches, in the order the settings list them.
-    pub const IDS: [&'static str; 2] = ["confirm_close", "keep_scrollback"];
+    pub const IDS: [&'static str; 4] = [
+        "confirm_close",
+        "keep_scrollback",
+        "auto_sudo",
+        "one_time_codes",
+    ];
 
     /// Whether the feature with this id is on. An unknown id is off.
     pub fn get(&self, id: &str) -> bool {
         match id {
             "confirm_close" => self.confirm_close,
             "keep_scrollback" => self.keep_scrollback,
+            "auto_sudo" => self.auto_sudo,
+            "one_time_codes" => self.one_time_codes,
             _ => false,
         }
     }
@@ -324,6 +335,8 @@ impl Features {
         match id {
             "confirm_close" => self.confirm_close = on,
             "keep_scrollback" => self.keep_scrollback = on,
+            "auto_sudo" => self.auto_sudo = on,
+            "one_time_codes" => self.one_time_codes = on,
             _ => {}
         }
     }

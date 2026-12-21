@@ -5233,13 +5233,16 @@ dependencies = [
 name = "term-config"
 version = "0.0.1"
 dependencies = [
+ "data-encoding",
  "dirs",
+ "hmac",
  "notify",
  "regex",
  "schemars",
  "serde",
  "serde-saphyr",
  "serde_json",
+ "sha1",
  "tempfile",
  "term-api",
  "thiserror 2.0.21",

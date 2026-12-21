@@ -9,10 +9,12 @@ mod config;
 mod error;
 mod import;
 mod paths;
+pub mod prompts;
 mod scheme;
 mod secure;
 mod settings;
 mod ssh_config;
+pub mod totp;
 
 pub use agents::{
     Agent, AgentConfig, KeyHeader, PROFILE_PREFIX as AGENT_PROFILE_PREFIX, PROVIDERS, Provider,

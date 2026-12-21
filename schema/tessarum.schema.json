@@ -41,8 +41,10 @@
       "description": "Extra features that are off until you switch them on (`[features]`).",
       "$ref": "#/$defs/Features",
       "default": {
+        "auto_sudo": false,
         "confirm_close": false,
-        "keep_scrollback": false
+        "keep_scrollback": false,
+        "one_time_codes": false
       }
     },
     "highlight": {
@@ -305,6 +307,11 @@
       "description": "Extra features. Every one is off by default.",
       "type": "object",
       "properties": {
+        "auto_sudo": {
+          "description": "Type the vault entry `sudo` when `sudo` asks for a password.",
+          "type": "boolean",
+          "default": false
+        },
         "confirm_close": {
           "description": "Ask before a tab, or several tabs at once, are closed.",
           "type": "boolean",
@@ -312,6 +319,11 @@
         },
         "keep_scrollback": {
           "description": "`clear` and `reset` keep the history above the screen instead of erasing it.",
+          "type": "boolean",
+          "default": false
+        },
+        "one_time_codes": {
+          "description": "Type the one-time code when a login asks for it, from the vault entry `totp:<profile>`.",
           "type": "boolean",
           "default": false
         }
