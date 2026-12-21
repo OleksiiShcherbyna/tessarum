@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 (2026-12-21)
 
 - SFTP: a click on a file's name opens the system save dialog to choose where it goes; the panel header has Upload files and Upload folder, which open the system open dialog (the drop still works too). Several files and folders go as one transfer. The card at the top shows a soft green bar, then "Done" for a few seconds; if it fails the bar turns red and the reason stays for longer. The ports window and the transfer card are drawn above the terminal text and are solid.
 - Transfers show a card at the top of the pane while they run: what is moving, how many files, the percentage and a thin bar. Whole folders can be sent (drop a folder on the window) and fetched (the download button now shows on folders too), with the bar counting the whole tree.
