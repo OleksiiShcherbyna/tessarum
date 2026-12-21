@@ -44,6 +44,7 @@
       "$ref": "#/$defs/Features",
       "default": {
         "auto_sudo": false,
+        "backups": false,
         "confirm_close": false,
         "keep_scrollback": false,
         "one_time_codes": false,
@@ -323,6 +324,11 @@
       "properties": {
         "auto_sudo": {
           "description": "Type the vault entry `sudo` when `sudo` asks for a password.",
+          "type": "boolean",
+          "default": false
+        },
+        "backups": {
+          "description": "Keep dated copies of the settings file in a `backups` folder next to it (the last 20).",
           "type": "boolean",
           "default": false
         },

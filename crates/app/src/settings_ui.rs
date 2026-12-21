@@ -688,9 +688,9 @@ const CATALOG: [(&str, &str, &str); 26] = [
         "one_time_codes",
     ),
     (
-        "Sync and backup",
-        "Keeps settings and profiles in step across computers.",
-        "soon",
+        "Backups of settings",
+        "Keeps dated copies of the settings file, the last twenty, in a backups folder next to it.",
+        "backups",
     ),
     (
         "Keep scrollback on clear",

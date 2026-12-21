@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Backups of the settings file (`features.backups`, off by default): before each save a dated copy goes to a `backups` folder next to the file, the last twenty are kept, and an unchanged file makes no new copy.
 - Server load in the status bar for SSH tabs (`features.server_load`, off by default): load, CPU, memory and disk of a Linux server, read every five seconds with a one-off command on a channel of its own (new `SshTransport::exec`, tested against the in-process server). Settings, Plugins also marks dragging a file onto an SSH session (upload) as built in.
 - A picture behind the terminal text (Settings, Appearance: `background_image`, a PNG or JPEG path, and `background_cover`, how much of the colour scheme covers it). Pictures need the `image` feature of the GUI library, which pulls in pure-Rust decoders.
 - Extra features, two more: type the vault entry `sudo` when sudo asks for a password, and type a one-time code (RFC 6238, secret in the vault entry `totp:<profile>`) when a login asks for it. Each is off by default, works only with the vault open, never answers the same question twice and waits ten seconds before another try. Settings, Plugins now marks input to many sessions, saving output and connecting every restored session at start as built in, because they already were.

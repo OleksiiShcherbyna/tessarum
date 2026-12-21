@@ -34,6 +34,59 @@ pub fn write_private_bytes(path: &Path, contents: &[u8]) -> Result<()> {
     fs::rename(&tmp, path).map_err(io(path))
 }
 
+/// Keeps a dated copy of `file` in the `backups` folder next to it, and removes the oldest copies
+/// beyond `keep`. The copy is private like the file. A file that does not exist is skipped.
+pub fn backup(file: &Path, unix_seconds: u64, keep: usize) -> Result<()> {
+    let Some(dir) = file.parent() else {
+        return Ok(());
+    };
+    let Ok(bytes) = fs::read(file) else {
+        return Ok(());
+    };
+    let stem = file
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("settings");
+    let ext = file.extension().and_then(|s| s.to_str()).unwrap_or("toml");
+    let folder = dir.join("backups");
+    let copy = folder.join(format!("{stem}-{unix_seconds:012}.{ext}"));
+    if copy.exists() {
+        return Ok(());
+    }
+    // A save that changed nothing does not make another copy.
+    let newest = newest_backup(&folder, stem);
+    if newest.is_some_and(|p| fs::read(p).is_ok_and(|old| old == bytes)) {
+        return Ok(());
+    }
+    write_private_bytes(&copy, &bytes)?;
+    let mut all = backups_of(&folder, stem);
+    all.sort();
+    while all.len() > keep {
+        let oldest = all.remove(0);
+        let _ = fs::remove_file(oldest);
+    }
+    Ok(())
+}
+
+fn backups_of(folder: &Path, stem: &str) -> Vec<std::path::PathBuf> {
+    let prefix = format!("{stem}-");
+    fs::read_dir(folder)
+        .map(|d| {
+            d.filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| {
+                    p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.starts_with(&prefix))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn newest_backup(folder: &Path, stem: &str) -> Option<std::path::PathBuf> {
+    backups_of(folder, stem).into_iter().max()
+}
+
 #[cfg(unix)]
 fn open_private(path: &Path) -> std::io::Result<fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
@@ -101,6 +154,31 @@ pub fn read_private_bytes(path: &Path) -> Result<Option<Vec<u8>>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn backups_are_dated_deduplicated_and_trimmed() {
+        let dir = tempfile::tempdir().expect("dir");
+        let file = dir.path().join("config.toml");
+        for n in 1..=5u64 {
+            fs::write(&file, format!("v = {n}")).expect("write");
+            backup(&file, 1000 + n, 3).expect("backup");
+        }
+        // The same content again makes no new copy.
+        backup(&file, 2000, 3).expect("backup");
+        let mut names: Vec<String> = fs::read_dir(dir.path().join("backups"))
+            .expect("dir")
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                "config-000000001003.toml",
+                "config-000000001004.toml",
+                "config-000000001005.toml"
+            ]
+        );
+    }
+
     use super::*;
 
     #[test]

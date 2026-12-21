@@ -2195,6 +2195,14 @@ impl App {
         };
         match self.settings.config.to_toml() {
             Ok(text) => {
+                if self.settings.config.features.backups {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_secs());
+                    if let Err(e) = term_config::backup(&paths.config(), now, 20) {
+                        tracing::warn!(%e, "cannot back up the settings");
+                    }
+                }
                 if let Err(e) = term_config::write_private(&paths.config(), &text) {
                     self.notice = Some(crate::i18n::trf(
                         "Cannot save settings: {}",

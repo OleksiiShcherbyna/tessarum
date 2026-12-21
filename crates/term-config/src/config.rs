@@ -316,16 +316,19 @@ pub struct Features {
     pub one_time_codes: bool,
     /// Show the load of the SSH server (CPU, memory, disk) in the status bar.
     pub server_load: bool,
+    /// Keep dated copies of the settings file in a `backups` folder next to it (the last 20).
+    pub backups: bool,
 }
 
 impl Features {
     /// The ids of the switches, in the order the settings list them.
-    pub const IDS: [&'static str; 5] = [
+    pub const IDS: [&'static str; 6] = [
         "confirm_close",
         "keep_scrollback",
         "auto_sudo",
         "one_time_codes",
         "server_load",
+        "backups",
     ];
 
     /// Whether the feature with this id is on. An unknown id is off.
@@ -336,6 +339,7 @@ impl Features {
             "auto_sudo" => self.auto_sudo,
             "one_time_codes" => self.one_time_codes,
             "server_load" => self.server_load,
+            "backups" => self.backups,
             _ => false,
         }
     }
@@ -348,6 +352,7 @@ impl Features {
             "auto_sudo" => self.auto_sudo = on,
             "one_time_codes" => self.one_time_codes = on,
             "server_load" => self.server_load = on,
+            "backups" => self.backups = on,
             _ => {}
         }
     }
