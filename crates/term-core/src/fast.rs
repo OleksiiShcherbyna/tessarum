@@ -13,7 +13,9 @@ use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::Column;
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Term, TermMode};
-use alacritty_terminal::vte::ansi::{CharsetIndex, Handler, Processor, StandardCharset};
+use alacritty_terminal::vte::ansi::{
+    Attr, CharsetIndex, Color, Handler, NamedColor, Processor, Rgb, StandardCharset,
+};
 
 /// Where the parser is in the stream, as far as the fast road needs to know. It errs on the side
 /// of "inside a sequence", where nothing is taken.
@@ -136,6 +138,34 @@ impl Fast {
         let mut ok: Option<bool> = None;
         while i < n {
             if self.pos == Pos::Ground {
+                // A complete colour/style sequence is applied directly.
+                if bytes[i] == 0x1b
+                    && self.need == 0
+                    && bytes.get(i + 1) == Some(&b'[')
+                    && let Some(m) = bytes[i + 2..]
+                        .iter()
+                        .position(|b| !(b.is_ascii_digit() || *b == b';'))
+                    && bytes[i + 2 + m] == b'm'
+                    && sgr(&bytes[i + 2..i + 2 + m], &mut |_| {})
+                {
+                    if pending < i {
+                        parser.advance(term, &bytes[pending..i]);
+                        pending = i;
+                        ok = None;
+                    }
+                    if *ok.get_or_insert_with(|| ready(parser, term)) {
+                        if m == 0 {
+                            term.terminal_attribute(Attr::Reset);
+                        } else {
+                            sgr(&bytes[i + 2..i + 2 + m], &mut |a| {
+                                term.terminal_attribute(a)
+                            });
+                        }
+                        i += m + 3;
+                        pending = i;
+                        continue;
+                    }
+                }
                 let end = text_end(bytes, i);
                 let line_end = end < n && matches!(bytes[end], b'\r' | b'\n') && self.need == 0;
                 if (end > i || line_end) && self.need == 0 {
@@ -196,28 +226,53 @@ fn cut_off_tail(bytes: &[u8]) -> usize {
     0
 }
 
-/// How many bytes of text are at `bytes[at]`: 1 for a printable ASCII byte, 2 for a two-byte
-/// letter that is one cell wide on its own (Latin and Cyrillic), 0 for anything else.
+/// Whether a code point may take the fast road: it is printed alone in one cell (1) or two
+/// (2), never combines with what is before it, and the general road would treat it as plain.
+fn fast_width(cp: u32) -> usize {
+    match cp {
+        // Latin letters and symbols (without the soft hyphen), Cyrillic without its marks.
+        0xa1..=0x2ff if cp != 0xad => 1,
+        0x400..=0x52f if !(0x483..=0x489).contains(&cp) => 1,
+        // Punctuation, arrows, mathematical signs, box drawing, blocks, shapes, braille.
+        0x2010..=0x2027 | 0x2190..=0x22ff | 0x2500..=0x25fc | 0x2800..=0x28ff => 1,
+        // Kana, ideographs, Hangul syllables, full-width forms.
+        0x3041..=0x3096 | 0x30a1..=0x30fa | 0x4e00..=0x9fff | 0xac00..=0xd7a3 | 0xff01..=0xff60 => {
+            2
+        }
+        _ => 0,
+    }
+}
+
+/// How many bytes of text are at `bytes[at]`: 1 for a printable ASCII byte, 2 or 3 for a letter
+/// or sign that [`fast_width`] accepts, 0 for anything else.
 fn text_len(bytes: &[u8], at: usize) -> usize {
     let b = bytes[at];
     if (0x20..=0x7e).contains(&b) {
         return 1;
     }
-    if !(0xc2..=0xd4).contains(&b) {
-        return 0;
+    match b {
+        0xc2..=0xd4 => {
+            let Some(&c) = bytes.get(at + 1) else {
+                return 0;
+            };
+            if c & 0xc0 != 0x80 {
+                return 0;
+            }
+            let cp = (u32::from(b & 0x1f) << 6) | u32::from(c & 0x3f);
+            if fast_width(cp) != 0 { 2 } else { 0 }
+        }
+        0xe2..=0xed | 0xef => {
+            let (Some(&c), Some(&d)) = (bytes.get(at + 1), bytes.get(at + 2)) else {
+                return 0;
+            };
+            if c & 0xc0 != 0x80 || d & 0xc0 != 0x80 {
+                return 0;
+            }
+            let cp = (u32::from(b & 0x0f) << 12) | (u32::from(c & 0x3f) << 6) | u32::from(d & 0x3f);
+            if fast_width(cp) != 0 { 3 } else { 0 }
+        }
+        _ => 0,
     }
-    let Some(&c) = bytes.get(at + 1) else {
-        return 0;
-    };
-    if c & 0xc0 != 0x80 {
-        return 0;
-    }
-    let cp = (u32::from(b & 0x1f) << 6) | u32::from(c & 0x3f);
-    // U+00A1..U+02FF without the soft hyphen, and Cyrillic without its combining marks. All are
-    // one cell wide and none combines with the letter before it.
-    let ok = (0xa1..=0x2ff).contains(&cp) && cp != 0xad
-        || (0x400..=0x52f).contains(&cp) && !(0x483..=0x489).contains(&cp);
-    if ok { 2 } else { 0 }
 }
 
 /// The end of the run of text that starts at `from`.
@@ -252,14 +307,125 @@ fn ready<L: EventListener>(parser: &Processor, term: &Term<L>) -> bool {
     .all(|g| cs[g] == StandardCharset::Ascii)
 }
 
-fn decode(run: &[u8], at: usize) -> (char, usize) {
+/// The character at `run[at]` (already known to be accepted), its length in bytes and its width.
+fn decode(run: &[u8], at: usize) -> (char, usize, usize) {
     let b = run[at];
     if b < 0x80 {
-        (char::from(b), 1)
-    } else {
+        (char::from(b), 1, 1)
+    } else if b < 0xe0 {
         let cp = (u32::from(b & 0x1f) << 6) | u32::from(run[at + 1] & 0x3f);
-        (char::from_u32(cp).unwrap_or('\u{fffd}'), 2)
+        (char::from_u32(cp).unwrap_or('\u{fffd}'), 2, 1)
+    } else {
+        let cp = (u32::from(b & 0x0f) << 12)
+            | (u32::from(run[at + 1] & 0x3f) << 6)
+            | u32::from(run[at + 2] & 0x3f);
+        (
+            char::from_u32(cp).unwrap_or('\u{fffd}'),
+            3,
+            fast_width(cp).max(1),
+        )
     }
+}
+
+const NAMED: [NamedColor; 8] = [
+    NamedColor::Black,
+    NamedColor::Red,
+    NamedColor::Green,
+    NamedColor::Yellow,
+    NamedColor::Blue,
+    NamedColor::Magenta,
+    NamedColor::Cyan,
+    NamedColor::White,
+];
+const BRIGHT: [NamedColor; 8] = [
+    NamedColor::BrightBlack,
+    NamedColor::BrightRed,
+    NamedColor::BrightGreen,
+    NamedColor::BrightYellow,
+    NamedColor::BrightBlue,
+    NamedColor::BrightMagenta,
+    NamedColor::BrightCyan,
+    NamedColor::BrightWhite,
+];
+
+/// Reads the parameters of an `SGR` sequence (digits and `;` only) and hands each attribute to
+/// `emit`. Returns false, and the general road should take the sequence, for anything unusual:
+/// too many or too large numbers, colours cut short, parameters it does not know.
+fn sgr(body: &[u8], emit: &mut impl FnMut(Attr)) -> bool {
+    let mut nums = [0u16; 24];
+    let mut count = 0;
+    let mut cur: Option<u32> = None;
+    for &b in body.iter().chain(std::iter::once(&b';')) {
+        if b == b';' {
+            if count == nums.len() {
+                return false;
+            }
+            nums[count] = cur.take().unwrap_or(0) as u16;
+            count += 1;
+        } else {
+            let v = cur.unwrap_or(0) * 10 + u32::from(b - b'0');
+            if v > 999 {
+                return false;
+            }
+            cur = Some(v);
+        }
+    }
+    let mut k = 0;
+    while k < count {
+        let n = nums[k];
+        k += 1;
+        let attr = match n {
+            0 => Attr::Reset,
+            1 => Attr::Bold,
+            2 => Attr::Dim,
+            3 => Attr::Italic,
+            4 => Attr::Underline,
+            5 => Attr::BlinkSlow,
+            6 => Attr::BlinkFast,
+            7 => Attr::Reverse,
+            8 => Attr::Hidden,
+            9 => Attr::Strike,
+            21 => Attr::CancelBold,
+            22 => Attr::CancelBoldDim,
+            23 => Attr::CancelItalic,
+            24 => Attr::CancelUnderline,
+            25 => Attr::CancelBlink,
+            27 => Attr::CancelReverse,
+            28 => Attr::CancelHidden,
+            29 => Attr::CancelStrike,
+            30..=37 => Attr::Foreground(Color::Named(NAMED[usize::from(n - 30)])),
+            39 => Attr::Foreground(Color::Named(NamedColor::Foreground)),
+            40..=47 => Attr::Background(Color::Named(NAMED[usize::from(n - 40)])),
+            49 => Attr::Background(Color::Named(NamedColor::Background)),
+            90..=97 => Attr::Foreground(Color::Named(BRIGHT[usize::from(n - 90)])),
+            100..=107 => Attr::Background(Color::Named(BRIGHT[usize::from(n - 100)])),
+            38 | 48 => {
+                let color = match nums.get(k..count) {
+                    Some([5, i, ..]) if *i <= 255 => {
+                        k += 2;
+                        Color::Indexed(*i as u8)
+                    }
+                    Some([2, r, g, b, ..]) if *r <= 255 && *g <= 255 && *b <= 255 => {
+                        k += 4;
+                        Color::Spec(Rgb {
+                            r: *r as u8,
+                            g: *g as u8,
+                            b: *b as u8,
+                        })
+                    }
+                    _ => return false,
+                };
+                if n == 38 {
+                    Attr::Foreground(color)
+                } else {
+                    Attr::Background(color)
+                }
+            }
+            _ => return false,
+        };
+        emit(attr);
+    }
+    true
 }
 
 /// Writes a run of text at the cursor: whole stretches of a line at once, and the character at
@@ -271,7 +437,7 @@ fn print_run<L: EventListener>(term: &mut Term<L>, run: &[u8]) {
         let grid = term.grid_mut();
         let plain_style = grid.cursor.template.extra.is_none();
         if grid.cursor.input_needs_wrap || !plain_style {
-            let (c, len) = decode(run, i);
+            let (c, len, _) = decode(run, i);
             term.input(c);
             i += len;
             continue;
@@ -281,7 +447,8 @@ fn print_run<L: EventListener>(term: &mut Term<L>, run: &[u8]) {
             let t = &grid.cursor.template;
             (t.fg, t.bg, t.flags)
         };
-        // How many cells the rest of the run fills, at most: one per character.
+        // How many cells the rest of the run fills, at most; a wide character that does not fit
+        // in what is left of the line is left for the general road.
         let room = columns - start;
         let rest = &run[i..];
         let cells_needed = {
@@ -290,34 +457,59 @@ fn print_run<L: EventListener>(term: &mut Term<L>, run: &[u8]) {
                 k
             } else {
                 let (mut n, mut j) = (0, 0);
-                while j < rest.len() && n < room {
-                    j += if rest[j] < 0x80 { 1 } else { 2 };
-                    n += 1;
+                while j < rest.len() {
+                    let (len, w) = match rest[j] {
+                        0..=0x7f => (1, 1),
+                        0x80..=0xdf => (2, 1),
+                        0xe0..=0xe2 => (3, 1),
+                        _ => (3, 2),
+                    };
+                    if n + w > room {
+                        break;
+                    }
+                    j += len;
+                    n += w;
                 }
                 n
             }
         };
         let row = &mut grid[line];
-        let mut col = start;
-        for cell in &mut row[Column(start)..Column(start + cells_needed)] {
-            if cell.extra.is_some()
-                || cell
-                    .flags
-                    .intersects(Flags::WIDE_CHAR | Flags::WIDE_CHAR_SPACER)
-            {
+        let cells = &mut row[Column(start)..Column(start + cells_needed)];
+        let mut k = 0;
+        while k < cells_needed {
+            let (c, len, w) = decode(run, i);
+            let odd = |cell: &alacritty_terminal::term::cell::Cell| {
+                cell.extra.is_some()
+                    || cell
+                        .flags
+                        .intersects(Flags::WIDE_CHAR | Flags::WIDE_CHAR_SPACER)
+            };
+            if odd(&cells[k]) || (w == 2 && odd(&cells[k + 1])) {
                 break;
             }
-            let (c, len) = decode(run, i);
+            let cell = &mut cells[k];
             cell.c = c;
             cell.fg = fg;
             cell.bg = bg;
-            cell.flags = flags;
+            cell.flags = if w == 2 {
+                flags | Flags::WIDE_CHAR
+            } else {
+                flags
+            };
+            if w == 2 {
+                let spacer = &mut cells[k + 1];
+                spacer.c = ' ';
+                spacer.fg = fg;
+                spacer.bg = bg;
+                spacer.flags = flags | Flags::WIDE_CHAR_SPACER;
+            }
             i += len;
-            col += 1;
+            k += w;
         }
+        let col = start + k;
         if col == start {
             // The first cell is not plain: the general road deals with this character.
-            let (c, len) = decode(run, i);
+            let (c, len, _) = decode(run, i);
             term.input(c);
             i += len;
             continue;
@@ -377,6 +569,8 @@ mod tests {
         "Привет, мир! Это обычный текст ",
         "caf\u{e9} na\u{ef}ve \u{fc}ber ",
         "日本語のテキスト ",
+        "┌──┬──┐ │ ░▒▓█ ⣿⣷ → ≠ ",
+        "한국어 ｆｕｌｌ ",
         "e\u{301}\u{301} combining ",
         "\r\n",
         "\r",
@@ -386,6 +580,19 @@ mod tests {
         "\x1b[31m",
         "\x1b[1;32m",
         "\x1b[0m",
+        "\x1b[m",
+        "\x1b[1;3;4;7;9m",
+        "\x1b[91m",
+        "\x1b[104m",
+        "\x1b[22;23;24;27;29m",
+        "\x1b[39;49m",
+        "\x1b[38;5;200;1m",
+        "\x1b[48;2;9;8;7;4m",
+        "\x1b[38;5m",
+        "\x1b[5;6;8;21;25;28m",
+        "\x1b[99m",
+        "\x1b[4:3m",
+        "\x1b[58;5;3m",
         "\x1b[38;2;10;20;30m",
         "\x1b[48;5;100m",
         "\x1b[2K",
@@ -621,6 +828,15 @@ mod tests {
             .take(1 << 20)
             .copied()
             .collect();
+        let mixed: Vec<u8> =
+            "Привет, мир! Это обычный русский текст │ 日本語のテキストと漢字 ┌──┬──┐ ░▒▓█ café\r\n"
+                .as_bytes()
+                .iter()
+                .cycle()
+                .take(1 << 20)
+                .copied()
+                .collect();
+        rate("unicode mix (may cut chars)", 100_000, &mixed, total);
         rate("cyrillic (may cut chars)", 100_000, &ru, total);
     }
 
@@ -711,5 +927,33 @@ mod tests {
             .map(|c| t.grid()[alacritty_terminal::index::Line(0)][Column(c)].c)
             .collect();
         assert_eq!(row, "ok");
+    }
+}
+
+#[cfg(test)]
+mod width_table {
+    use super::*;
+    use unicode_width::UnicodeWidthChar;
+
+    /// Every code point the fast road takes must be exactly as wide as the emulator thinks, and
+    /// the bytes taken must be the whole character.
+    #[test]
+    fn the_fast_widths_agree_with_the_width_table() {
+        for cp in 0u32..=0x10ffff {
+            let Some(c) = char::from_u32(cp) else {
+                continue;
+            };
+            let mut buf = [0u8; 4];
+            let bytes = c.encode_utf8(&mut buf).as_bytes();
+            let taken = text_len(bytes, 0);
+            if taken == 0 {
+                continue;
+            }
+            assert_eq!(taken, bytes.len(), "U+{cp:04X} length");
+            let mine = if cp < 0x80 { 1 } else { fast_width(cp) };
+            assert_eq!(Some(mine), c.width(), "U+{cp:04X} width");
+            let (back, len, w) = decode(bytes, 0);
+            assert_eq!((back, len, w), (c, bytes.len(), mine));
+        }
     }
 }
