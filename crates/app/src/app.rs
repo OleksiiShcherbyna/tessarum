@@ -843,11 +843,7 @@ impl App {
 
     fn theme(&self) -> Theme {
         let look = self.look();
-        let fg = if luma(look.bg) > 0.5 {
-            Color::BLACK
-        } else {
-            Color::WHITE
-        };
+        let fg = crate::tokens::Tokens::for_background(look.bg).text_primary;
         Theme::custom(
             "Tessarum".to_string(),
             iced::theme::Palette {
@@ -867,10 +863,18 @@ impl App {
     }
 
     fn look(&self) -> Look {
-        let bg = rgb(self
+        let scheme = self
             .settings
-            .scheme_for(&self.settings.config.default_profile)
-            .background);
+            .scheme_for(&self.settings.config.default_profile);
+        let bg = rgb(scheme.background);
+        // The window's own surfaces follow the scheme: its text, and a lively colour of it as
+        // the accent (the cursor's when it shows on the background, else bright blue).
+        let accent = [scheme.cursor, scheme.ansi[12], scheme.ansi[4]]
+            .into_iter()
+            .map(rgb)
+            .find(|c| crate::tokens::ratio(bg, *c) >= 3.0)
+            .unwrap_or_else(|| rgb(scheme.cursor));
+        crate::tokens::use_scheme(bg, rgb(scheme.foreground), accent);
         let t = crate::tokens::Tokens::for_background(bg);
         let look = if t.matches(bg) {
             Look {
@@ -3881,11 +3885,7 @@ impl App {
         let look = self.look();
         let panes: Element<'_, Msg> = match (&self.settings_page, self.settings_active) {
             (Some(page), true) => {
-                let fg = if luma(look.bg) > 0.5 {
-                    Color::BLACK
-                } else {
-                    Color::WHITE
-                };
+                let fg = crate::tokens::Tokens::for_background(look.bg).text_primary;
                 let names = self.scheme_names();
                 let vault_info = self.vault_info();
                 settings_ui::view(
@@ -5372,7 +5372,9 @@ impl App {
             }
         }
         let divider = look.divider;
-        let accent = crate::tokens::Tokens::for_background(look.bg).accent;
+        // The line takes the scheme's own colours: faint at rest, the scheme's text colour
+        // (softened) under the pointer or while dragging.
+        let accent = crate::tokens::Tokens::for_background(look.bg).text_secondary;
         for (i, d) in tab.root.dividers(area, GAP).into_iter().enumerate() {
             let interaction = match d.split {
                 Split::Columns => mouse::Interaction::ResizingHorizontally,

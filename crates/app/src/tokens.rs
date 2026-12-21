@@ -152,13 +152,89 @@ pub mod radius {
     pub const XL: f32 = 16.0;
 }
 
+/// The colours of the colour scheme in use: background, text and an accent. The window's own
+/// surfaces (settings, menus, drop-down lists, dialogs) are drawn from them, so they follow the
+/// scheme the person chose.
+static SCHEME: std::sync::Mutex<Option<(Color, Color, Color)>> = std::sync::Mutex::new(None);
+
+/// Tells the tokens which scheme is in use.
+pub fn use_scheme(bg: Color, fg: Color, accent: Color) {
+    if let Ok(mut s) = SCHEME.lock() {
+        *s = Some((bg, fg, accent));
+    }
+}
+
+fn mix(a: Color, b: Color, t: f32) -> Color {
+    Color {
+        r: a.r + (b.r - a.r) * t,
+        g: a.g + (b.g - a.g) * t,
+        b: a.b + (b.b - a.b) * t,
+        a: 1.0,
+    }
+}
+
+fn with_alpha(c: Color, a: f32) -> Color {
+    Color { a, ..c }
+}
+
 impl Tokens {
-    /// The theme that goes with a terminal background: the light one for light backgrounds.
+    /// Surfaces, lines and text made from a scheme's own colours.
+    pub fn derive(bg: Color, fg: Color, accent: Color) -> Tokens {
+        let dark = luminance(bg) <= 0.5;
+        let base = if dark { MIDNIGHT } else { DAYLIGHT };
+        // Text that stays readable on the background whatever the scheme.
+        let fg = if ratio(bg, fg) < 4.5 {
+            base.text_primary
+        } else {
+            fg
+        };
+        let on_accent = if luminance(accent) > 0.4 {
+            DAYLIGHT.text_primary
+        } else {
+            MIDNIGHT.text_primary
+        };
+        Tokens {
+            surface_0: bg,
+            surface_1: mix(bg, fg, 0.04),
+            surface_2: mix(bg, fg, 0.08),
+            surface_3: mix(bg, fg, 0.12),
+            surface_4: mix(bg, fg, 0.17),
+            border_subtle: with_alpha(fg, 0.06),
+            border_default: mix(bg, fg, 0.16),
+            border_strong: mix(bg, fg, 0.28),
+            text_primary: fg,
+            text_secondary: mix(bg, fg, 0.72),
+            text_muted: mix(bg, fg, 0.58),
+            text_disabled: mix(bg, fg, 0.38),
+            text_on_accent: on_accent,
+            accent,
+            accent_hover: mix(accent, fg, 0.2),
+            accent_pressed: mix(accent, bg, 0.2),
+            accent_subtle: with_alpha(accent, 0.18),
+            success: base.success,
+            warning: base.warning,
+            danger: base.danger,
+            info: base.info,
+            selection: with_alpha(accent, 0.30),
+            focus_ring: mix(accent, fg, 0.2),
+        }
+    }
+
+    /// The theme that goes with a terminal background: the built-in light or dark one when the
+    /// background is theirs, otherwise one made from the scheme in use.
     pub fn for_background(bg: Color) -> Tokens {
-        if luminance(bg) > 0.5 {
+        let builtin = if luminance(bg) > 0.5 {
             DAYLIGHT
         } else {
             MIDNIGHT
+        };
+        if builtin.matches(bg) {
+            return builtin;
+        }
+        let known = SCHEME.lock().ok().and_then(|s| *s);
+        match known {
+            Some((b, fg, accent)) if close(b, bg) => Tokens::derive(bg, fg, accent),
+            _ => Tokens::derive(bg, builtin.text_primary, builtin.accent),
         }
     }
 
@@ -186,11 +262,15 @@ pub fn luminance(c: Color) -> f32 {
 }
 
 /// WCAG contrast ratio of two opaque colours, 1 to 21.
+pub fn ratio(a: Color, b: Color) -> f32 {
+    let (x, y) = (luminance(a), luminance(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+/// The same, for the tests.
 #[cfg(test)]
 pub fn contrast(a: Color, b: Color) -> f32 {
-    let (x, y) = (luminance(a), luminance(b));
-    let (hi, lo) = if x > y { (x, y) } else { (y, x) };
-    (hi + 0.05) / (lo + 0.05)
+    ratio(a, b)
 }
 
 /// A vertical scroll area whose bar keeps its distance from the content, so nothing runs under
@@ -275,7 +355,10 @@ mod tests {
         assert!(MIDNIGHT.matches(MIDNIGHT.surface_0));
         assert!(!MIDNIGHT.matches(DAYLIGHT.surface_0));
         assert!(Tokens::for_background(DAYLIGHT.surface_0).matches(DAYLIGHT.surface_0));
-        assert!(Tokens::for_background(Color::BLACK).matches(MIDNIGHT.surface_0));
+        // A background of no built-in look gets surfaces made from it, on the right side.
+        let odd = Tokens::for_background(Color::BLACK);
+        assert!(odd.matches(Color::BLACK));
+        assert!(luminance(odd.text_primary) > 0.5);
     }
 
     #[test]

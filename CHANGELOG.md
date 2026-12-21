@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The window follows the colour scheme: the line between split panes, and the settings pages, menus, drop-down lists and dialogs are now drawn from the chosen scheme's own background, text and accent colour (they used to stay on the fixed dark or light look unless the scheme was one of those two). The split line is faint at rest and takes the scheme's text colour under the pointer, instead of blue.
 - One row, always (macOS): the tabs share the row with the window buttons whatever the settings file says; the "System title bar" switch is gone (the old key is still read and ignored). Before, a missing or older settings file kept the two-row look. Tabs show their shortcut (`⌘` and the number) at the right end.
 - Tab buttons: the close and menu buttons on a tab are smaller and faint, and light up with a soft round highlight when the pointer is on them. macOS, tabs in the title bar: a tab can be dragged again. While the pointer is over the tabs the window is made unmovable so the press reaches the tab; over the empty part of the strip it moves the window as before. (New `src/mac.rs`, the only `unsafe` in the app, to reach the system window.)
 - Softer, thinner icons: the whole interface now uses one set of thin line icons instead of the heavy solid ones. The tabs share one row with the window buttons by default on macOS (the "System title bar" setting brings the old two-row look back; in the one-row look tabs cannot be dragged, a limit of the system). README pictures redrawn.

@@ -2641,12 +2641,22 @@ mod picture_tests {
         extras: Extras,
         height: f32,
     ) -> iced_test::simulator::Snapshot {
-        use std::borrow::Cow;
         let t = if dark {
             crate::tokens::MIDNIGHT
         } else {
             crate::tokens::DAYLIGHT
         };
+        render_tokens(section, t, vault, extras, height)
+    }
+
+    fn render_tokens(
+        section: Section,
+        t: crate::tokens::Tokens,
+        vault: &VaultInfo,
+        extras: Extras,
+        height: f32,
+    ) -> iced_test::simulator::Snapshot {
+        use std::borrow::Cow;
         let mut state = State::new("");
         state.section = section;
         let config = Config::default();
@@ -2802,6 +2812,32 @@ mod picture_tests {
             let written = path.with_file_name(format!("{name}-tiny-skia.png"));
             let _ = std::fs::rename(written, path.with_extension("png"));
         }
+    }
+
+    /// A page in a scheme that is not one of the two built-in looks: the surfaces follow it.
+    #[test]
+    #[ignore = "writes files; run by hand"]
+    fn picture_of_a_custom_scheme_page() {
+        let Some(out) = std::env::var_os("GALLERY_OUT") else {
+            return;
+        };
+        let bg = iced::color!(0x282a36);
+        let fg = iced::color!(0xf8f8f2);
+        let accent = iced::color!(0xbd93f9);
+        crate::tokens::use_scheme(bg, fg, accent);
+        let t = crate::tokens::Tokens::for_background(bg);
+        let path = std::path::Path::new(&out).join("settings-custom");
+        assert!(
+            render_tokens(
+                Section::Appearance,
+                t,
+                &VaultInfo::Missing,
+                Extras::default(),
+                760.0
+            )
+            .matches_image(path)
+            .expect("write")
+        );
     }
 
     /// One page in the light theme, to check the shared styles hold there too.
