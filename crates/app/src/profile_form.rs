@@ -4,7 +4,7 @@
 use term_config::Profile;
 
 /// The kinds of profile the form can make.
-pub const KINDS: [&str; 4] = ["local", "ssh", "telnet", "serial"];
+pub const KINDS: [&str; 5] = ["local", "ssh", "mosh", "telnet", "serial"];
 
 /// A field of the form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,7 +154,7 @@ impl ProfileForm {
     pub fn general_keys(&self) -> Vec<(Key, &'static str)> {
         let mut k = vec![(Key::Name, "Name")];
         match self.kind.as_str() {
-            "ssh" => k.extend([
+            "ssh" | "mosh" => k.extend([
                 (Key::Host, "Host"),
                 (Key::Port, "Port"),
                 (Key::User, "User"),
@@ -172,7 +172,7 @@ impl ProfileForm {
     pub fn advanced_keys(&self) -> Vec<(Key, &'static str)> {
         let mut k = Vec::new();
         match self.kind.as_str() {
-            "ssh" => k.extend([
+            "ssh" | "mosh" => k.extend([
                 (Key::Identity, "Key files"),
                 (Key::VaultPassword, "Vault entry for the password"),
                 (Key::VaultPassphrase, "Vault entry for the key passphrase"),
@@ -189,7 +189,7 @@ impl ProfileForm {
             ]),
             _ => k.extend([(Key::Cwd, "Starting directory"), (Key::Env, "Environment")]),
         }
-        if self.kind == "ssh" {
+        if self.kind == "ssh" || self.kind == "mosh" {
             k.push((Key::Env, "Environment"));
         }
         k.push((Key::Scheme, "Color scheme"));
@@ -245,7 +245,7 @@ impl ProfileForm {
             ..Profile::default()
         };
         match self.kind.as_str() {
-            "ssh" | "telnet" => {
+            "ssh" | "mosh" | "telnet" => {
                 p.host = Some(opt(&self.host).ok_or("The host is empty.")?);
                 p.port = match num(&self.port, "The port")? {
                     None => None,
@@ -256,7 +256,7 @@ impl ProfileForm {
                             .ok_or("The port must be 1 to 65535.")?,
                     ),
                 };
-                if self.kind == "ssh" {
+                if self.kind == "ssh" || self.kind == "mosh" {
                     p.user = opt(&self.user);
                     p.identity = self
                         .identity

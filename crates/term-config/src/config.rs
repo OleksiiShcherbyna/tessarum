@@ -76,6 +76,12 @@ pub struct Profile {
     /// you set it: whoever administers the server could then use your keys while you are on it.
     #[serde(default)]
     pub forward_agent: Option<bool>,
+    /// Program that starts the Mosh server on the far side (`mosh` profiles). Empty: `mosh-server`.
+    #[serde(default)]
+    pub mosh_server: Option<String>,
+    /// Locale given to the Mosh server (`mosh` profiles); it must exist there. Empty: `en_US.UTF-8`.
+    #[serde(default)]
+    pub mosh_locale: Option<String>,
     /// Ports to forward, each `[bind:]listen:host:port` (`ssh` profiles).
     #[serde(default)]
     pub forwards: Vec<String>,
@@ -537,6 +543,8 @@ impl Profile {
             agent: None,
             identity_agent: None,
             forward_agent: None,
+            mosh_server: None,
+            mosh_locale: None,
             forwards: Vec::new(),
             device: None,
             baud: None,
@@ -574,6 +582,8 @@ impl Default for Config {
                 agent: None,
                 identity_agent: None,
                 forward_agent: None,
+                mosh_server: None,
+                mosh_locale: None,
                 forwards: Vec::new(),
                 device: None,
                 baud: None,

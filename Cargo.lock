@@ -1360,6 +1360,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
+name = "dbl"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0d7a944e61df464668c5f51f56cc667396a8821434273112948ea0b66e405d7"
+dependencies = [
+ "hybrid-array",
+]
+
+[[package]]
 name = "delegate"
 version = "0.13.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4019,6 +4028,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ocb3"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "912ff80ac25d578d4c9e260650b9e6d65cea9f5b4a49ce9e88a2c5536e2326b2"
+dependencies = [
+ "aead",
+ "cipher",
+ "ctutils",
+ "dbl",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6023,6 +6044,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "term-mosh"
+version = "0.1.2"
+dependencies = [
+ "aes",
+ "flate2",
+ "ocb3",
+ "term-api",
+ "term-ssh",
+ "toml",
+ "zeroize",
+]
+
+[[package]]
 name = "term-plugin"
 version = "0.1.2"
 dependencies = [
@@ -6179,6 +6213,7 @@ dependencies = [
  "term-config",
  "term-core",
  "term-mcp",
+ "term-mosh",
  "term-plugin",
  "term-serial",
  "term-sftp",

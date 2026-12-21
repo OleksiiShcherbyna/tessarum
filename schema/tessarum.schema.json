@@ -117,6 +117,8 @@
           "identity_agent": null,
           "jump": null,
           "kind": "local",
+          "mosh_locale": null,
+          "mosh_server": null,
           "parity": null,
           "persist": null,
           "port": null,
@@ -592,6 +594,22 @@
           "description": "Kind of connection; matches a registered module (`local`, `ssh`, ...).",
           "type": "string",
           "default": "local"
+        },
+        "mosh_locale": {
+          "description": "Locale given to the Mosh server (`mosh` profiles); it must exist there. Empty: `en_US.UTF-8`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "mosh_server": {
+          "description": "Program that starts the Mosh server on the far side (`mosh` profiles). Empty: `mosh-server`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         },
         "parity": {
           "description": "`none`, `even` or `odd` (`serial` profiles).",

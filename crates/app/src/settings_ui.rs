@@ -1332,7 +1332,7 @@ fn profile_editor<'a>(
         };
         col = col.push(setting(fg, crate::i18n::tr(label), "", control));
     }
-    if form.kind == "ssh" {
+    if form.kind == "ssh" || form.kind == "mosh" {
         col = col.push(setting(
             fg,
             crate::i18n::tr("Keep working when the connection drops"),
@@ -1342,7 +1342,7 @@ fn profile_editor<'a>(
             toggler(form.persist).on_toggle(Msg::ProfilePersist),
         ));
     }
-    if form.kind == "ssh" && form.advanced {
+    if (form.kind == "ssh" || form.kind == "mosh") && form.advanced {
         col = col.push(setting(
             fg,
             crate::i18n::tr("Use the SSH agent"),

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Mosh, written from the protocol up in pure Rust (new crate `term-mosh`): a `mosh` profile signs in over SSH (keys, agent, password, host key checks as for `ssh`), starts `mosh-server` there and then talks to it over UDP, encrypted with AES-128 OCB. The connection survives Wi-Fi changes, sleep and packet loss. `mosh-server` must be installed on the server. Profile settings: the SSH ones plus `mosh_server` and `mosh_locale`. Checked against a real `mosh-server` 1.4.0: output arrives, typed input comes back, resizes are accepted.
+
 - Docker containers and Kubernetes pods: running containers (`docker ps`) and pods (`kubectl get pods`) are offered as profiles (`docker: web`, `k8s: api-7d9`) that open a shell inside them. The lists are looked up in the background at start (two seconds at most each, so a stopped daemon or an unreachable cluster never holds the window up) and again with "Find containers and pods" in the palette.
 
 - Suggestions while typing: the rest of a command you ran before shows in grey after the cursor, and the Right arrow accepts it. It needs command blocks (the shell must mark its prompts). Commands that look like they hold a secret (password, token, key, a leading space) are never kept; the list lives in a private `history` file next to the config. Setting: Terminal, "Suggest commands while typing".

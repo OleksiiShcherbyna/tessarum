@@ -827,6 +827,14 @@ impl App {
                 &[&e.to_string()],
             ));
         }
+        if let Some(p) = &paths
+            && let Err(e) = registry.load(&term_mosh::MoshModule::new(p.known_hosts()))
+        {
+            notice = Some(crate::i18n::trf(
+                "Cannot load the Mosh module: {}",
+                &[&e.to_string()],
+            ));
+        }
         if let Err(e) = registry.load(&term_serial::SerialModule) {
             notice = Some(crate::i18n::trf(
                 "Cannot load the serial module: {}",
@@ -1140,6 +1148,11 @@ impl App {
         }
         if let Some(b) = cfg.agent {
             settings.insert("agent".into(), b.into());
+        }
+        for (key, val) in [("server", &cfg.mosh_server), ("locale", &cfg.mosh_locale)] {
+            if let Some(v) = val.clone().filter(|v| !v.trim().is_empty()) {
+                settings.insert(key.into(), v.into());
+            }
         }
         if let Some(b) = cfg.forward_agent {
             settings.insert("forward_agent".into(), b.into());
