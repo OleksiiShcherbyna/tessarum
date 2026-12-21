@@ -269,6 +269,26 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Plugin", "Плагин", "Плагін"),
     ("Built in", "Встроено", "Вбудовано"),
     (
+        "The connection could not be restored. Use Reconnect to try again.",
+        "Не удалось восстановить соединение. Нажмите «Подключиться заново».",
+        "Не вдалося відновити з'єднання. Натисніть «Підключитися знову».",
+    ),
+    (
+        "Connection lost. Trying again in {} s",
+        "Связь потеряна. Новая попытка через {} с",
+        "Зв'язок втрачено. Нова спроба через {} с",
+    ),
+    (
+        "Keep working when the connection drops",
+        "Работать при обрыве связи",
+        "Працювати при обриві зв'язку",
+    ),
+    (
+        "Runs the shell in tmux (or screen) on the server and reconnects by itself, back into the same session.",
+        "Запускает оболочку в tmux (или screen) на сервере и сама подключается заново, в ту же сессию.",
+        "Запускає оболонку в tmux (або screen) на сервері й сама підключається знову, у ту саму сесію.",
+    ),
+    (
         "An agent wants to type into a terminal.",
         "Агент хочет ввести текст в терминал.",
         "Агент хоче ввести текст у термінал.",

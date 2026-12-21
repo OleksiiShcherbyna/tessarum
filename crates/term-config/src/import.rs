@@ -62,6 +62,7 @@ fn blank() -> Profile {
         stop_bits: None,
         flow: None,
         tmux: None,
+        persist: None,
         vault_password: None,
         vault_passphrase: None,
         jump: None,

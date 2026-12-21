@@ -23,6 +23,7 @@ pub use agents::{
 pub use config::{
     Appearance, CONFIG_VERSION, Config, Features, HighlightRule, Issue, PluginRights, Profile,
     QuickCommand, TabPosition, Terminal, VaultSettings, Window, json_schema, parse_hex_color,
+    persist_command, persist_session_name,
 };
 pub use error::{Error, Result};
 pub use import::{Imported, from_yaml as import_yaml};

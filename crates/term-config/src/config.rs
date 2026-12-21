@@ -93,6 +93,11 @@ pub struct Profile {
     /// in this window. The value is the tmux session to attach to, created when missing.
     #[serde(default)]
     pub tmux: Option<String>,
+    /// Keep the work on the server when the connection drops (`ssh` profiles): the shell runs
+    /// inside tmux (or screen when there is no tmux) under a name of its own, and a lost
+    /// connection is made again by itself and returns to the same session.
+    #[serde(default)]
+    pub persist: Option<bool>,
     /// Name of the vault entry that holds the login password (`ssh` profiles).
     #[serde(default)]
     pub vault_password: Option<String>,
@@ -268,6 +273,27 @@ impl Default for Window {
             native_titlebar: true,
         }
     }
+}
+
+/// The name of the tmux (or screen) session that keeps the work of one tab on the server: the
+/// same for the same profile and tab, so that a new connection finds it again.
+pub fn persist_session_name(profile: &str, pane: u64) -> String {
+    let clean: String = profile
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    format!("tsr-{clean}-{pane}")
+}
+
+/// The command that keeps a shell alive on the server when the connection drops: tmux if there
+/// is one, else screen, else a plain login shell (nothing is kept then, but the tab still works).
+/// `session` must come from [`persist_session_name`] (letters, digits, `_` and `-` only).
+pub fn persist_command(session: &str) -> String {
+    format!(
+        "if command -v tmux >/dev/null 2>&1; then exec tmux new-session -A -s {session}; \
+elif command -v screen >/dev/null 2>&1; then exec screen -DR {session}; \
+else exec \"${{SHELL:-sh}}\" -l; fi"
+    )
 }
 
 /// The version of the settings file format this program writes.
@@ -457,6 +483,7 @@ impl Profile {
             stop_bits: None,
             flow: None,
             tmux: None,
+            persist: None,
             vault_password: None,
             vault_passphrase: None,
             jump: None,
@@ -491,6 +518,7 @@ impl Default for Config {
                 stop_bits: None,
                 flow: None,
                 tmux: None,
+                persist: None,
                 vault_password: None,
                 vault_passphrase: None,
                 jump: None,
@@ -964,5 +992,35 @@ mod tests {
         let issues = bad.validate(&["dark"]);
         assert!(issues.iter().any(|i| i.path == "quick_commands[0].command"));
         assert!(issues.iter().any(|i| i.path == "quick_commands[1]"));
+    }
+}
+
+#[cfg(test)]
+mod persist_tests {
+    use super::*;
+
+    #[test]
+    fn the_session_name_is_the_same_each_time_and_safe() {
+        assert_eq!(persist_session_name("my server.1", 7), "tsr-my_server_1-7");
+        assert_eq!(
+            persist_session_name("my server.1", 7),
+            persist_session_name("my server.1", 7)
+        );
+        assert!(
+            persist_session_name("a;rm -rf /", 1)
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        );
+    }
+
+    #[test]
+    fn the_command_tries_tmux_then_screen_then_the_shell() {
+        let c = persist_command("tsr-x-1");
+        let (t, s, sh) = (
+            c.find("tmux new-session -A -s tsr-x-1"),
+            c.find("screen -DR tsr-x-1"),
+            c.find("SHELL"),
+        );
+        assert!(t < s && s < sh && t.is_some());
     }
 }

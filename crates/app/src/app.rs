@@ -219,6 +219,8 @@ enum Msg {
     UnlockSubmit,
     UnlockCancel,
     Reconnect(PaneId),
+    /// A kept connection tries again by itself.
+    AutoReconnect(PaneId),
     SftpToggle(PaneId),
     Sftp(PaneId, sftp_panel::Msg),
     SftpReady(
@@ -593,6 +595,8 @@ struct App {
     title: String,
     pending_paste: Option<PendingPaste>,
     pending_close: Option<Closing>,
+    /// Kept connections that dropped: how many tries in a row, and when the last began.
+    reconnects: std::collections::HashMap<PaneId, (u32, std::time::Instant)>,
     /// tmux connections: each shows new tmux panes as new tabs of the profile it was opened from.
     tmux: Vec<(Arc<term_tmux::Control>, String)>,
     pending_mcp: Option<McpSend>,
@@ -732,6 +736,7 @@ impl App {
             title: "Tessarum".into(),
             pending_paste: None,
             pending_close: None,
+            reconnects: std::collections::HashMap::new(),
             tmux: Vec::new(),
             pending_mcp: None,
             load: HashMap::new(),
@@ -1033,6 +1038,12 @@ impl App {
                 }
                 _ => return Err("tmux works with local and ssh profiles".to_string()),
             }
+        }
+        if cfg.persist == Some(true) && cfg.kind == "ssh" && cfg.tmux.is_none() {
+            // The shell runs in tmux (or screen) on the server, under a name that is the same
+            // for this tab each time, so a new connection lands in the same session.
+            let name = term_config::persist_session_name(profile, pane);
+            settings.insert("command".into(), term_config::persist_command(&name).into());
         }
         let transport = self
             .registry
@@ -1400,6 +1411,42 @@ impl App {
         let _ = reply.send(answer);
     }
 
+    /// Plans the next try for a kept connection that dropped: a longer wait each time (2, 4, 8
+    /// seconds, up to 30), and a stop after 20 tries in a row. A connection that held for a
+    /// minute starts the count again.
+    fn schedule_reconnect(&mut self, pane: PaneId) -> Task<Msg> {
+        let now = std::time::Instant::now();
+        let (tries, last) = self.reconnects.get(&pane).copied().unwrap_or((0, now));
+        let tries = if now.duration_since(last) > std::time::Duration::from_secs(60) {
+            0
+        } else {
+            tries
+        };
+        if tries >= 20 {
+            self.reconnects.remove(&pane);
+            self.notice = Some(
+                crate::i18n::tr(
+                    "The connection could not be restored. Use Reconnect to try again.",
+                )
+                .to_string(),
+            );
+            return Task::none();
+        }
+        self.reconnects.insert(pane, (tries + 1, now));
+        let wait = std::time::Duration::from_secs((2u64 << tries.min(4)).min(30));
+        self.notice = Some(crate::i18n::trf(
+            "Connection lost. Trying again in {} s",
+            &[&wait.as_secs().to_string()],
+        ));
+        Task::perform(
+            async move {
+                std::thread::sleep(wait);
+                pane
+            },
+            Msg::AutoReconnect,
+        )
+    }
+
     /// Opens a tab for every pane tmux has made since the last look.
     fn poll_tmux(&mut self) {
         // A connection nobody shows any more is dropped.
@@ -1527,13 +1574,39 @@ impl App {
                     && p.kind != "local"
                 {
                     p.ended = true;
+                    let keep = p.kind == "ssh" && code != Some(0);
+                    let profile = p.profile.clone();
                     self.dirty.insert(pane);
+                    if keep
+                        && self
+                            .settings
+                            .profile(&profile)
+                            .is_some_and(|c| c.persist == Some(true))
+                    {
+                        return self.schedule_reconnect(pane);
+                    }
                     return Task::none();
                 }
                 if self.close_pane(pane) {
                     return self.quit();
                 }
                 self.save();
+            }
+            Msg::AutoReconnect(pane) => {
+                let Some(p) = self.panes.get(&pane).filter(|p| p.ended) else {
+                    return Task::none();
+                };
+                let profile = p.profile.clone();
+                match self.spawn_pane(pane, &profile, None) {
+                    Ok(()) => {
+                        self.notice = None;
+                        self.dirty.insert(pane);
+                    }
+                    Err(e) => {
+                        tracing::info!(pane, error = %e, "reconnect failed");
+                        return self.schedule_reconnect(pane);
+                    }
+                }
             }
             Msg::Blink => self.blink_on = !self.blink_on,
             Msg::Tick => {}
@@ -2101,6 +2174,12 @@ impl App {
             S::ProfileTab(advanced) => {
                 if let Some(f) = &mut page.profile_form {
                     f.advanced = *advanced;
+                }
+                return;
+            }
+            S::ProfilePersist(on) => {
+                if let Some(f) = &mut page.profile_form {
+                    f.persist = *on;
                 }
                 return;
             }

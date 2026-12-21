@@ -60,6 +60,8 @@ pub struct ProfileForm {
     pub forwards: String,
     /// SSH: ask the agent for keys first.
     pub agent: bool,
+    /// SSH: keep the work on the server when the connection drops.
+    pub persist: bool,
     pub vault_passphrase: String,
     pub data_bits: String,
     pub parity: String,
@@ -76,6 +78,7 @@ impl ProfileForm {
         Self {
             kind: kind.into(),
             agent: true,
+            persist: true,
             ..Self::default()
         }
     }
@@ -108,6 +111,7 @@ impl ProfileForm {
                 .join(", "),
             forwards: p.forwards.join(", "),
             agent: p.agent.unwrap_or(true),
+            persist: p.persist.unwrap_or(false),
             vault_passphrase: p.vault_passphrase.clone().unwrap_or_default(),
             data_bits: p.data_bits.map(|v| v.to_string()).unwrap_or_default(),
             parity: p.parity.clone().unwrap_or_default(),
@@ -265,6 +269,7 @@ impl ProfileForm {
                     p.vault_passphrase = opt(&self.vault_passphrase);
                     p.jump = opt(&self.jump);
                     p.agent = (!self.agent).then_some(false);
+                    p.persist = self.persist.then_some(true);
                     p.forwards = self
                         .forwards
                         .split(',')

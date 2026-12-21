@@ -159,6 +159,7 @@ pub enum Msg {
     ProfileField(crate::profile_form::Key, String),
     ProfileSave,
     ProfileAgent(bool),
+    ProfilePersist(bool),
     ProfileTab(bool),
     /// Window opacity, in percent.
     Opacity(f32),
@@ -342,6 +343,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         | Msg::ProfileField(..)
         | Msg::ProfileSave
         | Msg::ProfileAgent(_)
+        | Msg::ProfilePersist(_)
         | Msg::ProfileTab(_)
         | Msg::ProfileDelete
         | Msg::ProfileCancel
@@ -1234,6 +1236,16 @@ fn profile_editor<'a>(
                 .into()
         };
         col = col.push(setting(fg, crate::i18n::tr(label), "", control));
+    }
+    if form.kind == "ssh" {
+        col = col.push(setting(
+            fg,
+            crate::i18n::tr("Keep working when the connection drops"),
+            crate::i18n::tr(
+                "Runs the shell in tmux (or screen) on the server and reconnects by itself, back into the same session.",
+            ),
+            toggler(form.persist).on_toggle(Msg::ProfilePersist),
+        ));
     }
     if form.kind == "ssh" && form.advanced {
         col = col.push(setting(

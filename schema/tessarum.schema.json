@@ -100,6 +100,7 @@
           "jump": null,
           "kind": "local",
           "parity": null,
+          "persist": null,
           "port": null,
           "program": null,
           "scheme": null,
@@ -531,6 +532,14 @@
           "description": "`none`, `even` or `odd` (`serial` profiles).",
           "type": [
             "string",
+            "null"
+          ],
+          "default": null
+        },
+        "persist": {
+          "description": "Keep the work on the server when the connection drops (`ssh` profiles): the shell runs\ninside tmux (or screen when there is no tmux) under a name of its own, and a lost\nconnection is made again by itself and returns to the same session.",
+          "type": [
+            "boolean",
             "null"
           ],
           "default": null
