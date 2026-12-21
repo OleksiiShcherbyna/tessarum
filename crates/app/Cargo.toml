@@ -37,6 +37,13 @@ tracing-subscriber.workspace = true
 sys-locale = "0.3.2"
 png = "0.18"
 
+# macOS only: letting a tab be dragged in the title bar needs the system window (see src/mac.rs).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.5"
+objc2-app-kit = { version = "0.2", default-features = false, features = ["std", "alloc", "NSResponder", "NSView", "NSWindow"] }
+objc2-foundation = { version = "0.2", default-features = false, features = ["std", "alloc", "NSGeometry"] }
+raw-window-handle = "0.6"
+
 [dev-dependencies]
 iced_test = "0.14"
 tempfile.workspace = true

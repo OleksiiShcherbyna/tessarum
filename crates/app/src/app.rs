@@ -45,6 +45,19 @@ const CONN_BAR: f32 = 30.0;
 /// Set at start-up from the settings: the system title bar is used (macOS).
 static NATIVE_TITLEBAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
+/// macOS, tabs in the title bar: lets the system move the window by a press in the strip (the
+/// pointer is on empty space) or not (it is on a tab, which must get the press to be dragged).
+fn title_grip(movable: bool) -> Task<Msg> {
+    #[cfg(target_os = "macos")]
+    if !NATIVE_TITLEBAR.load(std::sync::atomic::Ordering::Relaxed) {
+        return window::oldest().and_then(move |id| {
+            window::run(id, move |w| crate::mac::set_movable(w, movable)).discard()
+        });
+    }
+    let _ = movable;
+    Task::none()
+}
+
 /// Room the strip leaves on the left for the window buttons drawn in the title bar area.
 fn traffic_lights() -> f32 {
     if cfg!(target_os = "macos") && !NATIVE_TITLEBAR.load(std::sync::atomic::Ordering::Relaxed) {
@@ -208,6 +221,9 @@ enum Msg {
     TabHover(usize),
     TabLeave,
     DragWindow,
+    /// The pointer is over the empty part of the strip (true) or over the tabs (false): macOS
+    /// lets a press move the window only in the first case, so a tab can be dragged.
+    TitleGrip(bool),
     PortsToggle(PaneId),
     Ports(PaneId, ports_panel::Msg),
     PortsDone(PaneId, Result<(), String>),
@@ -524,6 +540,27 @@ fn flat(fg: Color) -> impl Fn(&Theme, button::Status) -> button::Style {
     }
 }
 
+/// The small round buttons on a tab (menu, close): faint until the pointer is on them, then a
+/// soft round highlight behind a full-strength icon.
+fn tab_button(fg: Color) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let (bg, icon) = match status {
+            button::Status::Hovered => (Some(Color { a: 0.16, ..fg }), 1.0),
+            button::Status::Pressed => (Some(Color { a: 0.26, ..fg }), 1.0),
+            _ => (None, 0.55),
+        };
+        button::Style {
+            background: bg.map(Background::Color),
+            text_color: Color { a: icon, ..fg },
+            border: Border {
+                radius: 9.0.into(),
+                ..Border::default()
+            },
+            ..button::Style::default()
+        }
+    }
+}
+
 fn luma(c: Color) -> f32 {
     0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
 }
@@ -792,7 +829,13 @@ impl App {
             let profile = app.settings.config.default_profile.clone();
             app.new_tab(&profile, None);
         }
-        (app, iced::system::theme().map(Msg::SystemTheme))
+        (
+            app,
+            Task::batch([
+                iced::system::theme().map(Msg::SystemTheme),
+                title_grip(false),
+            ]),
+        )
     }
 
     /// The window itself is clear; every surface paints its own background (with its opacity).
@@ -1871,6 +1914,7 @@ impl App {
                 self.on_settings(m);
             }
             Msg::DragWindow => return window::oldest().and_then(window::drag),
+            Msg::TitleGrip(on) => return title_grip(on),
             Msg::TabMenu(i) => self.tab_menu = Some(i),
             Msg::CloseTabMenu => self.tab_menu = None,
             Msg::DividerHover(h) => {
@@ -4300,11 +4344,11 @@ impl App {
             // right end only while the pointer is on the tab (or it is the selected one), with
             // the title fading out beneath them.
             let tiny = |g: Icon, msg: Msg| -> Element<'_, Msg> {
-                button(icon(g, 10.0).center())
-                    .width(20)
-                    .height(20)
+                button(icon(g, 9.0).center())
+                    .width(18)
+                    .height(18)
                     .padding(0)
-                    .style(flat(fg))
+                    .style(tab_button(fg))
                     .on_press(msg)
                     .into()
             };
@@ -4446,9 +4490,11 @@ impl App {
                     .size(13)
                     .color(if selected { fg } else { Color { a: 0.7, ..fg } })
                     .width(Fill),
-                button(icon(Icon::Close, 11.0).center())
-                    .padding([0, 6])
-                    .style(flat(fg))
+                button(icon(Icon::Close, 9.0).center())
+                    .width(18)
+                    .height(18)
+                    .padding(0)
+                    .style(tab_button(fg))
                     .on_press(Msg::CloseSettings),
             ]
             .spacing(8)
@@ -4528,8 +4574,10 @@ impl App {
             }
             r = r.push(controls);
             // Empty strip space drags the window, as a title bar does.
-            let drag =
-                mouse_area(container(text("")).width(Fill).height(Fill)).on_press(Msg::DragWindow);
+            let drag = mouse_area(container(text("")).width(Fill).height(Fill))
+                .on_press(Msg::DragWindow)
+                .on_enter(Msg::TitleGrip(true))
+                .on_exit(Msg::TitleGrip(false));
             container(r.push(drag).push(container(gear).padding([0, 8])))
                 .width(Fill)
                 .height(TAB_BAR)

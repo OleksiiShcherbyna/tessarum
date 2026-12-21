@@ -28,7 +28,7 @@
 | | |
 |---|---|
 | **Fast and light** | A native GPU window, a Rust terminal engine, no embedded browser. |
-| **Tabs and panes** | Split any way, drag tabs, pin and colour them, restore everything on start, save whole workspaces. |
+| **Tabs and panes** | Tabs sit in the title bar on one row with the window buttons and can still be dragged. Split any way, pin and colour tabs, restore everything on start, save whole workspaces. |
 | **SSH done properly** | Jump hosts, port forwarding, key and password login from the vault, host key checks, a file panel (SFTP) with download resume, hosts from your OpenSSH config. |
 | **Also** | Telnet, serial ports, Zmodem. |
 | **AI agents** | Command line agents are found on your machine and open in one click, in the folder you are in. API keys live in the vault. |

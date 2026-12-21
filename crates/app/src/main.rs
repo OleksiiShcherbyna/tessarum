@@ -7,6 +7,8 @@ mod gallery;
 mod i18n;
 mod icons;
 mod kit;
+#[cfg(target_os = "macos")]
+mod mac;
 mod palette;
 mod persist;
 mod ports_panel;
