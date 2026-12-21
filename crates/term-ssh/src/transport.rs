@@ -59,6 +59,8 @@ pub struct Target {
     pub key_passphrase: Option<Zeroizing<String>>,
     /// A server to go through first (a jump host). It may have a jump host of its own.
     pub jump: Option<Box<Target>>,
+    /// A command to run instead of the login shell (still on a terminal, as `ssh -t` does).
+    pub command: Option<String>,
 }
 
 /// A forward on a live connection.
@@ -680,10 +682,16 @@ async fn run(
         )
         .await
         .map_err(|e| e.to_string())?;
-    channel
-        .request_shell(true)
-        .await
-        .map_err(|e| e.to_string())?;
+    match &target.command {
+        Some(command) => channel
+            .exec(true, command.as_str())
+            .await
+            .map_err(|e| e.to_string())?,
+        None => channel
+            .request_shell(true)
+            .await
+            .map_err(|e| e.to_string())?,
+    }
 
     let mut input = io.input.lock().await;
     loop {

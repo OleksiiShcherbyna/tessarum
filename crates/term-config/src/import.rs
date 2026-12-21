@@ -61,6 +61,7 @@ fn blank() -> Profile {
         parity: None,
         stop_bits: None,
         flow: None,
+        tmux: None,
         vault_password: None,
         vault_passphrase: None,
         jump: None,

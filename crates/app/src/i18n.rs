@@ -388,9 +388,9 @@ const TABLE: &[(&str, &str, &str)] = &[
     ),
     ("tmux integration", "Интеграция с tmux", "Інтеграція з tmux"),
     (
-        "Each tmux window becomes a tab of its own.",
-        "Каждое окно tmux становится отдельной вкладкой.",
-        "Кожне вікно tmux стає окремою вкладкою.",
+        "Set tmux = \"name\" on a local or SSH profile: every tmux pane opens as a tab of its own.",
+        "Укажите tmux = \"имя\" в локальном или SSH-профиле: каждая панель tmux откроется отдельной вкладкой.",
+        "Вкажіть tmux = \"ім'я\" у локальному або SSH-профілі: кожна панель tmux відкриється окремою вкладкою.",
     ),
     (
         "Session sidebar",

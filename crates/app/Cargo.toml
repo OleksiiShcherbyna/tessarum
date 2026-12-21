@@ -18,6 +18,7 @@ serde.workspace = true
 toml.workspace = true
 term-aigate = { path = "../term-aigate" }
 term-mcp = { path = "../term-mcp" }
+term-tmux = { path = "../term-tmux" }
 term-api.workspace = true
 term-config.workspace = true
 term-core.workspace = true

@@ -98,6 +98,10 @@ pub fn target_from(req: &OpenRequest) -> Result<Target> {
         use_agent,
         forwards,
         jump,
+        command: req
+            .str("command")?
+            .filter(|c| !c.trim().is_empty())
+            .map(|c| c.trim().to_string()),
         password: req.secrets.get("password").cloned(),
         key_passphrase: req.secrets.get("passphrase").cloned(),
     })
@@ -135,6 +139,7 @@ fn jump_target(
         password: None,
         key_passphrase: None,
         jump: None,
+        command: None,
     })
 }
 

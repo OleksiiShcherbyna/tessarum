@@ -664,8 +664,8 @@ const CATALOG: [(&str, &str, &str); 26] = [
     ),
     (
         "tmux integration",
-        "Each tmux window becomes a tab of its own.",
-        "soon",
+        "Set tmux = \"name\" on a local or SSH profile: every tmux pane opens as a tab of its own.",
+        "built",
     ),
     (
         "Session sidebar",

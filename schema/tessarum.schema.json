@@ -104,6 +104,7 @@
           "program": null,
           "scheme": null,
           "stop_bits": null,
+          "tmux": null,
           "user": null,
           "vault_passphrase": null,
           "vault_password": null
@@ -571,6 +572,14 @@
           "default": null,
           "maximum": 255,
           "minimum": 0
+        },
+        "tmux": {
+          "description": "Open as tmux control mode (`local` and `ssh` profiles): each tmux pane is a tab of its own\nin this window. The value is the tmux session to attach to, created when missing.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         },
         "user": {
           "description": "Login name (`ssh` profiles). Empty: the current user.",

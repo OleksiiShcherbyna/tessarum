@@ -239,6 +239,8 @@ enum Msg {
     Tick,
     /// Time to ask the server of the active tab for its load.
     PollLoad,
+    /// Look for panes tmux has opened.
+    TmuxPoll,
     /// An agent asked something over MCP.
     McpCall(McpSlot),
     /// The person answered the question about typing for an agent.
@@ -591,6 +593,8 @@ struct App {
     title: String,
     pending_paste: Option<PendingPaste>,
     pending_close: Option<Closing>,
+    /// tmux connections: each shows new tmux panes as new tabs of the profile it was opened from.
+    tmux: Vec<(Arc<term_tmux::Control>, String)>,
     pending_mcp: Option<McpSend>,
     /// Last server load reading of each pane and the CPU use worked out from the two last ones.
     load: HashMap<PaneId, (term_ssh::stats::Reading, Option<f32>)>,
@@ -728,6 +732,7 @@ impl App {
             title: "Tessarum".into(),
             pending_paste: None,
             pending_close: None,
+            tmux: Vec::new(),
             pending_mcp: None,
             load: HashMap::new(),
             search: None,
@@ -1006,6 +1011,29 @@ impl App {
                 }
             }
         }
+        if let Some(name) = &cfg.tmux {
+            match cfg.kind.as_str() {
+                "local" => {
+                    settings.insert("program".into(), "tmux".into());
+                    settings.insert(
+                        "args".into(),
+                        toml::Value::Array(
+                            ["-CC", "new-session", "-A", "-s", name]
+                                .iter()
+                                .map(|a| toml::Value::from(*a))
+                                .collect(),
+                        ),
+                    );
+                }
+                "ssh" => {
+                    settings.insert(
+                        "command".into(),
+                        format!("tmux -CC new-session -A -s {name}").into(),
+                    );
+                }
+                _ => return Err("tmux works with local and ssh profiles".to_string()),
+            }
+        }
         let transport = self
             .registry
             .open(
@@ -1018,6 +1046,26 @@ impl App {
                 },
             )
             .map_err(|e| e.to_string())?;
+        let transport = if cfg.tmux.is_some() {
+            let control = term_tmux::Control::start(transport);
+            let first = control.first_pane();
+            self.tmux.push((control, profile.to_string()));
+            first
+        } else {
+            transport
+        };
+        self.attach(pane, profile, &cfg, transport, (cols, rows))
+    }
+
+    /// Puts a transport in a pane: the screen, the session around it and the bar's label.
+    fn attach(
+        &mut self,
+        pane: PaneId,
+        profile: &str,
+        cfg: &term_config::Profile,
+        transport: Arc<dyn term_api::Transport>,
+        (cols, rows): (u16, u16),
+    ) -> Result<(), String> {
         let scheme = self.settings.scheme_for(profile);
         let config = SessionConfig {
             cols,
@@ -1352,6 +1400,32 @@ impl App {
         let _ = reply.send(answer);
     }
 
+    /// Opens a tab for every pane tmux has made since the last look.
+    fn poll_tmux(&mut self) {
+        // A connection nobody shows any more is dropped.
+        self.tmux.retain(|(c, _)| Arc::strong_count(c) > 1);
+        let (cols, rows) = self.grid_hint();
+        let mut fresh = Vec::new();
+        for (control, profile) in &self.tmux {
+            for (id, transport) in control.take_fresh() {
+                fresh.push((profile.clone(), id, transport));
+            }
+        }
+        for (profile, id, transport) in fresh {
+            let Some(cfg) = self.settings.profile(&profile).cloned() else {
+                continue;
+            };
+            let (tab, pane) = self.workspace.open_tab(&profile);
+            if let Some(i) = self.workspace.tabs().iter().position(|t| t.id == tab) {
+                self.workspace.rename_tab(i, Some(format!("tmux {id}")));
+            }
+            if let Err(e) = self.attach(pane, &profile, &cfg, transport, (cols, rows)) {
+                self.notice = Some(e);
+                self.workspace.close_pane(pane);
+            }
+        }
+    }
+
     fn overlay_open(&self) -> bool {
         self.pending_paste.is_some()
             || self.pending_close.is_some()
@@ -1463,6 +1537,7 @@ impl App {
             }
             Msg::Blink => self.blink_on = !self.blink_on,
             Msg::Tick => {}
+            Msg::TmuxPoll => self.poll_tmux(),
             Msg::McpCall(slot) => {
                 let request = slot.0.lock().ok().and_then(|mut s| s.take());
                 if let Some(request) = request {
@@ -5308,6 +5383,9 @@ impl App {
         {
             subs.push(Subscription::run_with(McpKey(paths.mcp()), mcp_events));
         }
+        if !self.tmux.is_empty() {
+            subs.push(iced::time::every(Duration::from_millis(500)).map(|_| Msg::TmuxPoll));
+        }
         if self.settings.config.features.server_load {
             subs.push(iced::time::every(Duration::from_secs(5)).map(|_| Msg::PollLoad));
         }
@@ -5841,6 +5919,65 @@ fn config_events(w: &ConfigWatch) -> impl iced::futures::Stream<Item = Msg> + us
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A local profile in tmux mode shows tmux's pane as a tab, and what is typed reaches it.
+    /// The tmux server lives in a folder of its own, so the person's tmux is left alone.
+    #[test]
+    fn a_tmux_profile_opens_a_tmux_pane_as_a_tab() {
+        if std::process::Command::new("tmux")
+            .arg("-V")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let dir = tempfile::tempdir().expect("dir");
+        let (mut app, _) = App::boot();
+        let mut profile = app
+            .settings
+            .config
+            .profiles
+            .get(&app.settings.config.default_profile)
+            .cloned()
+            .expect("default profile");
+        profile.kind = "local".into();
+        profile.program = None;
+        profile.tmux = Some("tessarum_test".into());
+        profile.env.insert(
+            "TMUX_TMPDIR".into(),
+            dir.path().to_string_lossy().into_owned(),
+        );
+        profile.env.insert("TMUX".into(), String::new());
+        app.settings.config.profiles.insert("tm".into(), profile);
+        app.new_tab("tm", None);
+        let pane = app.workspace.active_pane().expect("pane");
+        assert_eq!(app.tmux.len(), 1);
+        let start = std::time::Instant::now();
+        let mut shown = String::new();
+        let mut typed = false;
+        while start.elapsed() < Duration::from_secs(15) && !shown.contains("TMUXOK2") {
+            if !typed
+                && app.panes[&pane]
+                    .session
+                    .write(b"echo TMUXOK$((1+1))\n")
+                    .is_ok()
+            {
+                typed = true;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+            shown = app.panes[&pane]
+                .session
+                .snapshot()
+                .map(|s| s.text())
+                .unwrap_or_default();
+        }
+        let _ = std::process::Command::new("tmux")
+            .arg("kill-server")
+            .env("TMUX_TMPDIR", dir.path())
+            .env_remove("TMUX")
+            .output();
+        assert!(shown.contains("TMUXOK2"), "the pane showed: {shown:?}");
+    }
 
     /// What an agent may do over MCP: list and read at once, type only after a yes.
     #[test]

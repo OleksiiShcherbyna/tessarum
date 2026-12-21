@@ -89,6 +89,10 @@ pub struct Profile {
     /// `none`, `software` or `hardware` (`serial` profiles).
     #[serde(default)]
     pub flow: Option<String>,
+    /// Open as tmux control mode (`local` and `ssh` profiles): each tmux pane is a tab of its own
+    /// in this window. The value is the tmux session to attach to, created when missing.
+    #[serde(default)]
+    pub tmux: Option<String>,
     /// Name of the vault entry that holds the login password (`ssh` profiles).
     #[serde(default)]
     pub vault_password: Option<String>,
@@ -452,6 +456,7 @@ impl Profile {
             parity: None,
             stop_bits: None,
             flow: None,
+            tmux: None,
             vault_password: None,
             vault_passphrase: None,
             jump: None,
@@ -485,6 +490,7 @@ impl Default for Config {
                 parity: None,
                 stop_bits: None,
                 flow: None,
+                tmux: None,
                 vault_password: None,
                 vault_passphrase: None,
                 jump: None,
@@ -604,6 +610,17 @@ impl Config {
                 bad(
                     &format!("profiles.{name}.color"),
                     format!("`{c}` is not a colour like #0275d8"),
+                );
+            }
+            if let Some(t) = &p.tmux
+                && (t.is_empty()
+                    || !t
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')))
+            {
+                bad(
+                    &format!("profiles.{name}.tmux"),
+                    "the tmux session name may hold letters, digits, _ - and . only".into(),
                 );
             }
         }

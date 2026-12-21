@@ -293,6 +293,7 @@ fn target(port: u16, user: &str) -> Target {
         password: None,
         key_passphrase: None,
         jump: None,
+        command: None,
     }
 }
 
