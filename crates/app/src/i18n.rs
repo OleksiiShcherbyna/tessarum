@@ -276,16 +276,6 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Press the keys…", "Нажмите клавиши…", "Натисніть клавіші…"),
     ("Add…", "Добавить…", "Додати…"),
     ("Reset", "Сбросить", "Скинути"),
-    (
-        "Explain: the AI reads the last lines of this screen and says what happened and what to do",
-        "Explain: ИИ читает последние строки этого экрана и объясняет, что произошло и что делать",
-        "Explain: ШІ читає останні рядки цього екрана й пояснює, що сталося і що робити",
-    ),
-    (
-        "Fix: the AI suggests one command for the problem on this screen and types it for you to check",
-        "Fix: ИИ предлагает одну команду для проблемы на экране и вводит её, чтобы вы проверили",
-        "Fix: ШІ пропонує одну команду для проблеми на екрані й вводить її, щоб ви перевірили",
-    ),
     ("System default", "Системный", "Системний"),
     ("Other font", "Другой шрифт", "Інший шрифт"),
     (

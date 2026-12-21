@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Explain and Fix show a hint on hover saying what they do; the `claude` program is also looked for where installers put it, since a program started from the Dock has a short `PATH`.
+- Explain and Fix moved from the top row to the selection: select a line or a piece of output and two small buttons appear next to it (above it, or below when there is no room); only the selected text is sent. With nothing selected the palette commands still use the last lines of the screen. The `claude` program is also looked for where installers put it, since a program started from the Dock has a short `PATH`.
 
 - Explain, Fix and Ask AI work with a Claude subscription: with no API key, the signed-in `claude` program (Claude Code) is used, with its tools switched off and no saved session.
 

@@ -52,7 +52,7 @@ SSH tabs can run inside tmux or screen on the server and reconnect by themselves
 <td valign="top">
 
 ### AI where you work
-Coding agents in one click, on your machine or on a server, with your key never leaving your computer. Press Explain or Fix on a screen full of errors, or ask for a command in a few words.
+Coding agents in one click, on your machine or on a server, with your key never leaving your computer. Select a confusing piece of output and press Explain or Fix, or ask for a command in a few words.
 
 </td>
 </tr>
@@ -106,7 +106,7 @@ Open a server from the sidebar or the picker (or just type `user@host`). The **P
   <img src="assets/readme/ai-agents.png" width="860" alt="The AI agents page">
 </p>
 
-Agents found on your machine open in the folder you are in, in a named tab. On a server, the agent reaches the provider through a tunnel and sees only a throw-away token. **Ask AI** (command palette) turns a few words into a command typed at your prompt (never run for you) or answers a question; **Explain** and **Fix** read the last lines of the screen. Keys for Anthropic, OpenAI and OpenRouter (many models, some free) are kept in the vault.
+Agents found on your machine open in the folder you are in, in a named tab. On a server, the agent reaches the provider through a tunnel and sees only a throw-away token. **Ask AI** (command palette) turns a few words into a command typed at your prompt (never run for you) or answers a question. Select a confusing piece of output and press **Explain** or **Fix** next to it: only the selected text is sent. Keys for Anthropic, OpenAI and OpenRouter (many models, some free) are kept in the vault.
 
 ### Make it yours
 

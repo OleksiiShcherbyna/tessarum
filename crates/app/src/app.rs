@@ -1866,9 +1866,24 @@ impl App {
                 let Some(p) = self.panes.get(&pane) else {
                     return Task::none();
                 };
-                // The last lines of the screen, capped: this is what leaves the computer.
-                let lines: Vec<String> = p.snapshot.text().lines().map(str::to_string).collect();
-                let tail = lines[lines.len().saturating_sub(80)..].join("\n");
+                // What is selected, or else the last lines of the screen, capped: this is all that
+                // leaves the computer.
+                let picked = p
+                    .selection
+                    .filter(|sel| !sel.is_empty())
+                    .and_then(|sel| {
+                        let (a, b) = sel.ordered();
+                        p.session.text_in_range(a, b).ok()
+                    })
+                    .filter(|t| !t.trim().is_empty());
+                let tail = match picked {
+                    Some(t) => t,
+                    None => {
+                        let lines: Vec<String> =
+                            p.snapshot.text().lines().map(str::to_string).collect();
+                        lines[lines.len().saturating_sub(80)..].join("\n")
+                    }
+                };
                 let tail: String = tail
                     .chars()
                     .rev()
@@ -1879,12 +1894,12 @@ impl App {
                     .collect();
                 let (text, label) = if fix {
                     (
-                        "The screen shows a problem. Give one command that fixes it or finds its cause.",
+                        "The text shows a problem. Give one command that fixes it or finds its cause.",
                         "fix",
                     )
                 } else {
                     (
-                        "Explain what is on this screen: what happened, whether anything is wrong, and what to do next.",
+                        "Explain what this text means: what happened, whether anything is wrong, and what to do next.",
                         "explain",
                     )
                 };
@@ -5158,47 +5173,7 @@ impl App {
                 .on_press(Msg::DragWindow)
                 .on_enter(Msg::TitleGrip(true))
                 .on_exit(Msg::TitleGrip(false));
-            // The AI buttons sit at the top for every pane, local or remote: they read the
-            // last lines of the pane you are in.
-            let mut ai = Row::new().spacing(2).align_y(iced::Center);
-            if let Some(pane) = self.workspace.active_pane() {
-                for (label, fix, tip) in [
-                    (
-                        "Explain",
-                        false,
-                        "Explain: the AI reads the last lines of this screen and says what happened and what to do",
-                    ),
-                    (
-                        "Fix",
-                        true,
-                        "Fix: the AI suggests one command for the problem on this screen and types it for you to check",
-                    ),
-                ] {
-                    let b = button(
-                        row![
-                            icon(Icon::Agent, 11.0),
-                            text(crate::i18n::tr(label)).size(12)
-                        ]
-                        .spacing(6)
-                        .align_y(iced::Center),
-                    )
-                    .padding([4, 8])
-                    .style(flat(fg))
-                    .on_press(Msg::AiScreen(pane, fix));
-                    ai = ai.push(
-                        iced::widget::tooltip(
-                            b,
-                            container(text(crate::i18n::tr(tip)).size(12))
-                                .padding([4, 8])
-                                .max_width(300)
-                                .style(crate::tokens::raised),
-                            iced::widget::tooltip::Position::Bottom,
-                        )
-                        .gap(4),
-                    );
-                }
-            }
-            container(r.push(drag).push(ai).push(container(gear).padding([0, 8])))
+            container(r.push(drag).push(container(gear).padding([0, 8])))
                 .width(Fill)
                 .height(TAB_BAR)
                 .style(move |_| container::Style {
@@ -5801,6 +5776,59 @@ impl App {
             } else {
                 r
             };
+            // Text is selected: two small buttons appear at the right edge to explain it or to
+            // suggest a fix, so a confusing piece of output is one gesture away from an answer.
+            let selected = p
+                .selection
+                .is_some_and(|sel| !sel.is_empty() && !self.settings_active);
+            if self.workspace.active_pane() == Some(id)
+                && selected
+                && self.ask_ai.is_none()
+                && self.ai_answer.is_none()
+            {
+                // Above the first selected row when there is room, else below the last one, so it
+                // does not cover what is selected.
+                let offset = p.snapshot.display_offset as i32;
+                let (from, to) = p.selection.map_or((0, 0), |sel| {
+                    let (a, b) = sel.ordered();
+                    (a.0 + offset, b.0 + offset)
+                });
+                let h = self.metrics.height;
+                let above = r.y + from as f32 * h - 42.0;
+                let y = if above >= r.y {
+                    above
+                } else {
+                    (r.y + (to + 1) as f32 * h + 6.0).min(r.y + r.h - 42.0)
+                };
+                let one = |label: &'static str, fix: bool| {
+                    button(
+                        row![
+                            icon(Icon::Agent, 11.0),
+                            text(crate::i18n::tr(label)).size(12)
+                        ]
+                        .spacing(6)
+                        .align_y(iced::Center),
+                    )
+                    .padding([4, 10])
+                    .style(if fix {
+                        crate::kit::secondary
+                    } else {
+                        crate::kit::ghost
+                    })
+                    .on_press(Msg::AiScreen(id, fix))
+                };
+                floating.push(
+                    pin(mouse_area(
+                        container(row![one("Explain", false), one("Fix", true)].spacing(4))
+                            .padding(4)
+                            .style(crate::tokens::raised),
+                    )
+                    .on_press(Msg::Noop))
+                    .x((r.x + r.w - 190.0).max(r.x))
+                    .y(y)
+                    .into(),
+                );
+            }
             // The shell did not know the command: offer the model, which can turn what was
             // typed (a sentence, any language) into a command.
             if self.workspace.active_pane() == Some(id)
@@ -7156,6 +7184,17 @@ test result: \x1b[32mok\x1b[0m. 6 passed; 0 failed\n\
         let (g1, g2) = (grid(first, &app), grid(second, &app));
         show(&mut app, first, g1, left);
         show(&mut app, second, g2, right);
+        // PICTURE_SELECT=1 selects a few lines, to see the Explain and Fix buttons.
+        if std::env::var_os("PICTURE_SELECT").is_some()
+            && let Some(id) = app.workspace.active_pane()
+            && let Some(p) = app.panes.get_mut(&id)
+        {
+            p.selection = Some(Selection {
+                anchor: (1, 0),
+                head: (3, 20),
+                mode: term_ui::selection::Mode::Simple,
+            });
+        }
         let font = include_bytes!("../assets/fonts/SourceSans3-Variable.ttf").as_slice();
         let symbols = include_bytes!("../assets/fonts/SymbolsNerdFontMono-Regular.ttf").as_slice();
         let settings = iced::Settings {
