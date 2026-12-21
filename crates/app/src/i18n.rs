@@ -330,9 +330,9 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Опишіть, що хочете зробити",
     ),
     (
-        "No API key: unlock the vault and add one under AI agents in the settings.",
-        "Нет ключа API: откройте хранилище и добавьте ключ в настройках, раздел «AI agents».",
-        "Немає ключа API: відкрийте сховище й додайте ключ у налаштуваннях, розділ «AI agents».",
+        "No API key yet. Add one here (a Claude Code or Codex login does not count: it is not an API key).",
+        "Ключа API пока нет. Добавьте его здесь (вход в Claude Code или Codex не считается: это не ключ API).",
+        "Ключа API поки немає. Додайте його тут (вхід у Claude Code чи Codex не рахується: це не ключ API).",
     ),
     ("Ask AI: {}", "Вопрос ИИ: {}", "Питання до ШІ: {}"),
     (

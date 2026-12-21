@@ -435,6 +435,8 @@ enum Pending {
     NewTab(String, Option<PathBuf>),
     Split(Split),
     Reconnect(PaneId),
+    /// Explain (false) or fix (true) the screen, once the vault is open.
+    AiScreen(PaneId, bool),
 }
 
 struct Unlock {
@@ -1922,11 +1924,39 @@ impl App {
                             .and_then(|v| v.get(&term_config::ai_vault_entry(id)))
                             .map(|k| (*id, k.to_string()))
                     });
+                // Not in the vault: the key may be set in the environment of this program.
+                let found = found.or_else(|| {
+                    crate::ai_ask::PROVIDERS
+                        .iter()
+                        .filter(|id| chosen == "auto" || chosen == **id)
+                        .find_map(|id| {
+                            let env = term_config::provider(id)?.key_env;
+                            std::env::var(env)
+                                .ok()
+                                .filter(|k| !k.trim().is_empty())
+                                .map(|k| (*id, k))
+                        })
+                });
+                let from_screen = self.ask_ai.as_ref().is_some_and(|a| a.screen.is_some());
                 let Some((id, key)) = found else {
                     self.ask_ai = None;
+                    if self.vault.is_none() && self.vault_exists() && from_screen {
+                        // The key may be in the locked vault: ask for the passphrase, then retry.
+                        self.unlock = Some(Unlock {
+                            pass: Zeroizing::new(String::new()),
+                            error: None,
+                            then: Some(Pending::AiScreen(pane, !question)),
+                        });
+                        return iced::widget::operation::focus(iced::widget::Id::new("unlock"));
+                    }
+                    // Nothing to use: show the page where a key is added.
+                    self.open_settings();
+                    if let Some(page) = &mut self.settings_page {
+                        page.section = settings_ui::Section::Agents;
+                    }
                     self.notice = Some(
                         crate::i18n::tr(
-                            "No API key: unlock the vault and add one under AI agents in the settings.",
+                            "No API key yet. Add one here (a Claude Code or Codex login does not count: it is not an API key).",
                         )
                         .to_string(),
                     );
@@ -3747,6 +3777,7 @@ impl App {
             Pending::NewTab(p, _) => Some(p.clone()),
             Pending::Split(_) => Some(self.active_profile()),
             Pending::Reconnect(pane) => self.panes.get(pane).map(|p| p.profile.clone()),
+            Pending::AiScreen(..) => None,
         };
         let mut locked = self.vault.is_none() && self.vault_exists();
         if locked
@@ -3778,6 +3809,7 @@ impl App {
         match action {
             Pending::NewTab(profile, cwd) => self.new_tab(&profile, cwd),
             Pending::Split(s) => self.split(s),
+            Pending::AiScreen(..) => {}
             Pending::Reconnect(pane) => {
                 if let Some(profile) = self.panes.get(&pane).map(|p| p.profile.clone())
                     && let Err(e) = self.spawn_pane(pane, &profile, None)
@@ -3815,6 +3847,9 @@ impl App {
                 if let Some(u) = self.unlock.take()
                     && let Some(action) = u.then
                 {
+                    if let Pending::AiScreen(pane, fix) = action {
+                        return self.update(Msg::AiScreen(pane, fix));
+                    }
                     self.run_pending(action);
                 }
             }
@@ -5669,32 +5704,6 @@ impl App {
                 .on_press(Msg::PortsToggle(id)),
             );
         }
-        r = r.push(
-            button(
-                row![
-                    icon(Icon::Agent, 11.0),
-                    text(crate::i18n::tr("Explain")).size(12)
-                ]
-                .spacing(6)
-                .align_y(iced::Center),
-            )
-            .padding([3, 8])
-            .style(flat(fg))
-            .on_press(Msg::AiScreen(id, false)),
-        );
-        r = r.push(
-            button(
-                row![
-                    icon(Icon::Agent, 11.0),
-                    text(crate::i18n::tr("Fix")).size(12)
-                ]
-                .spacing(6)
-                .align_y(iced::Center),
-            )
-            .padding([3, 8])
-            .style(flat(fg))
-            .on_press(Msg::AiScreen(id, true)),
-        );
         let pinned = self
             .workspace
             .tabs()

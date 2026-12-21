@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Explain and Fix are no longer shown twice: they live only in the top row. With a locked vault they ask for the passphrase and go on by themselves; a key set in the environment (such as `ANTHROPIC_API_KEY`) is used too; with no key at all the AI agents page opens with an explanation that a Claude Code or Codex login is not an API key.
+
 - Explain and Fix are in the top row, next to the settings button, for every pane (local ones too), not only in the connection bar of an SSH pane.
 - Review pass: shortcuts with the plus key are written and read correctly (`ctrl+plus`), the built-in shortcut table and the installed fonts are worked out once instead of on every redraw, the not-a-command hint reads only the last rows of the screen, and every public item and test module has a doc comment.
 - README redesigned with new pictures (ports window, transfer card, hotkeys, application page and the rest redrawn).
