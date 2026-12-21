@@ -71,6 +71,8 @@ pub enum SessionEvent {
     Zmodem(ZmodemEvent),
     /// The program reported progress (OSC 9;4).
     Progress(crate::progress::Progress),
+    /// A command ended (shell integration); the exit code when the shell said it.
+    CommandDone(Option<i32>),
 }
 
 /// The stages of a ZMODEM transfer, for a notice on screen.
@@ -320,6 +322,41 @@ pub struct Session {
     zmodem: Arc<Mutex<Option<Arc<Progress>>>>,
     answers: std::sync::mpsc::Sender<SendAnswer>,
     keep_scrollback: Arc<std::sync::atomic::AtomicBool>,
+    /// The commands seen through shell integration marks.
+    log: Arc<Mutex<crate::shell::Log>>,
+}
+
+/// A command as the window sees it, in the line numbers of now (0 is the top of the live screen,
+/// history is negative).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommandBlock {
+    /// The line where the prompt starts.
+    pub prompt: i32,
+    /// The first and last line of the output, if the command has produced any place for it.
+    pub output: Option<(i32, i32)>,
+    /// The exit code; `None` while it runs or when the shell did not say.
+    pub exit: Option<i32>,
+    /// The command has not ended yet.
+    pub running: bool,
+}
+
+/// Notes a mark with the cursor where it is now; a finished command is added to `done`.
+fn note_mark<T: EventListener>(
+    term: &Term<T>,
+    log: &Mutex<crate::shell::Log>,
+    mark: crate::shell::Mark,
+    done: &mut Vec<Option<i32>>,
+) {
+    let cursor = term.grid().cursor.point;
+    let at = crate::shell::Spot {
+        abs: (term.history_size() as i64 + i64::from(cursor.line.0)).max(0) as usize,
+        col: cursor.column.0,
+    };
+    if let Ok(mut log) = log.lock()
+        && let Some(code) = log.record(mark, at)
+    {
+        done.push(code);
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> Result<MutexGuard<'_, T>> {
@@ -370,6 +407,8 @@ impl Session {
         let (answers, answer_rx) = channel::<SendAnswer>();
         let keep_scrollback = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let reader_keep = Arc::clone(&keep_scrollback);
+        let log = Arc::new(Mutex::new(crate::shell::Log::new()));
+        let reader_log = Arc::clone(&log);
         let handle = std::thread::Builder::new()
             .name("tessarum-reader".into())
             .spawn(move || {
@@ -378,6 +417,7 @@ impl Session {
                 let mut detector = zmodem_dir.as_ref().map(|_| Detector::new());
                 let mut trz_detector = zmodem_dir.as_ref().map(|_| term_trzsz::Detector::new());
                 let mut scanner = crate::progress::Scanner::new();
+                let mut shell_scanner = crate::shell::Scanner::new();
                 let mut keeper = crate::keep::KeepScrollback::new();
                 loop {
                     match reader_transport.read(&mut buf) {
@@ -402,20 +442,37 @@ impl Session {
                                 shown = f.screen_end.min(n);
                                 trz_found = Some(f);
                             }
+                            let marks = shell_scanner.feed(&buf[..shown]);
+                            let mut done = Vec::new();
                             let Ok(mut term) = reader_term.lock() else {
                                 break;
                             };
                             if reader_keep.load(std::sync::atomic::Ordering::Relaxed) {
                                 let kept = keeper.filter(&buf[..shown]);
                                 parser.advance(&mut *term, &kept);
+                                // The bytes were rewritten, so the marks are placed at the end.
+                                for f in &marks {
+                                    note_mark(&term, &reader_log, f.mark, &mut done);
+                                }
                             } else {
                                 let held = keeper.flush();
                                 if !held.is_empty() {
                                     parser.advance(&mut *term, &held);
                                 }
-                                parser.advance(&mut *term, &buf[..shown]);
+                                // Feed up to each mark and note where the cursor is then.
+                                let mut from = 0;
+                                for f in &marks {
+                                    let to = f.end.min(shown);
+                                    parser.advance(&mut *term, &buf[from..to]);
+                                    from = to;
+                                    note_mark(&term, &reader_log, f.mark, &mut done);
+                                }
+                                parser.advance(&mut *term, &buf[from..shown]);
                             }
                             drop(term);
+                            for code in done {
+                                let _ = tx.try_send(SessionEvent::CommandDone(code));
+                            }
                             let _ = tx.try_send(SessionEvent::Wakeup);
                             if let (Some(f), Some(dir)) = (trz_found, zmodem_dir.as_ref()) {
                                 let ended = run_trzsz(
@@ -467,6 +524,7 @@ impl Session {
             zmodem,
             answers,
             keep_scrollback,
+            log,
         })
     }
 
@@ -551,6 +609,74 @@ impl Session {
             (b, a)
         };
         Ok(term.bounds_to_string(start, end))
+    }
+
+    /// The commands run in this session, oldest first. Empty unless the shell writes the
+    /// integration marks (see [`crate::shell`]).
+    pub fn command_blocks(&self) -> Result<Vec<CommandBlock>> {
+        let history = lock(&self.term)?.history_size() as i64;
+        let log = lock(&self.log)?;
+        let line = |abs: usize| (abs as i64 - history) as i32;
+        Ok(log
+            .blocks()
+            .iter()
+            .map(|b| CommandBlock {
+                prompt: line(b.prompt.abs),
+                output: b.output.map(|o| {
+                    let first = line(o.abs);
+                    let last = b.end.map_or(first, |e| {
+                        if e.col == 0 {
+                            line(e.abs) - 1
+                        } else {
+                            line(e.abs)
+                        }
+                    });
+                    (first, last.max(first - 1))
+                }),
+                exit: b.exit,
+                running: b.output.is_some() && b.end.is_none(),
+            })
+            .collect())
+    }
+
+    /// The text of what was typed for block `index` (as listed by [`Self::command_blocks`]).
+    pub fn command_text(&self, index: usize) -> Result<Option<String>> {
+        let (start, end) = {
+            let log = lock(&self.log)?;
+            let Some(b) = log.blocks().get(index) else {
+                return Ok(None);
+            };
+            let (Some(c), Some(o)) = (b.command, b.output) else {
+                return Ok(None);
+            };
+            ((c.abs, c.col), (o.abs, o.col))
+        };
+        let history = lock(&self.term)?.history_size() as i64;
+        let line = |abs: usize| (abs as i64 - history) as i32;
+        let last = if end.1 == 0 {
+            line(end.0) - 1
+        } else {
+            line(end.0)
+        };
+        if last < line(start.0) {
+            return Ok(None);
+        }
+        let text = self.text_in_range((line(start.0), start.1), (last, usize::MAX))?;
+        let text = text.trim().to_string();
+        Ok((!text.is_empty()).then_some(text))
+    }
+
+    /// The text of the output of block `index`, as it stands on screen now.
+    pub fn output_text(&self, index: usize) -> Result<Option<String>> {
+        let blocks = self.command_blocks()?;
+        let Some((first, last)) = blocks.get(index).and_then(|b| b.output) else {
+            return Ok(None);
+        };
+        if last < first {
+            return Ok(Some(String::new()));
+        }
+        let text = self.text_in_range((first, 0), (last, usize::MAX))?;
+        Ok(Some(text.trim_end().to_string()))
     }
 
     /// Changes the colors (a new scheme, a new minimum contrast); takes effect on the next snapshot.

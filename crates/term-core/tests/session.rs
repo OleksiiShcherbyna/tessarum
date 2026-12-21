@@ -388,3 +388,37 @@ fn search_by_whole_word_and_by_regex() {
     let bad = s.search_with("(", opts(false, true));
     assert!(bad.is_err(), "an invalid pattern is reported");
 }
+
+#[test]
+fn shell_marks_become_command_blocks() {
+    // Two commands: the first fails with 3, the second succeeds. Output of 8 lines scrolls a
+    // 6-row screen, so the blocks must keep their place in the history.
+    let s = sh(
+        "printf '\\033]133;A\\007$ \\033]133;B\\007ls\\r\\n\\033]133;C\\007one\\r\\ntwo\\r\\n\\033]133;D;3\\007'; \
+         printf '\\033]133;A\\007$ \\033]133;B\\007seq\\r\\n\\033]133;C\\007'; \
+         for i in 1 2 3 4 5 6 7 8; do printf \"n$i\\r\\n\"; done; printf '\\033]133;D;0\\007'",
+    );
+    let mut done = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        match s.wait_event(Duration::from_millis(100)) {
+            Some(SessionEvent::CommandDone(code)) => done.push(code),
+            Some(SessionEvent::Exited(_)) => break,
+            _ => {}
+        }
+    }
+    assert_eq!(done, vec![Some(3), Some(0)]);
+    let blocks = s.command_blocks().expect("blocks");
+    assert_eq!(blocks.len(), 2);
+    assert_eq!(blocks[0].exit, Some(3));
+    assert_eq!(blocks[1].exit, Some(0));
+    assert!(!blocks[1].running);
+    assert_eq!(s.command_text(0).expect("t").as_deref(), Some("ls"));
+    assert_eq!(s.command_text(1).expect("t").as_deref(), Some("seq"));
+    assert_eq!(s.output_text(0).expect("o").as_deref(), Some("one\ntwo"));
+    let second = s.output_text(1).expect("o").expect("some");
+    assert!(
+        second.starts_with("n1\n") && second.ends_with("n8"),
+        "{second:?}"
+    );
+}

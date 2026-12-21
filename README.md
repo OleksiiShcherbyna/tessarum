@@ -170,8 +170,13 @@ Without a Mac: GitHub → Actions → **macOS app** → Run workflow; the `.dmg`
 | Find in scrollback | Cmd+F | Ctrl+Shift+F |
 | Copy / paste | Cmd+C / Cmd+V | Ctrl+Shift+C / Ctrl+Shift+V |
 | Scroll history | Shift+PageUp/PageDown | same |
+| Previous / next command | Cmd+Up / Cmd+Down | Ctrl+Shift+Up / Ctrl+Shift+Down |
 
 Every shortcut can be changed in Settings, Hotkeys: click one and press the keys you want. Tabs and panes are restored on start; run `tessarum --fresh` to ignore the saved session.
+
+## Command blocks
+
+When your shell writes the standard command marks (`ESC ] 133`), Tessarum knows where each command starts, where its output is and how it ended. You can jump between commands (Cmd+Up / Cmd+Down), copy the output of the last command from the palette, and a failed command shows a chip with **Explain** and **Fix** that send the command and its output (the tail) to the model. Open the palette and choose **Set up command blocks** for the few lines to add to bash, zsh or fish; on a server, add them there.
 
 ## AI agents
 

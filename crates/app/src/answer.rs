@@ -15,6 +15,8 @@ pub struct Card {
     pub pane: PaneId,
     /// A fix (a command) rather than an explanation.
     pub fix: bool,
+    /// A fixed heading; `None` picks "Explanation" or "Suggested fix" from `fix`.
+    pub title: Option<&'static str>,
     /// `None` while the model is thinking.
     pub body: Option<Result<String, String>>,
 }
@@ -281,7 +283,9 @@ pub fn view<'a, M: Clone + 'a>(
     on_type: impl Fn(PaneId, String) -> M,
     on_copy: impl Fn(String) -> M,
 ) -> Element<'a, M> {
-    let title = if card.fix {
+    let title = if let Some(t) = card.title {
+        crate::i18n::tr(t)
+    } else if card.fix {
         crate::i18n::tr("Suggested fix")
     } else {
         crate::i18n::tr("Explanation")

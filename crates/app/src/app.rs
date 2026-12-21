@@ -277,6 +277,8 @@ enum Msg {
     AskInput(String),
     /// Ask the model about what is on the screen of a pane: explain it (false) or fix it (true).
     AiScreen(PaneId, bool),
+    /// The same, about the last command that failed (its text and output).
+    AiBlock(PaneId, bool),
     AskGo,
     /// The model answered: pane, a question (else a command), from the screen buttons, the text.
     AskAnswer(PaneId, bool, bool, Result<String, String>),
@@ -445,6 +447,27 @@ enum Pending {
     /// Explain (false) or fix (true) the screen, once the vault is open.
     AiScreen(PaneId, bool),
 }
+
+/// Lines for `~/.bashrc` that write the command marks (OSC 133).
+const SETUP_BASH: &str = r#"PS1='\[\e]133;A\a\]'"$PS1"'\[\e]133;B\a\]'
+PS0='\[\e]133;C\a\]'
+PROMPT_COMMAND='printf "\e]133;D;%s\a" "$?"'"${PROMPT_COMMAND:+;$PROMPT_COMMAND}""#;
+
+/// Lines for `~/.zshrc`.
+const SETUP_ZSH: &str = r#"autoload -Uz add-zsh-hook
+__tess_precmd() { print -Pn '\e]133;D;%?\a\e]133;A\a' }
+__tess_preexec() { print -Pn '\e]133;C\a' }
+add-zsh-hook precmd __tess_precmd
+add-zsh-hook preexec __tess_preexec
+PS1=$PS1'%{\e]133;B\a%}'"#;
+
+/// Lines for fish.
+const SETUP_FISH: &str = r#"function __tess_prompt --on-event fish_prompt
+    printf '\e]133;D;%s\a\e]133;A\a\e]133;B\a' $status
+end
+function __tess_preexec --on-event fish_preexec
+    printf '\e]133;C\a'
+end"#;
 
 struct Unlock {
     pass: Zeroizing<String>,
@@ -733,6 +756,8 @@ struct App {
     alerts: std::collections::HashSet<PaneId>,
     /// What programs report about their progress (OSC 9;4), per pane.
     progress: HashMap<PaneId, term_core::ProgressReport>,
+    /// Panes whose last command failed (shell integration), with its exit code.
+    failed: HashMap<PaneId, i32>,
     /// The notice on screen and since when, for hiding it.
     notice_seen: Option<(String, std::time::Instant)>,
     /// Panes with a ZMODEM transfer running, for the progress line.
@@ -863,6 +888,7 @@ impl App {
             zsend: None,
             alerts: std::collections::HashSet::new(),
             progress: HashMap::new(),
+            failed: HashMap::new(),
             notice_seen: None,
             transfers: std::collections::HashSet::new(),
             palette: None,
@@ -1664,6 +1690,14 @@ impl App {
                     self.progress.insert(pane, report);
                 }
             }
+            Msg::Session(pane, SessionEvent::CommandDone(code)) => match code {
+                Some(c) if c != 0 => {
+                    self.failed.insert(pane, c);
+                }
+                _ => {
+                    self.failed.remove(&pane);
+                }
+            },
             Msg::Session(pane, SessionEvent::Bell) => {
                 let visible = self
                     .workspace
@@ -1900,32 +1934,14 @@ impl App {
                     .into_iter()
                     .rev()
                     .collect();
-                let (text, label) = if fix {
-                    (
-                        "The text shows a problem. Give one command that fixes it or finds its cause.",
-                        "fix",
-                    )
-                } else {
-                    (
-                        "Explain what this text means: what happened, whether anything is wrong, and what to do next.",
-                        "explain",
-                    )
+                return self.start_ai(pane, fix, tail);
+            }
+            Msg::AiBlock(pane, fix) => {
+                let Some(tail) = self.last_block_text(pane) else {
+                    return self.update(Msg::AiScreen(pane, fix));
                 };
-                tracing::debug!(label, "asking the model about the screen");
-                self.ask_ai = Some(AskAi {
-                    pane,
-                    text: text.to_string(),
-                    busy: false,
-                    question: !fix,
-                    screen: Some(tail),
-                });
-                // The card is up at once, saying the model is thinking; the answer fills it.
-                self.ai_answer = Some(crate::answer::Card {
-                    pane,
-                    fix,
-                    body: None,
-                });
-                return self.update(Msg::AskGo);
+                self.failed.remove(&pane);
+                return self.start_ai(pane, fix, tail);
             }
             Msg::AskGo => {
                 let Some(a) = &mut self.ask_ai else {
@@ -2034,6 +2050,7 @@ impl App {
                     Ok(text) if question => {
                         self.ai_answer = Some(crate::answer::Card {
                             pane,
+                            title: None,
                             fix: false,
                             body: Some(Ok(text)),
                         });
@@ -4245,9 +4262,120 @@ impl App {
         Task::none()
     }
 
+    /// Opens the answer card and asks the model about `tail`: explain it, or give a fix.
+    fn start_ai(&mut self, pane: PaneId, fix: bool, tail: String) -> Task<Msg> {
+        let (text, label) = if fix {
+            (
+                "The text shows a problem. Give one command that fixes it or finds its cause.",
+                "fix",
+            )
+        } else {
+            (
+                "Explain what this text means: what happened, whether anything is wrong, and what to do next.",
+                "explain",
+            )
+        };
+        tracing::debug!(label, "asking the model about the screen");
+        self.ask_ai = Some(AskAi {
+            pane,
+            text: text.to_string(),
+            busy: false,
+            question: !fix,
+            screen: Some(tail),
+        });
+        // The card is up at once, saying the model is thinking; the answer fills it.
+        self.ai_answer = Some(crate::answer::Card {
+            pane,
+            title: None,
+            fix,
+            body: None,
+        });
+        self.update(Msg::AskGo)
+    }
+
+    /// The last finished command of `pane` as text for the model: what was typed, the tail of its
+    /// output and the exit code. `None` without shell integration.
+    fn last_block_text(&self, pane: PaneId) -> Option<String> {
+        let p = self.panes.get(&pane)?;
+        let blocks = p.session.command_blocks().ok()?;
+        let i = blocks
+            .iter()
+            .rposition(|b| b.output.is_some() && !b.running)?;
+        let command = p.session.command_text(i).ok().flatten().unwrap_or_default();
+        let output = p.session.output_text(i).ok().flatten().unwrap_or_default();
+        // Only the tail of a long output leaves the computer.
+        let output: String = output
+            .chars()
+            .rev()
+            .take(5000)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        let code = blocks[i]
+            .exit
+            .map(|c| format!("\n(exit code {c})"))
+            .unwrap_or_default();
+        Some(format!("$ {command}\n{output}{code}"))
+    }
+
+    /// Scrolls `pane` to the previous (`back`) or next command prompt, measured from the middle of
+    /// what is on screen. Past the last prompt it goes to the bottom.
+    fn jump_prompt(&mut self, pane: PaneId, back: bool) {
+        let Some(p) = self.panes.get(&pane) else {
+            return;
+        };
+        let Ok(blocks) = p.session.command_blocks() else {
+            return;
+        };
+        if blocks.is_empty() {
+            self.notice = Some(
+                crate::i18n::tr("No commands marked yet. Use Set up command blocks first.")
+                    .to_string(),
+            );
+            return;
+        }
+        let middle = p.snapshot.rows as i32 / 2 - p.snapshot.display_offset as i32;
+        let target = if back {
+            blocks.iter().rev().find(|b| b.prompt < middle - 1)
+        } else {
+            blocks.iter().find(|b| b.prompt > middle + 1)
+        };
+        match target {
+            Some(b) => {
+                let _ = p.session.scroll_to_line(b.prompt);
+            }
+            None if !back => {
+                let _ = p.session.scroll_to_bottom();
+            }
+            None => {}
+        }
+        self.dirty.insert(pane);
+    }
+
+    /// The card that explains how to switch command blocks on in a shell.
+    fn shell_setup_card(&mut self, pane: PaneId) {
+        let text = format!(
+            "{}\n\n# bash (~/.bashrc)\n```\n{}\n```\n# zsh (~/.zshrc)\n```\n{}\n```\n# fish (~/.config/fish/config.fish)\n```\n{}\n```",
+            crate::i18n::tr(
+                "Add the lines for your shell to its startup file and open a new tab. Each command then becomes a block: jump between them, copy the output of the last one, and get Explain and Fix when it fails. On a server, add them there."
+            ),
+            SETUP_BASH,
+            SETUP_ZSH,
+            SETUP_FISH,
+        );
+        self.ai_answer = Some(crate::answer::Card {
+            pane,
+            title: Some("Command blocks"),
+            fix: false,
+            body: Some(Ok(text)),
+        });
+    }
+
     fn on_term(&mut self, pane: PaneId, m: TermMessage) -> Task<Msg> {
         match m {
             TermMessage::Input(bytes) => {
+                self.failed.remove(&pane);
                 if let Some(p) = self.panes.get_mut(&pane) {
                     p.selection = None;
                     if p.snapshot.display_offset > 0 {
@@ -4409,6 +4537,32 @@ impl App {
                     })
                     .to_string(),
                 );
+            }
+            Command::PrevPrompt => self.jump_prompt(pane, true),
+            Command::NextPrompt => self.jump_prompt(pane, false),
+            Command::ShellSetup => self.shell_setup_card(pane),
+            Command::CopyOutput => {
+                let text = self.panes.get(&pane).and_then(|p| {
+                    let blocks = p.session.command_blocks().ok()?;
+                    let i = blocks
+                        .iter()
+                        .rposition(|b| b.output.is_some() && !b.running)?;
+                    p.session.output_text(i).ok().flatten()
+                });
+                match text {
+                    Some(t) => {
+                        self.notice = Some(crate::i18n::tr("Output copied.").to_string());
+                        return clipboard::write(t);
+                    }
+                    None => {
+                        self.notice = Some(
+                            crate::i18n::tr(
+                                "No commands marked yet. Use Set up command blocks first.",
+                            )
+                            .to_string(),
+                        );
+                    }
+                }
             }
             Command::Settings => self.open_settings(),
             Command::Palette => {
@@ -5875,32 +6029,46 @@ impl App {
                     .into(),
                 );
             }
-            // The shell did not know the command: offer the model, which can turn what was
-            // typed (a sentence, any language) into a command.
+            // A command failed (shell integration), or the shell did not know it: offer the
+            // model, which can explain the error or turn what was typed into a command.
+            let failed = self.failed.get(&id).copied();
+            let unknown = (0..p.snapshot.rows)
+                .rev()
+                .map(|row| p.snapshot.row_text(row))
+                .filter(|l| !l.trim().is_empty())
+                .take(4)
+                .any(|l| l.contains("command not found") || l.contains("not recognized as"));
             if self.workspace.active_pane() == Some(id)
                 && self.ask_ai.is_none()
                 && self.ai_answer.is_none()
                 && !self.settings_active
-                && (0..p.snapshot.rows)
-                    .rev()
-                    .map(|row| p.snapshot.row_text(row))
-                    .filter(|l| !l.trim().is_empty())
-                    .take(4)
-                    .any(|l| l.contains("command not found") || l.contains("not recognized as"))
+                && (failed.is_some() || unknown)
             {
+                let (label, fix, explain) = match failed {
+                    Some(code) => (
+                        crate::i18n::trf("Command failed (exit {})", &[&code.to_string()]),
+                        Msg::AiBlock(id, true),
+                        Msg::AiBlock(id, false),
+                    ),
+                    None => (
+                        crate::i18n::tr("Not a command. Ask AI what you meant?").to_string(),
+                        Msg::AiScreen(id, true),
+                        Msg::AiScreen(id, false),
+                    ),
+                };
                 floating.push(
                     pin(container(
                         row![
                             icon(Icon::Agent, 12.0),
-                            text(crate::i18n::tr("Not a command. Ask AI what you meant?")).size(12),
+                            text(label).size(12),
                             button(text(crate::i18n::tr("Fix")).size(12))
                                 .padding([3, 10])
                                 .style(crate::kit::secondary)
-                                .on_press(Msg::AiScreen(id, true)),
+                                .on_press(fix),
                             button(text(crate::i18n::tr("Explain")).size(12))
                                 .padding([3, 10])
                                 .style(crate::kit::ghost)
-                                .on_press(Msg::AiScreen(id, false)),
+                                .on_press(explain),
                         ]
                         .spacing(10)
                         .align_y(iced::Center),
@@ -6897,12 +7065,46 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_command_is_remembered_until_the_next_key() {
+        let (mut app, _) = App::boot();
+        let id = app.workspace.active_pane().expect("pane");
+        let _ = app.update(Msg::Session(id, SessionEvent::CommandDone(Some(2))));
+        assert_eq!(app.failed.get(&id), Some(&2));
+        // A command that worked clears it.
+        let _ = app.update(Msg::Session(id, SessionEvent::CommandDone(Some(0))));
+        assert!(app.failed.is_empty());
+        let _ = app.update(Msg::Session(id, SessionEvent::CommandDone(Some(1))));
+        let _ = app.on_term(id, TermMessage::Input(b"l".to_vec()));
+        assert!(app.failed.is_empty(), "typing again hides the chip");
+    }
+
+    #[test]
+    fn the_setup_card_shows_a_snippet_for_each_shell() {
+        let (mut app, _) = App::boot();
+        let id = app.workspace.active_pane().expect("pane");
+        let _ = app.command(id, Command::ShellSetup);
+        let card = app.ai_answer.as_ref().expect("card");
+        let Some(Ok(body)) = &card.body else {
+            panic!("the card has no text");
+        };
+        assert!(
+            body.contains("133;A")
+                && body.contains("add-zsh-hook")
+                && body.contains("fish_preexec")
+        );
+        // Jumping with nothing marked says what to do instead of doing nothing.
+        let _ = app.command(id, Command::PrevPrompt);
+        assert!(app.notice.is_some());
+    }
+
+    #[test]
     fn a_click_outside_closes_the_open_boxes() {
         let (mut app, _) = App::boot();
         app.profile_menu = true;
         app.tab_menu = Some(0);
         app.ai_answer = Some(crate::answer::Card {
             pane: 1,
+            title: None,
             fix: false,
             body: None,
         });
@@ -7229,6 +7431,7 @@ test result: \x1b[32mok\x1b[0m. 6 passed; 0 failed\n\
         {
             app.ai_answer = Some(crate::answer::Card {
                 pane: id,
+                title: None,
                 fix: false,
                 body: Some(Ok("# Why it fails\nThe port `8080` is already **in use** by another process, so the server cannot start.\n\n- Find the process that holds it\n- Stop it, or start yours on another port\n\n```bash\nsudo lsof -i :8080 | grep LISTEN\nkill -9 $(lsof -t -i :8080) # stop it\nPORT=\"8081\" npm start\n```\nThen run it again.".into())),
             });

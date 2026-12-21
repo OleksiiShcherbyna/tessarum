@@ -69,6 +69,14 @@ pub enum Command {
     Broadcast,
     /// Write the whole scrollback and screen to a text file.
     ExportOutput,
+    /// Jump to the previous command prompt (needs shell integration).
+    PrevPrompt,
+    /// Jump to the next command prompt (needs shell integration).
+    NextPrompt,
+    /// Copy the output of the last command (needs shell integration).
+    CopyOutput,
+    /// Show how to switch shell integration on.
+    ShellSetup,
 }
 
 fn letter(key: &Key) -> Option<String> {
@@ -128,6 +136,13 @@ fn mac_binding(key: &Key, m: Modifiers) -> Option<Command> {
             .then(|| arrow(key).map(Command::FocusPane))
             .flatten();
     }
+    if !m.shift() {
+        match arrow(key) {
+            Some(Direction::Up) => return Some(Command::PrevPrompt),
+            Some(Direction::Down) => return Some(Command::NextPrompt),
+            _ => {}
+        }
+    }
     if let Some(d) = arrow(key)
         && m.shift()
     {
@@ -180,6 +195,8 @@ fn other_binding(key: &Key, m: Modifiers) -> Option<Command> {
     match key {
         Key::Named(Named::PageUp) => return Some(Command::MoveTabLeft),
         Key::Named(Named::PageDown) => return Some(Command::MoveTabRight),
+        Key::Named(Named::ArrowUp) => return Some(Command::PrevPrompt),
+        Key::Named(Named::ArrowDown) => return Some(Command::NextPrompt),
         _ => {}
     }
     match letter(key)?.as_str() {
@@ -242,6 +259,10 @@ impl Command {
             Command::MaximizePane => "Maximize pane",
             Command::Broadcast => "Type into all panes",
             Command::ExportOutput => "Save output to a file",
+            Command::PrevPrompt => "Previous command",
+            Command::NextPrompt => "Next command",
+            Command::CopyOutput => "Copy output of the last command",
+            Command::ShellSetup => "Set up command blocks",
         }
     }
 
@@ -280,6 +301,10 @@ impl Command {
             ("pane.maximize", Command::MaximizePane),
             ("broadcast", Command::Broadcast),
             ("export", Command::ExportOutput),
+            ("prompt.prev", Command::PrevPrompt),
+            ("prompt.next", Command::NextPrompt),
+            ("output.copy", Command::CopyOutput),
+            ("shell.setup", Command::ShellSetup),
         ];
         const SELECT: [&str; 9] = [
             "tab.select_1",
