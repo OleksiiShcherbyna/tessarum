@@ -1,0 +1,18 @@
+[package]
+name = "term-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Tessarum: lets an AI agent list, read and (with your approval) type into terminals over MCP"
+
+[lints]
+workspace = true
+
+[dependencies]
+tokio.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread"] }

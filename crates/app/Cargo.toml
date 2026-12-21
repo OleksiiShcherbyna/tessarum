@@ -17,6 +17,7 @@ iced.workspace = true
 serde.workspace = true
 toml.workspace = true
 term-aigate = { path = "../term-aigate" }
+term-mcp = { path = "../term-mcp" }
 term-api.workspace = true
 term-config.workspace = true
 term-core.workspace = true

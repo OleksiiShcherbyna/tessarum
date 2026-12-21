@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Control from agents over MCP (`features.mcp`, off by default; new crate `term-mcp`): with it on, the window listens on the loopback address behind a secret token kept in a private file, and `tessarum mcp` (the command to give an agent as its MCP server) connects the agent to it. The agent can list terminals and read what one shows; typing into one waits for your yes in a dialog every time. The listener and the file go away when the switch is turned off. The side panel of saved connections that slides in at the left edge is now marked Built in.
 - Backups of the settings file (`features.backups`, off by default): before each save a dated copy goes to a `backups` folder next to the file, the last twenty are kept, and an unchanged file makes no new copy.
 - Server load in the status bar for SSH tabs (`features.server_load`, off by default): load, CPU, memory and disk of a Linux server, read every five seconds with a one-off command on a channel of its own (new `SshTransport::exec`, tested against the in-process server). Settings, Plugins also marks dragging a file onto an SSH session (upload) as built in.
 - A picture behind the terminal text (Settings, Appearance: `background_image`, a PNG or JPEG path, and `background_cover`, how much of the colour scheme covers it). Pictures need the `image` feature of the GUI library, which pulls in pure-Rust decoders.

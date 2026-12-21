@@ -28,6 +28,9 @@ fn main() -> iced::Result {
         println!("{}", term_config::json_schema());
         return Ok(());
     }
+    if args.get(1).map(String::as_str) == Some("mcp") {
+        std::process::exit(mcp_bridge());
+    }
     if args.iter().any(|a| a == "--gallery") {
         return gallery::run();
     }
@@ -36,6 +39,27 @@ fn main() -> iced::Result {
         std::process::exit(code);
     }
     app::run()
+}
+
+/// `tessarum mcp`: what an AI agent runs as its MCP server. It connects the agent's standard
+/// input and output to the window that is open, which must have the feature switched on.
+fn mcp_bridge() -> i32 {
+    let run = || -> Result<(), String> {
+        let paths = term_config::Paths::default_location().map_err(|e| e.to_string())?;
+        let text = term_config::read_private(&paths.mcp())
+            .ok()
+            .flatten()
+            .ok_or("no Tessarum window with the MCP feature on is open")?;
+        let info = term_mcp::Info::from_json(&text).ok_or("the connection file is not valid")?;
+        term_mcp::bridge(&info).map_err(|e| e.to_string())
+    };
+    match run() {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("tessarum mcp: {e}");
+            1
+        }
+    }
 }
 
 /// `tessarum --import config.yaml`: adds the profiles and shortcuts of another terminal's config

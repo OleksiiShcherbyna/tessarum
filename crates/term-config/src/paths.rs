@@ -56,6 +56,11 @@ impl Paths {
         self.root.join("known_hosts")
     }
 
+    /// Where a running window tells agents how to reach it (port and secret).
+    pub fn mcp(&self) -> PathBuf {
+        self.root.join("mcp.json")
+    }
+
     /// The settings file.
     pub fn config(&self) -> PathBuf {
         self.root.join("config.toml")

@@ -239,6 +239,10 @@ enum Msg {
     Tick,
     /// Time to ask the server of the active tab for its load.
     PollLoad,
+    /// An agent asked something over MCP.
+    McpCall(McpSlot),
+    /// The person answered the question about typing for an agent.
+    McpAnswer(bool),
     /// The answer: a reading for that pane, or nothing when it could not be read.
     Load(PaneId, Option<term_ssh::stats::Reading>),
     ZsendCancel,
@@ -317,6 +321,23 @@ struct Pane {
     answered: bool,
     /// When the last one was typed; a wrong answer is not repeated at once.
     answered_at: Option<std::time::Instant>,
+}
+
+/// An MCP request on its way to the window; the slot is emptied by whoever takes it.
+#[derive(Clone)]
+struct McpSlot(Arc<Mutex<Option<term_mcp::Request>>>);
+
+impl std::fmt::Debug for McpSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("McpSlot")
+    }
+}
+
+/// Typing for an agent, waiting for the person to say yes.
+struct McpSend {
+    pane: PaneId,
+    text: String,
+    reply: tokio::sync::oneshot::Sender<Result<String, String>>,
 }
 
 /// A close that waits for the answer to "Close this?".
@@ -570,6 +591,7 @@ struct App {
     title: String,
     pending_paste: Option<PendingPaste>,
     pending_close: Option<Closing>,
+    pending_mcp: Option<McpSend>,
     /// Last server load reading of each pane and the CPU use worked out from the two last ones.
     load: HashMap<PaneId, (term_ssh::stats::Reading, Option<f32>)>,
     search: Option<Search>,
@@ -706,6 +728,7 @@ impl App {
             title: "Tessarum".into(),
             pending_paste: None,
             pending_close: None,
+            pending_mcp: None,
             load: HashMap::new(),
             search: None,
             divider_drag: None,
@@ -1291,9 +1314,48 @@ impl App {
         }
     }
 
+    /// Answers what an agent asked over MCP. Listing and reading are answered at once; typing
+    /// waits for the person.
+    fn on_mcp(&mut self, request: term_mcp::Request) {
+        use term_mcp::Call;
+        let term_mcp::Request { call, reply } = request;
+        let answer: Result<String, String> = match call {
+            Call::List => {
+                let mut out = String::new();
+                for tab in self.workspace.tabs() {
+                    for id in tab.root.panes() {
+                        let profile = self.panes.get(&id).map_or("", |p| p.profile.as_str());
+                        out.push_str(&format!("{id}: {} [{profile}]\n", tab.title));
+                    }
+                }
+                Ok(out)
+            }
+            Call::Read { id } => match self.panes.get(&id) {
+                Some(p) => Ok(p.snapshot.text().chars().take(30_000).collect()),
+                None => Err("no such terminal".to_string()),
+            },
+            Call::Send { id, text } => {
+                if !self.panes.contains_key(&id) {
+                    Err("no such terminal".to_string())
+                } else if self.pending_mcp.is_some() {
+                    Err("another request is waiting for the person".to_string())
+                } else {
+                    self.pending_mcp = Some(McpSend {
+                        pane: id,
+                        text,
+                        reply,
+                    });
+                    return;
+                }
+            }
+        };
+        let _ = reply.send(answer);
+    }
+
     fn overlay_open(&self) -> bool {
         self.pending_paste.is_some()
             || self.pending_close.is_some()
+            || self.pending_mcp.is_some()
             || self.search.is_some()
             || self.rename.is_some()
             || self.zsend.is_some()
@@ -1401,6 +1463,28 @@ impl App {
             }
             Msg::Blink => self.blink_on = !self.blink_on,
             Msg::Tick => {}
+            Msg::McpCall(slot) => {
+                let request = slot.0.lock().ok().and_then(|mut s| s.take());
+                if let Some(request) = request {
+                    self.on_mcp(request);
+                }
+            }
+            Msg::McpAnswer(yes) => {
+                if let Some(send) = self.pending_mcp.take() {
+                    let answer = if !yes {
+                        Err("the person declined".to_string())
+                    } else {
+                        match self.panes.get(&send.pane) {
+                            Some(p) => match p.session.write(send.text.as_bytes()) {
+                                Ok(()) => Ok(format!("typed {} bytes", send.text.len())),
+                                Err(e) => Err(e.to_string()),
+                            },
+                            None => Err("the terminal was closed".to_string()),
+                        }
+                    };
+                    let _ = send.reply.send(answer);
+                }
+            }
             Msg::PollLoad => {
                 if let Some(pane) = self.workspace.active_pane()
                     && let Some(t) = self.ssh_transport(pane)
@@ -1808,7 +1892,9 @@ impl App {
             }
             Msg::SearchClose => self.search = None,
             Msg::Escape => {
-                if self.pending_close.take().is_some() {
+                if let Some(m) = self.pending_mcp.take() {
+                    let _ = m.reply.send(Err("the person declined".to_string()));
+                } else if self.pending_close.take().is_some() {
                     // The question is gone; nothing else is closed by this key.
                 } else if self.pending_paste.take().is_none() {
                     self.palette = None;
@@ -3697,6 +3783,9 @@ impl App {
         if let Some(c) = &self.pending_close {
             layers.push(close_dialog(c));
         }
+        if let Some(m) = &self.pending_mcp {
+            layers.push(mcp_dialog(m));
+        }
         if let Some(p) = &self.palette {
             layers.push(palette_view(p));
         }
@@ -5214,6 +5303,11 @@ impl App {
         if !self.transfers.is_empty() {
             subs.push(iced::time::every(Duration::from_millis(400)).map(|_| Msg::Tick));
         }
+        if self.settings.config.features.mcp
+            && let Some(paths) = &self.paths
+        {
+            subs.push(Subscription::run_with(McpKey(paths.mcp()), mcp_events));
+        }
         if self.settings.config.features.server_load {
             subs.push(iced::time::every(Duration::from_secs(5)).map(|_| Msg::PollLoad));
         }
@@ -5540,6 +5634,32 @@ fn paste_dialog(p: &PendingPaste) -> Element<'_, Msg> {
     modal(dialog.into())
 }
 
+fn mcp_dialog(m: &McpSend) -> Element<'_, Msg> {
+    let dialog = container(
+        column![
+            text(crate::i18n::tr("An agent wants to type into a terminal.")).size(18),
+            container(text(visible(&m.text)).font(Font::MONOSPACE).size(13))
+                .padding(8)
+                .width(Fill)
+                .style(container::dark),
+            row![
+                button(text(crate::i18n::tr("Decline")))
+                    .style(button::secondary)
+                    .on_press(Msg::McpAnswer(false)),
+                button(text(crate::i18n::tr("Type it")))
+                    .style(button::danger)
+                    .on_press(Msg::McpAnswer(true)),
+            ]
+            .spacing(10),
+        ]
+        .spacing(12)
+        .max_width(560),
+    )
+    .padding(20)
+    .style(crate::tokens::raised);
+    modal(dialog.into())
+}
+
 fn close_dialog(c: &Closing) -> Element<'_, Msg> {
     let what = match c {
         Closing::Pane(_) => crate::i18n::tr("Close this pane?").to_string(),
@@ -5649,6 +5769,53 @@ impl Hash for ConfigWatch {
     }
 }
 
+/// Identifies the MCP subscription: where the connection file goes.
+#[derive(Hash)]
+struct McpKey(PathBuf);
+
+/// Listens for agents on the loopback address, writes the connection file (private) and passes
+/// every request to the window. The file is removed when the listener stops.
+fn mcp_events(key: &McpKey) -> impl iced::futures::Stream<Item = Msg> + use<> {
+    let file = key.0.clone();
+    iced::stream::channel(8, async move |mut out| {
+        let Ok(token) = term_aigate::new_token() else {
+            return;
+        };
+        let Ok(listener) = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await else {
+            return;
+        };
+        let Ok(addr) = listener.local_addr() else {
+            return;
+        };
+        let info = term_mcp::Info {
+            port: addr.port(),
+            token: token.clone(),
+        };
+        if term_config::write_private(&file, &info.to_json()).is_err() {
+            return;
+        }
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        // Dropped with the subscription: the listener stops and the file goes.
+        let _stop = McpStop(tokio::spawn(term_mcp::serve(listener, token, tx)), file);
+        while let Some(request) = rx.recv().await {
+            let slot = McpSlot(Arc::new(Mutex::new(Some(request))));
+            if out.send(Msg::McpCall(slot)).await.is_err() {
+                break;
+            }
+        }
+    })
+}
+
+/// Stops the MCP listener and removes the connection file when dropped.
+struct McpStop(tokio::task::JoinHandle<()>, PathBuf);
+
+impl Drop for McpStop {
+    fn drop(&mut self) {
+        self.0.abort();
+        let _ = std::fs::remove_file(&self.1);
+    }
+}
+
 /// Reports changes of the config file and scheme files.
 fn config_events(w: &ConfigWatch) -> impl iced::futures::Stream<Item = Msg> + use<> {
     let paths = w.0.clone();
@@ -5674,6 +5841,42 @@ fn config_events(w: &ConfigWatch) -> impl iced::futures::Stream<Item = Msg> + us
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What an agent may do over MCP: list and read at once, type only after a yes.
+    #[test]
+    fn an_agent_can_list_and_read_but_typing_waits_for_the_person() {
+        use term_mcp::{Call, Request};
+        let (mut app, _) = App::boot();
+        let pane = app.workspace.active_pane().expect("pane");
+        let ask = |app: &mut App, call: Call| {
+            let (tx, mut rx) = tokio::sync::oneshot::channel();
+            app.on_mcp(Request { call, reply: tx });
+            rx.try_recv().ok()
+        };
+        let list = ask(&mut app, Call::List).expect("answered").expect("ok");
+        assert!(list.starts_with(&format!("{pane}:")));
+        assert!(ask(&mut app, Call::Read { id: pane }).is_some());
+        assert_eq!(
+            ask(&mut app, Call::Read { id: 9999 }),
+            Some(Err("no such terminal".to_string()))
+        );
+        // Typing is not answered until the person decides.
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        app.on_mcp(Request {
+            call: Call::Send {
+                id: pane,
+                text: "ls\n".into(),
+            },
+            reply: tx,
+        });
+        assert!(rx.try_recv().is_err());
+        assert!(app.pending_mcp.is_some());
+        let _ = app.update(Msg::McpAnswer(false));
+        assert_eq!(
+            rx.try_recv().expect("answered"),
+            Err("the person declined".to_string())
+        );
+    }
 
     /// Drives the real widgets with mouse events, as a user dragging would.
     #[test]

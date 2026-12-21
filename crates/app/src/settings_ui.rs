@@ -669,8 +669,8 @@ const CATALOG: [(&str, &str, &str); 26] = [
     ),
     (
         "Session sidebar",
-        "A side panel with saved connections, groups and favourites.",
-        "soon",
+        "A panel with saved connections that slides in at the left edge.",
+        "built",
     ),
     (
         "Confirm before closing",
@@ -704,8 +704,8 @@ const CATALOG: [(&str, &str, &str); 26] = [
     ),
     (
         "Control from agents (MCP)",
-        "Lets an AI agent read and drive terminals, with your approval.",
-        "soon",
+        "An agent can list and read terminals; typing needs your yes each time. Add the command tessarum mcp to the agent as an MCP server.",
+        "mcp",
     ),
     (
         "Remote desktop (RDP)",

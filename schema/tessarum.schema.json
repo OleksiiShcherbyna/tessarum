@@ -47,6 +47,7 @@
         "backups": false,
         "confirm_close": false,
         "keep_scrollback": false,
+        "mcp": false,
         "one_time_codes": false,
         "server_load": false
       }
@@ -339,6 +340,11 @@
         },
         "keep_scrollback": {
           "description": "`clear` and `reset` keep the history above the screen instead of erasing it.",
+          "type": "boolean",
+          "default": false
+        },
+        "mcp": {
+          "description": "Let an AI agent list and read terminals, and type into one when you approve (MCP).",
           "type": "boolean",
           "default": false
         },

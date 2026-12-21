@@ -318,17 +318,20 @@ pub struct Features {
     pub server_load: bool,
     /// Keep dated copies of the settings file in a `backups` folder next to it (the last 20).
     pub backups: bool,
+    /// Let an AI agent list and read terminals, and type into one when you approve (MCP).
+    pub mcp: bool,
 }
 
 impl Features {
     /// The ids of the switches, in the order the settings list them.
-    pub const IDS: [&'static str; 6] = [
+    pub const IDS: [&'static str; 7] = [
         "confirm_close",
         "keep_scrollback",
         "auto_sudo",
         "one_time_codes",
         "server_load",
         "backups",
+        "mcp",
     ];
 
     /// Whether the feature with this id is on. An unknown id is off.
@@ -340,6 +343,7 @@ impl Features {
             "one_time_codes" => self.one_time_codes,
             "server_load" => self.server_load,
             "backups" => self.backups,
+            "mcp" => self.mcp,
             _ => false,
         }
     }
@@ -353,6 +357,7 @@ impl Features {
             "one_time_codes" => self.one_time_codes = on,
             "server_load" => self.server_load = on,
             "backups" => self.backups = on,
+            "mcp" => self.mcp = on,
             _ => {}
         }
     }

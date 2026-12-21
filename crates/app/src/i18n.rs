@@ -268,6 +268,13 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("SSH", "SSH", "SSH"),
     ("Plugin", "Плагин", "Плагін"),
     ("Built in", "Встроено", "Вбудовано"),
+    (
+        "An agent wants to type into a terminal.",
+        "Агент хочет ввести текст в терминал.",
+        "Агент хоче ввести текст у термінал.",
+    ),
+    ("Decline", "Отклонить", "Відхилити"),
+    ("Type it", "Ввести", "Ввести"),
     ("memory", "память", "пам'ять"),
     ("disk", "диск", "диск"),
     ("Background picture", "Картинка на фоне", "Картинка на тлі"),
@@ -391,9 +398,9 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Бічна панель сесій",
     ),
     (
-        "A side panel with saved connections, groups and favourites.",
-        "Панель с сохранёнными подключениями, группами и избранным.",
-        "Панель зі збереженими підключеннями, групами й обраним.",
+        "A panel with saved connections that slides in at the left edge.",
+        "Панель с сохранёнными подключениями, выезжает у левого края.",
+        "Панель зі збереженими підключеннями, висувається біля лівого краю.",
     ),
     (
         "Confirm before closing",
@@ -461,9 +468,9 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Керування з агентів (MCP)",
     ),
     (
-        "Lets an AI agent read and drive terminals, with your approval.",
-        "Позволяет ИИ-агенту читать и вести терминалы, с вашего разрешения.",
-        "Дозволяє ШІ-агенту читати й вести термінали, з вашого дозволу.",
+        "An agent can list and read terminals; typing needs your yes each time. Add the command tessarum mcp to the agent as an MCP server.",
+        "Агент может видеть список и читать терминалы; ввод каждый раз ждёт вашего «да». Добавьте агенту команду tessarum mcp как MCP-сервер.",
+        "Агент може бачити список і читати термінали; введення щоразу чекає вашого «так». Додайте агентові команду tessarum mcp як MCP-сервер.",
     ),
     (
         "Remote desktop (RDP)",
