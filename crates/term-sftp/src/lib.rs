@@ -448,34 +448,53 @@ impl SftpClient {
     /// Copies a local folder, with everything in it, to the server as `remote_dir`. Links are
     /// skipped. Returns the bytes moved.
     pub fn upload_tree(&self, local: &Path, remote_dir: &str, progress: &Progress) -> Result<u64> {
-        let local_err = |path: &Path| {
-            let path = path.to_path_buf();
-            move |source| Error::Local { path, source }
-        };
-        let mut stack = vec![(local.to_path_buf(), remote_dir.to_string())];
-        let mut folders: Vec<String> = vec![remote_dir.to_string()];
-        let mut files: Vec<(PathBuf, String, u64)> = Vec::new();
-        while let Some((dir, rdir)) = stack.pop() {
-            for item in std::fs::read_dir(&dir).map_err(local_err(&dir))? {
-                let item = item.map_err(local_err(&dir))?;
-                let kind = item.file_type().map_err(local_err(&dir))?;
-                let name = item.file_name().to_string_lossy().into_owned();
-                let rpath = join(&rdir, safe_name(&name)?);
-                if kind.is_symlink() {
-                    continue;
-                }
-                if kind.is_dir() {
-                    folders.push(rpath.clone());
-                    stack.push((item.path(), rpath));
-                } else if kind.is_file() {
-                    let size = item.metadata().map(|m| m.len()).unwrap_or(0);
-                    files.push((item.path(), rpath, size));
-                }
+        let mut folders = vec![remote_dir.to_string()];
+        let mut files = Vec::new();
+        collect_local(local, remote_dir, &mut folders, &mut files)?;
+        self.upload_collected(&folders, files, progress)
+    }
+
+    /// Copies several local files and folders into the server folder `remote_dir`, each under
+    /// its own name, as one transfer: the progress counts all of it.
+    pub fn upload_paths(
+        &self,
+        paths: &[PathBuf],
+        remote_dir: &str,
+        progress: &Progress,
+    ) -> Result<u64> {
+        let mut folders = Vec::new();
+        let mut files = Vec::new();
+        for path in paths {
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or_else(|| Error::Remote(format!("`{}` has no name", path.display())))?;
+            let target = join(remote_dir, safe_name(name)?);
+            if path.is_dir() {
+                folders.push(target.clone());
+                collect_local(path, &target, &mut folders, &mut files)?;
+            } else {
+                let size = std::fs::metadata(path)
+                    .map_err(|source| Error::Local {
+                        path: path.clone(),
+                        source,
+                    })?
+                    .len();
+                files.push((path.clone(), target, size));
             }
         }
+        self.upload_collected(&folders, files, progress)
+    }
+
+    fn upload_collected(
+        &self,
+        folders: &[String],
+        files: Vec<(PathBuf, String, u64)>,
+        progress: &Progress,
+    ) -> Result<u64> {
         progress.begin_tree(files.iter().map(|f| f.2).sum(), files.len() as u64);
-        for f in &folders {
-            // An existing folder is fine: the folder may be sent again.
+        for f in folders {
+            // An existing folder is fine: a folder may be sent again.
             let _ = self.mkdir(f);
         }
         let mut moved = 0;
@@ -486,6 +505,39 @@ impl SftpClient {
         }
         Ok(moved)
     }
+}
+
+/// Walks a local folder: the folders to make on the server and the files to send, links skipped.
+fn collect_local(
+    local: &Path,
+    remote_dir: &str,
+    folders: &mut Vec<String>,
+    files: &mut Vec<(PathBuf, String, u64)>,
+) -> Result<()> {
+    let local_err = |path: &Path| {
+        let path = path.to_path_buf();
+        move |source| Error::Local { path, source }
+    };
+    let mut stack = vec![(local.to_path_buf(), remote_dir.to_string())];
+    while let Some((dir, rdir)) = stack.pop() {
+        for item in std::fs::read_dir(&dir).map_err(local_err(&dir))? {
+            let item = item.map_err(local_err(&dir))?;
+            let kind = item.file_type().map_err(local_err(&dir))?;
+            let name = item.file_name().to_string_lossy().into_owned();
+            let rpath = join(&rdir, safe_name(&name)?);
+            if kind.is_symlink() {
+                continue;
+            }
+            if kind.is_dir() {
+                folders.push(rpath.clone());
+                stack.push((item.path(), rpath));
+            } else if kind.is_file() {
+                let size = item.metadata().map(|m| m.len()).unwrap_or(0);
+                files.push((item.path(), rpath, size));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// How much of the end of a part file is compared with the remote file before resuming.

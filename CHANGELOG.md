@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- SFTP: a click on a file's name opens the system save dialog to choose where it goes; the panel header has Upload files and Upload folder, which open the system open dialog (the drop still works too). Several files and folders go as one transfer. The card at the top shows a soft green bar, then "Done" for a few seconds; if it fails the bar turns red and the reason stays for longer. The ports window and the transfer card are drawn above the terminal text and are solid.
 - Transfers show a card at the top of the pane while they run: what is moving, how many files, the percentage and a thin bar. Whole folders can be sent (drop a folder on the window) and fetched (the download button now shows on folders too), with the bar counting the whole tree.
 - Ports: the button opens a window to add a forward, with the address fields on one line (listen address and port, an arrow, target address and port), a description, and a choice of Local, Remote and Dynamic. Remote opens a port on the server that leads back here; Dynamic is a SOCKS5 proxy on this computer that goes out through the server. Each forward lists with its note and can be removed.
 - A palette command, "Add sample servers (group Devops)", adds six made-up SSH servers to try the sidebar groups with.

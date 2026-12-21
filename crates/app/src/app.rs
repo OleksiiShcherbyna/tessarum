@@ -243,6 +243,10 @@ enum Msg {
     /// A kept connection tries again by itself.
     AutoReconnect(PaneId),
     SftpToggle(PaneId),
+    /// The save dialog answered: where to put the file (None: cancelled).
+    SftpSavePicked(PaneId, String, Option<PathBuf>),
+    /// The open dialog answered: what to send.
+    SftpUploadPicked(PaneId, Vec<PathBuf>),
     Sftp(PaneId, sftp_panel::Msg),
     SftpReady(
         PaneId,
@@ -1891,19 +1895,87 @@ impl App {
             }
             Msg::SftpDone(pane, result) => {
                 let mut refresh = None;
+                let mut lifetime = None;
                 if let Some(panel) = self.sftp.get_mut(&pane) {
-                    panel.transfer = None;
-                    match result {
+                    let label = panel.transfer.take().map(|t| t.label).unwrap_or_default();
+                    let (ok, text) = match result {
                         Ok(m) => {
-                            panel.message = Some(m);
+                            panel.message = Some(m.clone());
                             refresh = Some(panel.path.clone());
+                            (true, m)
                         }
-                        Err(why) => panel.message = Some(why),
-                    }
+                        Err(why) => {
+                            panel.message = Some(why.clone());
+                            (false, why)
+                        }
+                    };
+                    lifetime = Some(sftp_panel::outcome_lifetime(ok));
+                    panel.outcome = Some(sftp_panel::Outcome {
+                        label,
+                        ok,
+                        text,
+                        at: std::time::Instant::now(),
+                    });
                 }
+                let mut tasks = Vec::new();
                 if let Some(path) = refresh {
-                    return self.sftp_list(pane, path);
+                    tasks.push(self.sftp_list(pane, path));
                 }
+                if let Some(wait) = lifetime {
+                    // The card goes away by itself: wake the window once it has expired.
+                    tasks.push(Task::perform(
+                        async move {
+                            tokio::time::sleep(wait + std::time::Duration::from_millis(100)).await;
+                        },
+                        |()| Msg::Tick,
+                    ));
+                }
+                return Task::batch(tasks);
+            }
+            Msg::SftpSavePicked(pane, name, dest) => {
+                let Some(dest) = dest else {
+                    return Task::none();
+                };
+                let Some(panel) = self.sftp.get(&pane) else {
+                    return Task::none();
+                };
+                let remote = panel.remote(&name);
+                return self.sftp_job(
+                    pane,
+                    format!("Downloading {name}"),
+                    move |client, progress| {
+                        client
+                            .download(&remote, &dest, &progress)
+                            .map(|n| {
+                                format!("Saved {} ({})", dest.display(), term_sftp::human_size(n))
+                            })
+                            .map_err(|e| e.to_string())
+                    },
+                );
+            }
+            Msg::SftpUploadPicked(pane, paths) => {
+                if paths.is_empty() {
+                    return Task::none();
+                }
+                let Some(panel) = self.sftp.get(&pane) else {
+                    return Task::none();
+                };
+                let remote = panel.path.clone();
+                let label = match paths.as_slice() {
+                    [one] => format!(
+                        "Uploading {}",
+                        one.file_name()
+                            .map(|n| n.to_string_lossy())
+                            .unwrap_or_default()
+                    ),
+                    many => format!("Uploading {} items", many.len()),
+                };
+                return self.sftp_job(pane, label, move |client, progress| {
+                    client
+                        .upload_paths(&paths, &remote, &progress)
+                        .map(|n| format!("Uploaded ({})", term_sftp::human_size(n)))
+                        .map_err(|e| e.to_string())
+                });
             }
             Msg::Dropped(path) => return self.sftp_upload(path),
             Msg::OpenSettings => self.open_settings(),
@@ -2773,6 +2845,44 @@ impl App {
                         .map(|()| format!("Created {name}"))
                         .map_err(|e| e.to_string())
                 });
+            }
+            P::Save(name) => {
+                let dir = dirs::download_dir().or_else(dirs::home_dir);
+                let shown = name.clone();
+                return Task::perform(
+                    async move {
+                        let mut dialog = rfd::AsyncFileDialog::new().set_file_name(shown);
+                        if let Some(d) = dir {
+                            dialog = dialog.set_directory(d);
+                        }
+                        dialog.save_file().await.map(|f| f.path().to_path_buf())
+                    },
+                    move |dest| Msg::SftpSavePicked(pane, name.clone(), dest),
+                );
+            }
+            P::PickFiles => {
+                return Task::perform(
+                    async {
+                        rfd::AsyncFileDialog::new()
+                            .pick_files()
+                            .await
+                            .map(|v| v.into_iter().map(|f| f.path().to_path_buf()).collect())
+                            .unwrap_or_default()
+                    },
+                    move |paths| Msg::SftpUploadPicked(pane, paths),
+                );
+            }
+            P::PickFolder => {
+                return Task::perform(
+                    async {
+                        rfd::AsyncFileDialog::new()
+                            .pick_folder()
+                            .await
+                            .map(|f| vec![f.path().to_path_buf()])
+                            .unwrap_or_default()
+                    },
+                    move |paths| Msg::SftpUploadPicked(pane, paths),
+                );
             }
             P::Download(name) => {
                 let Some(dir) = dirs::download_dir().or_else(dirs::home_dir) else {
@@ -5251,6 +5361,8 @@ impl App {
         let overlay = self.overlay_open() || self.profile_menu;
         let t = &self.settings.config.terminal;
         let mut layers: Vec<Element<'_, Msg>> = Vec::new();
+        // Cards over the panes (the transfer card, the ports window): drawn last, over the text.
+        let mut floating: Vec<Element<'_, Msg>> = Vec::new();
         let many = tab.root.panes().len() > 1;
         let mut placed = tab.root.layout(area, GAP);
         // A maximized pane takes the whole area; the others wait, hidden.
@@ -5313,11 +5425,11 @@ impl App {
                     .into(),
                 );
             }
-            if let Some(t) = self.sftp.get(&id).and_then(|p| p.transfer.as_ref()) {
+            if let Some(card) = self.sftp.get(&id).and_then(sftp_panel::Panel::card) {
                 let fg = crate::tokens::Tokens::for_background(look.bg).text_primary;
                 let w = 380.0_f32.min(r.w - 20.0);
-                layers.push(
-                    pin(sftp_panel::toast(t, fg))
+                floating.push(
+                    pin(sftp_panel::toast(&card, fg))
                         .x(r.x + (r.w - w) / 2.0)
                         .y(r.y + 10.0)
                         .into(),
@@ -5506,6 +5618,7 @@ impl App {
                 .into(),
             );
         }
+        layers.extend(floating);
         let bg = look.bg;
         container(stack(layers))
             .width(Fill)

@@ -103,6 +103,9 @@ pub const DAYLIGHT: Tokens = Tokens {
     focus_ring: hex(0x2a64d0),
 };
 
+/// A soft pastel green for progress and success: gentle on both dark and light looks.
+pub const SOFT_GREEN: Color = hex(0x8fd5a6);
+
 /// Status colours that read on any background: confirmations, cautions and failures.
 pub const OK: Color = MIDNIGHT.success;
 pub const WARNING: Color = MIDNIGHT.warning;

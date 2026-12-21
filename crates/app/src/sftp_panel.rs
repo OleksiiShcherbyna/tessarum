@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use iced::widget::{Column, Row, button, column, container, row, text, text_input};
+use iced::widget::{Column, Row, button, container, row, text, text_input};
 use iced::{Background, Border, Color, Element, Fill, Length, Theme};
 use term_sftp::{Entry, Progress, SftpClient, human_size};
 
@@ -24,6 +24,12 @@ pub enum Msg {
     Up,
     Refresh,
     Download(String),
+    /// A click on a file's name: ask where to save it.
+    Save(String),
+    /// Ask which files to send.
+    PickFiles,
+    /// Ask which folder to send.
+    PickFolder,
     AskDelete(String),
     ConfirmDelete(String),
     CancelDelete,
@@ -49,6 +55,20 @@ pub struct Transfer {
     pub progress: Arc<Progress>,
 }
 
+/// How the last transfer ended, kept on screen for a few seconds.
+pub struct Outcome {
+    pub label: String,
+    pub ok: bool,
+    pub text: String,
+    pub at: std::time::Instant,
+}
+
+/// How long the card of a finished transfer stays: a short time when all went well, longer
+/// when something failed so it can be read.
+pub fn outcome_lifetime(ok: bool) -> std::time::Duration {
+    std::time::Duration::from_secs(if ok { 3 } else { 9 })
+}
+
 /// One panel.
 pub struct Panel {
     pub client: Option<Arc<SftpClient>>,
@@ -56,6 +76,7 @@ pub struct Panel {
     pub path: String,
     pub entries: Vec<Entry>,
     pub transfer: Option<Transfer>,
+    pub outcome: Option<Outcome>,
     pub message: Option<String>,
     pub new_folder: String,
     pub confirm_delete: Option<String>,
@@ -75,6 +96,7 @@ impl Panel {
             path: String::new(),
             entries: Vec::new(),
             transfer: None,
+            outcome: None,
             message: None,
             new_folder: String::new(),
             confirm_delete: None,
@@ -100,42 +122,88 @@ pub fn percent(p: &Progress) -> u32 {
     (done * 100 / total) as u32
 }
 
-/// The card that drops down over the top of the pane while a transfer runs: what is moving, how
-/// far it is, and a thin bar.
-pub fn toast<'a, M: 'a>(t: &'a Transfer, fg: Color) -> Element<'a, M> {
-    let pct = percent(&t.progress);
-    let files = t.progress.files_total.load(Ordering::Relaxed);
-    let detail = if files > 1 {
-        format!(
-            "{} / {} {}",
-            t.progress.files_done.load(Ordering::Relaxed).min(files),
-            files,
-            crate::i18n::tr("files")
-        )
-    } else {
-        String::new()
+/// What the card at the top of the pane shows.
+pub enum Card<'a> {
+    Running(&'a Transfer),
+    Ended(&'a Outcome),
+}
+
+impl Panel {
+    /// The card to show now: the running transfer, or how the last one ended while that is
+    /// still fresh.
+    pub fn card(&self) -> Option<Card<'_>> {
+        if let Some(t) = &self.transfer {
+            return Some(Card::Running(t));
+        }
+        self.outcome
+            .as_ref()
+            .filter(|o| o.at.elapsed() < outcome_lifetime(o.ok))
+            .map(Card::Ended)
+    }
+}
+
+/// The card that drops down over the top of the pane while a transfer runs, and after it for a
+/// moment: what is moving, how far it is, and a thin bar: soft green, red when it failed.
+pub fn toast<'a, M: 'a>(card: &Card<'a>, fg: Color) -> Element<'a, M> {
+    let (label, detail, shown, fraction, colour) = match card {
+        Card::Running(t) => {
+            let pct = percent(&t.progress);
+            let files = t.progress.files_total.load(Ordering::Relaxed);
+            let detail = if files > 1 {
+                format!(
+                    "{} / {} {}",
+                    t.progress.files_done.load(Ordering::Relaxed).min(files),
+                    files,
+                    crate::i18n::tr("files")
+                )
+            } else {
+                String::new()
+            };
+            (
+                t.label.clone(),
+                detail,
+                format!("{pct}%"),
+                pct as f32,
+                crate::tokens::SOFT_GREEN,
+            )
+        }
+        Card::Ended(o) if o.ok => (
+            o.label.clone(),
+            String::new(),
+            crate::i18n::tr("Done").to_string(),
+            100.0,
+            crate::tokens::SOFT_GREEN,
+        ),
+        Card::Ended(o) => (
+            o.label.clone(),
+            o.text.clone(),
+            crate::i18n::tr("Failed").to_string(),
+            100.0,
+            crate::tokens::DANGER,
+        ),
     };
-    let head = row![
-        text(t.label.clone()).size(13).width(Fill),
-        text(detail).size(12).color(muted(fg)),
-        text(format!("{pct}%")).size(13),
-    ]
-    .spacing(10)
-    .align_y(iced::Center);
-    let bar = iced::widget::progress_bar(0.0..=100.0, pct as f32)
+    let mut col = Column::new().spacing(8).push(
+        row![
+            text(label).size(13).width(Fill),
+            text(shown).size(13).color(colour),
+        ]
+        .spacing(10)
+        .align_y(iced::Center),
+    );
+    if !detail.is_empty() {
+        col = col.push(text(detail).size(12).color(muted(fg)));
+    }
+    let bar = iced::widget::progress_bar(0.0..=100.0, fraction)
         .girth(3)
-        .style(move |theme: &Theme| {
-            let t = crate::kit::tk(theme);
-            iced::widget::progress_bar::Style {
-                background: Background::Color(Color { a: 0.14, ..fg }),
-                bar: Background::Color(t.accent),
-                border: Border {
-                    radius: 2.0.into(),
-                    ..Border::default()
-                },
-            }
+        .style(move |_: &Theme| iced::widget::progress_bar::Style {
+            background: Background::Color(Color { a: 0.14, ..fg }),
+            bar: Background::Color(colour),
+            border: Border {
+                radius: 2.0.into(),
+                ..Border::default()
+            },
         });
-    container(column![head, bar].spacing(8))
+    container(col.push(bar))
         .padding([10, 14])
         .width(Length::Fixed(380.0))
         .style(crate::tokens::raised)
@@ -255,6 +323,8 @@ pub fn view<'a>(panel: &'a Panel, fg: Color, chrome: Color, height: f32) -> Elem
         }),
         container(text("")).width(Fill),
         action(Icon::Refresh, "Refresh", fg, Msg::Refresh),
+        action(Icon::File, "Upload files", fg, Msg::PickFiles),
+        action(Icon::Folder, "Upload folder", fg, Msg::PickFolder),
         action(Icon::Filter, "Filter", fg, Msg::FilterToggle),
         action(Icon::Plus, "Create directory", fg, Msg::NewFolderToggle),
         small_button(Icon::Close, fg, Msg::Close),
@@ -341,7 +411,11 @@ pub fn view<'a>(panel: &'a Panel, fg: Color, chrome: Color, height: f32) -> Elem
                         },
                         ..button::Style::default()
                     })
-                    .on_press_maybe(e.is_dir.then(|| Msg::Open(name.clone())));
+                    .on_press(if e.is_dir {
+                        Msg::Open(name.clone())
+                    } else {
+                        Msg::Save(name.clone())
+                    });
                 let mut line = Row::new().align_y(iced::Center).push(open);
                 if !e.is_symlink {
                     line = line.push(small_button(
@@ -481,6 +555,27 @@ mod tests {
         assert_eq!(format_mode(true, false, 0o755), "drwxr-xr-x");
         assert_eq!(format_mode(false, false, 0o640), "-rw-r-----");
         assert_eq!(format_mode(false, true, 0o777), "lrwxrwxrwx");
+    }
+
+    #[test]
+    fn a_finished_transfer_leaves_a_card_that_expires() {
+        let mut panel = Panel::connecting();
+        assert!(panel.card().is_none());
+        panel.outcome = Some(Outcome {
+            label: "Uploading a".into(),
+            ok: false,
+            text: "no space".into(),
+            at: std::time::Instant::now(),
+        });
+        assert!(matches!(panel.card(), Some(Card::Ended(o)) if !o.ok));
+        // A good result is shown for less time than a failure.
+        assert!(outcome_lifetime(true) < outcome_lifetime(false));
+        if let Some(o) = &mut panel.outcome {
+            o.at = std::time::Instant::now()
+                .checked_sub(outcome_lifetime(false) + std::time::Duration::from_secs(1))
+                .expect("a past time");
+        }
+        assert!(panel.card().is_none());
     }
 
     #[test]

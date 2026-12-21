@@ -445,7 +445,7 @@ mod tests {
         let path = std::path::Path::new(&out).join("transfer-card");
         assert!(
             snapshot(
-                crate::sftp_panel::toast(&transfer, fg),
+                crate::sftp_panel::toast(&crate::sftp_panel::Card::Running(&transfer), fg),
                 iced::Size::new(420.0, 110.0)
             )
             .matches_image(path)
