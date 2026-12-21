@@ -13,6 +13,7 @@ pub enum Action {
     AgentHere(String),
     /// Add six made-up SSH servers in the group Devops, to try the sidebar with.
     SampleServers,
+    AskAi,
     Plugin {
         plugin: usize,
         command: String,

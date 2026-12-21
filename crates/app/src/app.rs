@@ -274,6 +274,9 @@ enum Msg {
     CloseSettings,
     Settings(settings_ui::Msg),
     RenameInput(String),
+    AskInput(String),
+    AskGo,
+    AskAnswer(PaneId, Result<String, String>),
     RenameDone,
     ZsendInput(String),
     ZsendDone,
@@ -459,6 +462,13 @@ struct CommandPalette {
     query: String,
     selected: usize,
     items: Vec<palette::Item>,
+}
+
+/// The box of "Ask AI for a command".
+struct AskAi {
+    pane: PaneId,
+    text: String,
+    busy: bool,
 }
 
 struct Rename {
@@ -681,6 +691,7 @@ struct App {
     picker_sel: usize,
     /// The servers sidebar stays open (otherwise it slides out when the pointer is at the left edge).
     sidebar_pinned: bool,
+    ask_ai: Option<AskAi>,
     /// A settings switch was just pressed: run frames until its knob has arrived.
     switch_kick: bool,
     sidebar_hover: bool,
@@ -816,6 +827,7 @@ impl App {
             agent_tunnels: std::collections::HashMap::new(),
             picker_sel: 0,
             sidebar_pinned: false,
+            ask_ai: None,
             switch_kick: false,
             sidebar_hover: false,
             sidebar_filter: String::new(),
@@ -1561,6 +1573,7 @@ impl App {
             || self.pending_mcp.is_some()
             || self.search.is_some()
             || self.rename.is_some()
+            || self.ask_ai.is_some()
             || self.zsend.is_some()
             || self.unlock.is_some()
             || self.palette.is_some()
@@ -1823,6 +1836,51 @@ impl App {
                 }
             }
 
+            Msg::AskInput(t) => {
+                if let Some(a) = &mut self.ask_ai {
+                    a.text = t;
+                }
+            }
+            Msg::AskGo => {
+                let Some(a) = &mut self.ask_ai else {
+                    return Task::none();
+                };
+                if a.busy || a.text.trim().is_empty() {
+                    return Task::none();
+                }
+                let (pane, prompt) = (a.pane, a.text.trim().to_string());
+                // The first provider with a key in the vault.
+                let found = crate::ai_ask::PROVIDERS.iter().find_map(|id| {
+                    self.vault
+                        .as_ref()
+                        .and_then(|v| v.get(&term_config::ai_vault_entry(id)))
+                        .map(|k| (*id, k.to_string()))
+                });
+                let Some((id, key)) = found else {
+                    self.ask_ai = None;
+                    self.notice = Some(
+                        crate::i18n::tr(
+                            "No API key: unlock the vault and add one under AI agents in the settings.",
+                        )
+                        .to_string(),
+                    );
+                    return Task::none();
+                };
+                a.busy = true;
+                return Task::perform(crate::ai_ask::ask(id, key, prompt), move |r| {
+                    Msg::AskAnswer(pane, r)
+                });
+            }
+            Msg::AskAnswer(pane, result) => {
+                self.ask_ai = None;
+                match result {
+                    // Typed at the prompt, not run: you read it and press Enter.
+                    Ok(cmd) => self.send(pane, cmd.as_bytes()),
+                    Err(e) => {
+                        self.notice = Some(crate::i18n::trf("Ask AI: {}", &[&e]));
+                    }
+                }
+            }
             Msg::RenameInput(t) => {
                 if let Some(r) = &mut self.rename {
                     r.text = t;
@@ -2231,6 +2289,7 @@ impl App {
                     self.palette = None;
                     self.search = None;
                     self.rename = None;
+                    self.ask_ai = None;
                     self.cancel_zsend();
                     self.profile_menu = false;
                     self.tab_menu = None;
@@ -3157,6 +3216,11 @@ impl App {
                 action: palette::Action::SampleServers,
             });
         }
+        items.push(palette::Item {
+            title: "Ask AI for a command".into(),
+            hint: "ai.ask".into(),
+            action: palette::Action::AskAi,
+        });
         for (i, plugin) in self.plugins.iter().enumerate() {
             for c in plugin.commands() {
                 items.push(palette::Item {
@@ -3196,6 +3260,17 @@ impl App {
             }
             palette::Action::ToAgent(agent) => {
                 self.send_to_agent(agent);
+                Task::none()
+            }
+            palette::Action::AskAi => {
+                if let Some(pane) = self.workspace.active_pane() {
+                    self.ask_ai = Some(AskAi {
+                        pane,
+                        text: String::new(),
+                        busy: false,
+                    });
+                    return iced::widget::operation::focus(iced::widget::Id::new("ask-ai"));
+                }
                 Task::none()
             }
             palette::Action::SampleServers => {
@@ -4278,6 +4353,9 @@ impl App {
         if let Some(r) = &self.rename {
             layers.push(rename_bar(r));
         }
+        if let Some(a) = &self.ask_ai {
+            layers.push(ask_bar(a));
+        }
         if let Some(p) = &self.pending_paste {
             layers.push(paste_dialog(p));
         }
@@ -5162,15 +5240,15 @@ impl App {
                 };
                 button(
                     row![
-                        icon(glyph, 14.0).color(MUTED),
-                        text(shown).size(14),
-                        text(detail).size(12).color(MUTED),
+                        icon(glyph, 12.0).width(16).center().color(MUTED),
+                        text(shown).size(13),
+                        text(detail).size(11).color(MUTED),
                     ]
-                    .spacing(12)
+                    .spacing(8)
                     .align_y(iced::Center),
                 )
                 .width(Fill)
-                .padding([8, 12])
+                .padding([5, 10])
                 .style(move |_: &Theme, status| button::Style {
                     background: (selected
                         || matches!(status, button::Status::Hovered | button::Status::Pressed))
@@ -5180,7 +5258,7 @@ impl App {
                     })),
                     text_color: fg_c,
                     border: Border {
-                        radius: 8.0.into(),
+                        radius: 6.0.into(),
                         ..Border::default()
                     },
                     ..button::Style::default()
@@ -5191,15 +5269,15 @@ impl App {
         let heading = |t: &'static str| -> Element<'_, Msg> {
             container(
                 text(crate::i18n::tr(t).to_uppercase())
-                    .size(11)
+                    .size(10)
                     .color(MUTED),
             )
-            .padding(iced::Padding::ZERO.top(10).bottom(2).left(12))
+            .padding(iced::Padding::ZERO.top(8).bottom(1).left(10))
             .into()
         };
         let query = self.picker.trim();
         let all = self.picker_matches(query);
-        let mut list = Column::new().spacing(2);
+        let mut list = Column::new().spacing(0);
         if query.is_empty() {
             let recents: Vec<_> = self
                 .recent
@@ -5214,14 +5292,14 @@ impl App {
                 list = list.push(
                     button(
                         row![
-                            icon(Icon::Trash, 13.0).color(MUTED),
-                            text(crate::i18n::tr("Clear recent profiles")).size(14)
+                            icon(Icon::Trash, 12.0).width(16).center().color(MUTED),
+                            text(crate::i18n::tr("Clear recent profiles")).size(13)
                         ]
-                        .spacing(12)
+                        .spacing(8)
                         .align_y(iced::Center),
                     )
                     .width(Fill)
-                    .padding([8, 12])
+                    .padding([5, 10])
                     .style(button::text)
                     .on_press(Msg::PickerClearRecent),
                 );
@@ -5259,8 +5337,8 @@ impl App {
             list = list.push(if group.is_empty() {
                 heading("Profiles")
             } else {
-                container(text(group.to_uppercase()).size(11).color(MUTED))
-                    .padding(iced::Padding::ZERO.top(10).bottom(2).left(12))
+                container(text(group.to_uppercase()).size(10).color(MUTED))
+                    .padding(iced::Padding::ZERO.top(8).bottom(1).left(10))
                     .into()
             });
             for (n, d, k) in entries {
@@ -5292,33 +5370,33 @@ impl App {
             text(crate::i18n::tr(
                 "Up and Down to choose, Enter to open, Esc to close",
             ))
-            .size(11)
+            .size(10)
             .color(MUTED),
         )
-        .padding([6, 12]);
+        .padding([4, 10]);
         let panel = container(
             column![
-                text_input(
+                crate::kit::text_input(
                     crate::i18n::tr("Choose a profile or type an address"),
                     &self.picker
                 )
                 .id(iced::widget::Id::new("picker"))
                 .on_input(Msg::PickerInput)
                 .on_submit(Msg::PickerSubmit)
-                .size(16)
-                .padding([12, 14]),
+                .size(13)
+                .padding([6, 10]),
                 crate::tokens::vscroll(list).height(Length::Shrink),
                 footer,
             ]
-            .spacing(8),
+            .spacing(4),
         )
-        .padding(10)
-        .width(560)
-        .max_height(600)
+        .padding(8)
+        .width(400)
+        .max_height(460)
         .style(move |theme: &Theme| {
             // Fades in as it slides down.
             let mut s = crate::tokens::raised(theme);
-            s.border.radius = 16.0.into();
+            s.border.radius = 12.0.into();
             s.background = s.background.map(|b| match b {
                 Background::Color(c) => Background::Color(c.scale_alpha(t)),
                 other => other,
@@ -6012,6 +6090,36 @@ fn zsend_bar(typed: &str) -> Element<'_, Msg> {
             button(text(crate::i18n::tr("Cancel")).size(13))
                 .on_press(Msg::ZsendCancel)
                 .style(button::secondary),
+        ]
+        .spacing(8)
+        .align_y(iced::Center),
+    )
+    .padding(8)
+    .style(crate::tokens::raised);
+    container(bar)
+        .width(Fill)
+        .padding([TAB_BAR + 8.0, 12.0])
+        .center_x(Fill)
+        .align_top(Fill)
+        .into()
+}
+
+fn ask_bar(a: &AskAi) -> Element<'_, Msg> {
+    let bar = container(
+        row![
+            icon(Icon::Agent, 13.0).color(MUTED),
+            text_input(
+                crate::i18n::tr(if a.busy {
+                    "Asking…"
+                } else {
+                    "Describe what you want to do"
+                }),
+                &a.text
+            )
+            .id(iced::widget::Id::new("ask-ai"))
+            .on_input(Msg::AskInput)
+            .on_submit(Msg::AskGo)
+            .width(420),
         ]
         .spacing(8)
         .align_y(iced::Center),

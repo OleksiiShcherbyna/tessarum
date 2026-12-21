@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Ask AI for a command (command palette): describe what you want in a few words and the answer is typed at your prompt, not run, so you read it and press Enter. It uses the first provider with a key in the vault (Anthropic, then OpenAI) through the same gate as the remote agents; only your description and the name of the operating system are sent.
+- The profile picker (new tab menu) is smaller and tighter: a narrower window, a slimmer search field in the same style as the other inputs, denser rows.
 - Profiles: you can make groups (a name and Add group), open a new connection of any kind inside a group, and delete a group (its connections move to the top level). Empty groups are kept in the `groups` list of the settings file.
 - Hotkeys: every command shows its current shortcut; click it and press the keys to change it, the cross turns it off, Reset brings back the built-in one. A shortcut given to one command is taken from another.
 - Window: tabs and window headings; options to hide the tab numbers and the tab close button. Terminal: bell marks on tabs can be turned off, and the taskbar or dock can be asked for attention on the bell.

@@ -6170,6 +6170,7 @@ dependencies = [
  "regex",
  "rfd",
  "serde",
+ "serde_json",
  "sys-locale",
  "tempfile",
  "term-aigate",
