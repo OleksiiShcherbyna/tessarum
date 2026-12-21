@@ -246,6 +246,7 @@ pub struct Session {
     reader: Option<JoinHandle<()>>,
     zmodem: Arc<Mutex<Option<Arc<Progress>>>>,
     answers: std::sync::mpsc::Sender<SendAnswer>,
+    keep_scrollback: Arc<std::sync::atomic::AtomicBool>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> Result<MutexGuard<'_, T>> {
@@ -294,6 +295,8 @@ impl Session {
         let zmodem: Arc<Mutex<Option<Arc<Progress>>>> = Arc::new(Mutex::new(None));
         let reader_zmodem = Arc::clone(&zmodem);
         let (answers, answer_rx) = channel::<SendAnswer>();
+        let keep_scrollback = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let reader_keep = Arc::clone(&keep_scrollback);
         let handle = std::thread::Builder::new()
             .name("tessarum-reader".into())
             .spawn(move || {
@@ -301,6 +304,7 @@ impl Session {
                 let mut buf = vec![0u8; 64 * 1024];
                 let mut detector = zmodem_dir.as_ref().map(|_| Detector::new());
                 let mut scanner = crate::progress::Scanner::new();
+                let mut keeper = crate::keep::KeepScrollback::new();
                 loop {
                     match reader_transport.read(&mut buf) {
                         Ok(0) | Err(_) => break,
@@ -319,7 +323,16 @@ impl Session {
                             let Ok(mut term) = reader_term.lock() else {
                                 break;
                             };
-                            parser.advance(&mut *term, &buf[..shown]);
+                            if reader_keep.load(std::sync::atomic::Ordering::Relaxed) {
+                                let kept = keeper.filter(&buf[..shown]);
+                                parser.advance(&mut *term, &kept);
+                            } else {
+                                let held = keeper.flush();
+                                if !held.is_empty() {
+                                    parser.advance(&mut *term, &held);
+                                }
+                                parser.advance(&mut *term, &buf[..shown]);
+                            }
                             drop(term);
                             let _ = tx.try_send(SessionEvent::Wakeup);
                             if let (Some(f), Some(dir)) = (found, zmodem_dir.as_ref()) {
@@ -355,7 +368,14 @@ impl Session {
             reader: Some(handle),
             zmodem,
             answers,
+            keep_scrollback,
         })
+    }
+
+    /// With this on, `clear` and `reset` no longer erase the history above the screen.
+    pub fn set_keep_scrollback(&self, on: bool) {
+        self.keep_scrollback
+            .store(on, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Progress of the ZMODEM transfer that is running, if any.

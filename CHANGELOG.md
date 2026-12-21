@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Extra features, off until switched on in Settings, Plugins (`[features]` in the file): confirm before closing a tab or pane, and keep the scrollback when a program asks to erase it (`clear`, `reset`).
 - Settings, Plugins page: a list of what other terminals ship as plugins (quick commands, highlight, workspaces, file manager, vault and agents are marked Built in; input to many sessions, save output, server load, tmux, sidebar, one-time codes, sync, MCP, RDP and others are listed switched off and cannot be turned on yet).
 - Settings redesigned as a flat page: no panels or frames of another colour. The sidebar has the page colour and is grouped (General, Connections, Tools, Advanced); the page is one centred column with a title, group headings and compact rows (name and hint on the left, control on the right) divided by thin lines. One shared set of controls (`kit.rs`): buttons (main, quiet, bare, danger), fields, lists, switches and badges, coloured from the design tokens in both themes.
 - A picture of the whole window (tabs, two panes, coloured output) is drawn by a test from scripted screens, for the README.

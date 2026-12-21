@@ -163,6 +163,8 @@ pub enum Msg {
     /// Window opacity, in percent.
     Opacity(f32),
     Blur(bool),
+    /// A switch of the Plugins page: the feature id and the new state.
+    Feature(&'static str, bool),
     /// Does nothing; lets a row react to the pointer.
     ProfileDelete,
     ProfileCancel,
@@ -379,6 +381,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
                 round1((config.appearance.min_contrast + delta).clamp(1.0, 21.0));
         }
         Msg::Blur(v) => config.appearance.blur = *v,
+        Msg::Feature(id, on) => config.features.set(id, *on),
         Msg::Opacity(percent) => {
             config.appearance.opacity = (percent / 100.0).clamp(0.2, 1.0);
         }
@@ -598,137 +601,138 @@ fn autolock_label(minutes: u32) -> String {
 
 /// A switch: a quiet track with a grey knob when off, the accent with a white knob when on.
 /// What other terminals offer as plugins, and whether we already have it built in. The ones we
-/// do not have stay switched off and cannot be turned on yet.
-const CATALOG: [(&str, &str, bool); 26] = [
+/// do not have stay switched off and cannot be turned on yet. The third part is `built`, `soon`
+/// or the id of a switch under `[features]`.
+const CATALOG: [(&str, &str, &str); 26] = [
     (
         "Quick commands",
         "Saved commands sent to a session with one click.",
-        true,
+        "built",
     ),
     (
         "Keyword highlight",
         "Colours text that matches a word or a pattern.",
-        true,
+        "built",
     ),
     (
         "Workspaces",
         "Saves the open tabs and splits and brings them back.",
-        true,
+        "built",
     ),
     (
         "File manager (SFTP)",
         "Browse and copy files on a server.",
-        true,
+        "built",
     ),
     (
         "Serial, Telnet, SSH",
         "Connections to devices and servers.",
-        true,
+        "built",
     ),
     (
         "Password vault",
         "Passwords and key passphrases under one passphrase.",
-        true,
+        "built",
     ),
     (
         "AI agents",
         "Coding agents in named tabs, with keys kept on this computer.",
-        true,
+        "built",
     ),
     (
         "Input to many sessions",
         "Type once and send to several terminals at the same time.",
-        false,
+        "soon",
     ),
     (
         "Save output to a file",
         "Streams what a terminal or serial port prints into a text file.",
-        false,
+        "soon",
     ),
     (
         "Server load",
         "CPU, memory, disk and network of an SSH server in the status bar.",
-        false,
+        "soon",
     ),
     (
         "tmux integration",
         "Each tmux window becomes a tab of its own.",
-        false,
+        "soon",
     ),
     (
         "Session sidebar",
         "A side panel with saved connections, groups and favourites.",
-        false,
+        "soon",
     ),
     (
         "Confirm before closing",
         "Asks before a tab or all tabs are closed.",
-        false,
+        "confirm_close",
     ),
     (
         "Automatic sudo password",
         "Types the sudo password for you when it is asked.",
-        false,
+        "soon",
     ),
     (
         "One-time codes (TOTP)",
         "Fills in the code for two-step logins over SSH.",
-        false,
+        "soon",
     ),
     (
         "Sync and backup",
         "Keeps settings and profiles in step across computers.",
-        false,
+        "soon",
     ),
     (
         "Keep scrollback on clear",
         "Clear pushes the screen into history instead of erasing it.",
-        false,
+        "keep_scrollback",
     ),
     (
         "Drop files into a session",
         "Drag or paste files and screenshots into a remote program.",
-        false,
+        "soon",
     ),
     (
         "Control from agents (MCP)",
         "Lets an AI agent read and drive terminals, with your approval.",
-        false,
+        "soon",
     ),
     (
         "Remote desktop (RDP)",
         "Windows and Linux desktops through SSH or directly.",
-        false,
+        "soon",
     ),
     (
         "X11 forwarding",
         "Shows windows of graphical programs from a server.",
-        false,
+        "soon",
     ),
     (
         "Eternal Terminal",
         "Sessions that survive a lost connection.",
-        false,
+        "soon",
     ),
     (
         "File transfer in the session (trzsz)",
         "Send and receive files through the terminal with trz and tsz.",
-        false,
+        "soon",
     ),
     (
         "Connect all at start",
         "Opens every restored connection in the background on start.",
-        false,
+        "soon",
     ),
     (
         "Background picture",
         "A picture behind the terminal text.",
-        false,
+        "soon",
     ),
     (
         "Read output aloud",
         "Speaks terminal output with an offline voice.",
-        false,
+        "soon",
     ),
 ];
 
@@ -2051,7 +2055,7 @@ fn page_for<'a>(
                 col = col.push(setting(fg, "Plugin", "", text(line).size(12)));
             }
             col = col.push(group("Built in"));
-            for (title, hint, _) in CATALOG.iter().filter(|c| c.2) {
+            for (title, hint, _) in CATALOG.iter().filter(|c| c.2 == "built") {
                 col = col.push(setting(
                     fg,
                     crate::i18n::tr(title),
@@ -2059,8 +2063,21 @@ fn page_for<'a>(
                     kit::badge(crate::i18n::tr("Built in").to_string(), kit::Tone::Good),
                 ));
             }
+            col = col.push(group("Extra features"));
+            for (title, hint, id) in CATALOG
+                .iter()
+                .filter(|c| term_config::Features::IDS.contains(&c.2))
+            {
+                let id: &'static str = id;
+                col = col.push(setting(
+                    fg,
+                    crate::i18n::tr(title),
+                    crate::i18n::tr(hint),
+                    toggler(config.features.get(id)).on_toggle(move |on| Msg::Feature(id, on)),
+                ));
+            }
             col = col.push(group("Not available yet"));
-            for (title, hint, _) in CATALOG.iter().filter(|c| !c.2) {
+            for (title, hint, _) in CATALOG.iter().filter(|c| c.2 == "soon") {
                 col = col.push(setting(
                     fg,
                     crate::i18n::tr(title),

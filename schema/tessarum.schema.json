@@ -37,6 +37,14 @@
       "type": "string",
       "default": "shell"
     },
+    "features": {
+      "description": "Extra features that are off until you switch them on (`[features]`).",
+      "$ref": "#/$defs/Features",
+      "default": {
+        "confirm_close": false,
+        "keep_scrollback": false
+      }
+    },
     "highlight": {
       "description": "Rules that recolour matching text on the screen (`[[highlight]]` in the file).",
       "type": "array",
@@ -289,6 +297,23 @@
           "description": "Which scheme set to use: `system` (follow the system), `dark` (always `scheme`) or `light`\n(always `scheme_light`, or `scheme` when that is empty).",
           "type": "string",
           "default": "system"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Features": {
+      "description": "Extra features. Every one is off by default.",
+      "type": "object",
+      "properties": {
+        "confirm_close": {
+          "description": "Ask before a tab, or several tabs at once, are closed.",
+          "type": "boolean",
+          "default": false
+        },
+        "keep_scrollback": {
+          "description": "`clear` and `reset` keep the history above the screen instead of erasing it.",
+          "type": "boolean",
+          "default": false
         }
       },
       "additionalProperties": false

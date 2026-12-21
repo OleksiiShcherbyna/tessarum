@@ -5,6 +5,7 @@
 
 mod error;
 mod highlight;
+mod keep;
 mod local;
 mod palette;
 mod progress;

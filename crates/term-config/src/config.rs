@@ -292,6 +292,41 @@ pub struct Config {
     pub quick_commands: Vec<QuickCommand>,
     /// AI coding agents (`[agents.<id>]`): add your own, change or hide a built-in one.
     pub agents: BTreeMap<String, crate::agents::AgentConfig>,
+    /// Extra features that are off until you switch them on (`[features]`).
+    pub features: Features,
+}
+
+/// Extra features. Every one is off by default.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Features {
+    /// Ask before a tab, or several tabs at once, are closed.
+    pub confirm_close: bool,
+    /// `clear` and `reset` keep the history above the screen instead of erasing it.
+    pub keep_scrollback: bool,
+}
+
+impl Features {
+    /// The ids of the switches, in the order the settings list them.
+    pub const IDS: [&'static str; 2] = ["confirm_close", "keep_scrollback"];
+
+    /// Whether the feature with this id is on. An unknown id is off.
+    pub fn get(&self, id: &str) -> bool {
+        match id {
+            "confirm_close" => self.confirm_close,
+            "keep_scrollback" => self.keep_scrollback,
+            _ => false,
+        }
+    }
+
+    /// Switches the feature with this id. An unknown id is ignored.
+    pub fn set(&mut self, id: &str, on: bool) {
+        match id {
+            "confirm_close" => self.confirm_close = on,
+            "keep_scrollback" => self.keep_scrollback = on,
+            _ => {}
+        }
+    }
 }
 
 /// A command typed into the session for you.
@@ -436,6 +471,7 @@ impl Default for Config {
             highlight: Vec::new(),
             quick_commands: Vec::new(),
             agents: BTreeMap::new(),
+            features: Features::default(),
         }
     }
 }

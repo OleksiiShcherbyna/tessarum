@@ -201,6 +201,8 @@ enum Msg {
     Pasted(Option<String>),
     ConfirmPaste,
     CancelPaste,
+    ConfirmClose,
+    CancelClose,
     // Tabs
     TabPress(usize),
     TabHover(usize),
@@ -307,6 +309,12 @@ struct Pane {
     label: Option<String>,
     /// The connection ended but the pane stays so it can be reconnected.
     ended: bool,
+}
+
+/// A close that waits for the answer to "Close this?".
+enum Closing {
+    Pane(PaneId),
+    Tabs(Vec<usize>),
 }
 
 struct PendingPaste {
@@ -553,6 +561,7 @@ struct App {
     vault_used: std::time::Instant,
     title: String,
     pending_paste: Option<PendingPaste>,
+    pending_close: Option<Closing>,
     search: Option<Search>,
     divider_drag: Option<DividerDrag>,
     /// The divider under the pointer.
@@ -686,6 +695,7 @@ impl App {
             vault_used: std::time::Instant::now(),
             title: "Tessarum".into(),
             pending_paste: None,
+            pending_close: None,
             search: None,
             divider_drag: None,
             divider_hover: None,
@@ -825,6 +835,8 @@ impl App {
         for pane in self.panes.values() {
             let scheme = self.settings.scheme_for(&pane.profile);
             let _ = pane.session.set_palette(palette_of(scheme, min_contrast));
+            pane.session
+                .set_keep_scrollback(self.settings.config.features.keep_scrollback);
         }
         let ids: Vec<PaneId> = self.panes.keys().copied().collect();
         for id in ids {
@@ -986,6 +998,7 @@ impl App {
             ..SessionConfig::default()
         };
         let session = Session::with_transport(transport, &config).map_err(|e| e.to_string())?;
+        session.set_keep_scrollback(self.settings.config.features.keep_scrollback);
         let mut snapshot = session.snapshot().map_err(|e| e.to_string())?;
         self.highlighter.apply(&mut snapshot);
         self.panes.insert(
@@ -1211,6 +1224,7 @@ impl App {
 
     fn overlay_open(&self) -> bool {
         self.pending_paste.is_some()
+            || self.pending_close.is_some()
             || self.search.is_some()
             || self.rename.is_some()
             || self.zsend.is_some()
@@ -1356,6 +1370,18 @@ impl App {
                 }
             }
             Msg::CancelPaste => self.pending_paste = None,
+            Msg::CancelClose => self.pending_close = None,
+            Msg::ConfirmClose => match self.pending_close.take() {
+                Some(Closing::Pane(pane)) => {
+                    if self.close_pane(pane) {
+                        return self.quit();
+                    }
+                    self.sync_title();
+                    self.save();
+                }
+                Some(Closing::Tabs(list)) => return self.close_tabs_now(&list),
+                None => {}
+            },
             Msg::TabPress(i) => {
                 self.quick_menu = None;
                 self.settings_active = false;
@@ -1685,7 +1711,9 @@ impl App {
             }
             Msg::SearchClose => self.search = None,
             Msg::Escape => {
-                if self.pending_paste.take().is_none() {
+                if self.pending_close.take().is_some() {
+                    // The question is gone; nothing else is closed by this key.
+                } else if self.pending_paste.take().is_none() {
                     self.palette = None;
                     self.search = None;
                     self.rename = None;
@@ -2697,6 +2725,14 @@ impl App {
 
     /// Closes the tabs at these indexes (highest first so the others keep their places).
     fn close_tabs(&mut self, indexes: &[usize]) -> Task<Msg> {
+        if self.settings.config.features.confirm_close && !indexes.is_empty() {
+            self.pending_close = Some(Closing::Tabs(indexes.to_vec()));
+            return Task::none();
+        }
+        self.close_tabs_now(indexes)
+    }
+
+    fn close_tabs_now(&mut self, indexes: &[usize]) -> Task<Msg> {
         let mut sorted = indexes.to_vec();
         sorted.sort_unstable_by(|a, b| b.cmp(a));
         for i in sorted {
@@ -3278,6 +3314,10 @@ impl App {
                 return self.begin(Pending::NewTab(profile, cwd));
             }
             Command::ClosePane => {
+                if self.settings.config.features.confirm_close {
+                    self.pending_close = Some(Closing::Pane(pane));
+                    return Task::none();
+                }
                 if self.close_pane(pane) {
                     return self.quit();
                 }
@@ -3546,6 +3586,9 @@ impl App {
         }
         if let Some(p) = &self.pending_paste {
             layers.push(paste_dialog(p));
+        }
+        if let Some(c) = &self.pending_close {
+            layers.push(close_dialog(c));
         }
         if let Some(p) = &self.palette {
             layers.push(palette_view(p));
@@ -5348,6 +5391,34 @@ fn paste_dialog(p: &PendingPaste) -> Element<'_, Msg> {
         ]
         .spacing(12)
         .max_width(560),
+    )
+    .padding(20)
+    .style(crate::tokens::raised);
+    modal(dialog.into())
+}
+
+fn close_dialog(c: &Closing) -> Element<'_, Msg> {
+    let what = match c {
+        Closing::Pane(_) => crate::i18n::tr("Close this pane?").to_string(),
+        Closing::Tabs(list) if list.len() == 1 => crate::i18n::tr("Close this tab?").to_string(),
+        Closing::Tabs(list) => crate::i18n::trf("Close {} tabs?", &[&list.len().to_string()]),
+    };
+    let dialog = container(
+        column![
+            text(what).size(18),
+            text(crate::i18n::tr("Programs running in it will be stopped.")).size(13),
+            row![
+                button(text(crate::i18n::tr("Cancel")))
+                    .style(button::secondary)
+                    .on_press(Msg::CancelClose),
+                button(text(crate::i18n::tr("Close")))
+                    .style(button::danger)
+                    .on_press(Msg::ConfirmClose),
+            ]
+            .spacing(10),
+        ]
+        .spacing(12)
+        .max_width(420),
     )
     .padding(20)
     .style(crate::tokens::raised);
