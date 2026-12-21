@@ -503,6 +503,54 @@ impl<T> Term<T> {
         TermDamage::Partial(TermDamageIterator::new(&self.damage.lines, display_offset))
     }
 
+    /// Is the terminal in the state where a flood of plain lines can go straight into the
+    /// history (see [`push_history_line`](Self::push_history_line))? The cursor is at the start
+    /// of the bottom line, which is untouched, the text style is the plain one, nothing is
+    /// selected, the whole screen scrolls, and the view is at the bottom.
+    pub fn flood_ready(&self) -> bool {
+        let g = &self.grid;
+        let screen = self.screen_lines();
+        let t = &g.cursor.template;
+        !self
+            .mode
+            .intersects(TermMode::ALT_SCREEN | TermMode::VI | TermMode::INSERT)
+            && self.selection.is_none()
+            && self.scroll_region == (Line(0)..Line(screen as i32))
+            && g.cursor.point.line == Line(screen as i32 - 1)
+            && g.cursor.point.column == Column(0)
+            && !g.cursor.input_needs_wrap
+            && t.extra.is_none()
+            && t.c == ' '
+            && t.flags.is_empty()
+            && t.fg == Color::Named(NamedColor::Foreground)
+            && t.bg == Color::Named(NamedColor::Background)
+            && g.can_push_history()
+    }
+
+    /// Scrolls the old content of the screen into the history and leaves it blank, the way the
+    /// first lines of a flood of text do.
+    pub fn flood_make_room(&mut self)
+    where
+        T: EventListener,
+    {
+        for _ in 1..self.screen_lines() {
+            self.linefeed();
+        }
+    }
+
+    /// Puts one line straight into the history, as if it had been printed at the bottom of a
+    /// blank screen and scrolled away. Only after [`flood_make_room`](Self::flood_make_room).
+    pub fn push_history_line(&mut self, fill: impl FnOnce(&mut Vec<Cell>)) {
+        let viewport_top = Line(-(self.grid.display_offset() as i32));
+        self.grid.push_history_with(fill);
+        let end = Line(self.screen_lines() as i32);
+        let line = &mut self.vi_mode_cursor.point.line;
+        if viewport_top <= *line && end > *line {
+            *line = cmp::max(*line - 1, viewport_top);
+        }
+        self.mark_fully_damaged();
+    }
+
     /// Resets the terminal damage information.
     pub fn reset_damage(&mut self) {
         self.damage.reset(self.columns());

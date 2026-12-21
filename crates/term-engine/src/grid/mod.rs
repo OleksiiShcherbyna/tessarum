@@ -174,6 +174,27 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
         }
     }
 
+    /// Can [`push_history_with`](Self::push_history_with) be used right now?
+    pub fn can_push_history(&self) -> bool {
+        self.compact
+            && self.max_scroll_limit > 0
+            && self.display_offset == 0
+            && self.lines > 1
+            && self.raw[Line(self.lines as i32 - 1)].occ == 0
+    }
+
+    /// Adds a line to the history without it having been on the screen. The screen must be blank
+    /// (the top line is what moves into the history, and it is replaced by what `fill` makes), and
+    /// the screen stays blank, as if a line of text had been printed and scrolled away.
+    pub fn push_history_with(&mut self, fill: impl FnOnce(&mut Vec<T>)) {
+        self.increase_scroll_limit(1);
+        self.raw.rotate(-1);
+        let columns = self.columns;
+        let bottom = Line(self.lines as i32 - 1);
+        let (top, rest) = self.raw.pair_mut(Line(-1), bottom);
+        Row::hand_over_and_fill(top, rest, columns, fill);
+    }
+
     /// Turns the compact storage of history lines on or off (on by default; for tests).
     pub fn set_compact_history(&mut self, on: bool) {
         self.compact = on;

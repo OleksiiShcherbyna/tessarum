@@ -10,8 +10,8 @@
 
 use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::Dimensions;
-use alacritty_terminal::index::Column;
-use alacritty_terminal::term::cell::Flags;
+use alacritty_terminal::index::{Column, Line, Point};
+use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::{Term, TermMode};
 use alacritty_terminal::vte::ansi::{
     Attr, CharsetIndex, Color, Handler, NamedColor, Processor, Rgb, StandardCharset,
@@ -41,6 +41,8 @@ pub struct Fast {
     /// The start of a character cut off by the end of a read, kept until the rest arrives. The
     /// parser is never given half a character: it loses a byte after one.
     carry: Vec<u8>,
+    /// Lines found by the scan for a flood: where the text starts and ends.
+    lines: Vec<(usize, usize)>,
 }
 
 impl Default for Fast {
@@ -56,6 +58,7 @@ impl Fast {
             pos: Pos::Ground,
             need: 0,
             carry: Vec::new(),
+            lines: Vec::new(),
         }
     }
 
@@ -166,6 +169,20 @@ impl Fast {
                         continue;
                     }
                 }
+                if self.need == 0 && (0x20..0x7f).contains(&bytes[i]) | (bytes[i] >= 0xc2) {
+                    if pending < i {
+                        parser.advance(term, &bytes[pending..i]);
+                        pending = i;
+                        ok = None;
+                    }
+                    if *ok.get_or_insert_with(|| ready(parser, term))
+                        && let Some(next) = self.flood(term, bytes, i)
+                    {
+                        i = next;
+                        pending = i;
+                        continue;
+                    }
+                }
                 let end = text_end(bytes, i);
                 let line_end = end < n && matches!(bytes[end], b'\r' | b'\n') && self.need == 0;
                 if (end > i || line_end) && self.need == 0 {
@@ -206,6 +223,59 @@ impl Fast {
         if pending < n {
             parser.advance(term, &bytes[pending..n]);
         }
+    }
+
+    /// A long run of plain lines at the bottom of a quiet screen: most of them only ever pass
+    /// into the history, so they are built there directly instead of being drawn on the screen
+    /// and moved. Returns where the stream goes on, or `None` when the general road has to take
+    /// it (nothing has been changed then).
+    fn flood<L: EventListener>(
+        &mut self,
+        term: &mut Term<L>,
+        bytes: &[u8],
+        from: usize,
+    ) -> Option<usize> {
+        if !term.flood_ready() {
+            return None;
+        }
+        let columns = term.columns();
+        let rows = term.screen_lines();
+        if rows < 2 {
+            return None;
+        }
+        self.lines.clear();
+        let mut p = from;
+        loop {
+            let e = text_end(bytes, p);
+            if bytes.get(e..e + 2) != Some(b"\r\n") || cells_of(&bytes[p..e]) > columns {
+                break;
+            }
+            self.lines.push((p, e));
+            p = e + 2;
+        }
+        let k = self.lines.len();
+        if k < rows * 2 {
+            return None;
+        }
+        #[cfg(test)]
+        FLOODS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        term.flood_make_room();
+        let direct = k - (rows - 1);
+        for &(s, e) in &self.lines[..direct] {
+            term.push_history_line(|cells| plain_cells(cells, &bytes[s..e]));
+        }
+        for (row, &(s, e)) in self.lines[direct..].iter().enumerate() {
+            let cursor = &mut term.grid_mut().cursor;
+            cursor.point = Point::new(Line(row as i32), Column(0));
+            cursor.input_needs_wrap = false;
+            if e > s {
+                print_run(term, &bytes[s..e]);
+            }
+        }
+        let cursor = &mut term.grid_mut().cursor;
+        cursor.point = Point::new(Line(rows as i32 - 1), Column(0));
+        cursor.input_needs_wrap = false;
+        Some(p)
     }
 }
 
@@ -279,6 +349,13 @@ fn text_len(bytes: &[u8], at: usize) -> usize {
 fn text_end(bytes: &[u8], from: usize) -> usize {
     let mut i = from;
     while i < bytes.len() {
+        // Sixteen printable ASCII bytes at a time (the compiler turns this into vector code).
+        if let Some(block) = bytes.get(i..i + 16)
+            && block.iter().all(|b| b.wrapping_sub(0x20) < 0x5f)
+        {
+            i += 16;
+            continue;
+        }
         let l = text_len(bytes, i);
         if l == 0 {
             break;
@@ -426,6 +503,66 @@ fn sgr(body: &[u8], emit: &mut impl FnMut(Attr)) -> bool {
         emit(attr);
     }
     true
+}
+
+/// How many times the direct road into the history was taken (counted in tests only).
+#[cfg(test)]
+static FLOODS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// How many cells a run of accepted text takes.
+fn cells_of(run: &[u8]) -> usize {
+    if run.is_ascii() {
+        return run.len();
+    }
+    let (mut n, mut j) = (0, 0);
+    while j < run.len() {
+        let (len, w) = match run[j] {
+            0..=0x7f => (1, 1),
+            0x80..=0xdf => (2, 1),
+            0xe0..=0xe2 => (3, 1),
+            _ => (3, 2),
+        };
+        j += len;
+        n += w;
+    }
+    n
+}
+
+/// The cells of a line of plain text in the plain style, without the blanks at its end.
+fn plain_cells(cells: &mut Vec<Cell>, run: &[u8]) {
+    if run.is_ascii() {
+        cells.extend(run.iter().map(|b| Cell {
+            c: char::from(*b),
+            ..Cell::default()
+        }));
+    } else {
+        let mut i = 0;
+        while i < run.len() {
+            let (c, len, w) = decode(run, i);
+            cells.push(Cell {
+                c,
+                flags: if w == 2 {
+                    Flags::WIDE_CHAR
+                } else {
+                    Flags::empty()
+                },
+                ..Cell::default()
+            });
+            if w == 2 {
+                cells.push(Cell {
+                    flags: Flags::WIDE_CHAR_SPACER,
+                    ..Cell::default()
+                });
+            }
+            i += len;
+        }
+    }
+    while cells
+        .last()
+        .is_some_and(|c| c.c == ' ' && c.flags.is_empty())
+    {
+        cells.pop();
+    }
 }
 
 /// Writes a run of text at the cursor: whole stretches of a line at once, and the character at
@@ -653,6 +790,71 @@ mod tests {
             }
         }
         out
+    }
+
+    /// A stream that is mostly a flood of lines: some of every length, empty ones, ones that
+    /// wrap, wide ones, odd line ends, after a start that may leave the terminal in any state.
+    fn flood_stream(rng: &mut Rng, cols: usize) -> Vec<u8> {
+        const ALPHABET: &[&str] = &["a", "b", "x", " ", "7", "Я", "ж", "日", "本", "│", "─", "é"];
+        let mut out = Vec::new();
+        match rng.below(4) {
+            0 => out.extend(stream(rng)),
+            1 => out.extend_from_slice(b"first line\r\nsecond\r\n"),
+            2 => out.extend_from_slice(b"\x1b[31mred start\x1b[0m\r\n"),
+            _ => {}
+        }
+        for _ in 0..rng.below(140) {
+            let len = match rng.below(9) {
+                0 => 0,
+                1 => cols,
+                2 => cols + 1 + rng.below(5),
+                _ => rng.below(cols),
+            };
+            for _ in 0..len {
+                out.extend_from_slice(ALPHABET[rng.below(ALPHABET.len())].as_bytes());
+            }
+            match rng.below(40) {
+                0 => out.push(b'\n'),
+                1 => out.push(b'\r'),
+                2 => out.extend_from_slice(b"\x1b[1m"),
+                _ => out.extend_from_slice(b"\r\n"),
+            }
+        }
+        for _ in 0..rng.below(20) {
+            out.push(b'a' + rng.below(26) as u8);
+        }
+        out
+    }
+
+    #[test]
+    fn a_flood_of_lines_makes_the_same_screen_as_the_general_road() {
+        let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+        let mut went_direct = 0;
+        for round in 0..800 {
+            let (cols, rows) = (6 + rng.below(40), 3 + rng.below(12));
+            let data = flood_stream(&mut rng, cols);
+            let cut = 1 + rng.below(if round % 3 == 0 { 50 } else { 100_000 });
+            if differs(cols, rows, &data, cut) {
+                let small = shrink(cols, rows, data, cut);
+                panic!(
+                    "round {round} ({cols}x{rows}, chunks of {cut}) differs\nstream: {:?}",
+                    String::from_utf8_lossy(&small)
+                );
+            }
+            if cut > 5000 {
+                let mut t = make(cols, rows);
+                let (mut p, mut f): (Processor, Processor) = (Processor::new(), Processor::new());
+                let mut fast = Fast::new();
+                fast.advance(&mut f, &mut t, &data);
+                let _ = &mut p;
+                if t.history_size() > 0 {
+                    went_direct += 1;
+                }
+            }
+        }
+        assert!(went_direct > 100, "floods were rarely tried: {went_direct}");
+        let taken = FLOODS.load(std::sync::atomic::Ordering::Relaxed);
+        assert!(taken > 50, "the direct road was taken only {taken} times");
     }
 
     fn dump(term: &Term<Null>) -> String {

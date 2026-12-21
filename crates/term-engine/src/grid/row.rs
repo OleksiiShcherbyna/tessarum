@@ -121,6 +121,26 @@ impl<T: Default> Row<T> {
 }
 
 impl<T: GridCell + Clone + Default> Row<T> {
+    /// `top` is a blank row that has just left the screen for the history and `bottom` has
+    /// opened at the bottom: `bottom` gets the blank full buffer, `top` becomes the line that
+    /// `fill` puts into the buffer that `bottom` had.
+    #[inline]
+    pub fn hand_over_and_fill(
+        top: &mut Row<T>,
+        bottom: &mut Row<T>,
+        columns: usize,
+        fill: impl FnOnce(&mut Vec<T>),
+    ) {
+        if top.inner.len() != columns {
+            top.grow(columns);
+        }
+        std::mem::swap(&mut top.inner, &mut bottom.inner);
+        bottom.occ = 0;
+        top.inner.clear();
+        fill(&mut top.inner);
+        top.occ = top.inner.len();
+    }
+
     #[cfg(test)]
     pub fn reset_for_test(&mut self) {
         for c in &mut self.inner {
