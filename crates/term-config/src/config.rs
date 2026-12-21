@@ -258,8 +258,9 @@ pub struct Window {
     /// Width of tabs on a horizontal strip: `fill` (share the strip), `fixed` or `dynamic` (fit
     /// the title).
     pub tab_width: String,
-    /// macOS: use the system title bar above the tabs. The integrated look (tabs in the title
-    /// bar) lets the system treat the strip as a window handle, so tabs cannot be dragged.
+    /// macOS: use the system title bar above the tabs (two rows). By default the tabs share one
+    /// row with the window buttons; then the system treats the strip as a window handle, so tabs
+    /// cannot be dragged.
     pub native_titlebar: bool,
 }
 
@@ -270,7 +271,7 @@ impl Default for Window {
             restore_session: None,
             status_bar: false,
             tab_width: "fill".into(),
-            native_titlebar: true,
+            native_titlebar: false,
         }
     }
 }

@@ -1,4 +1,4 @@
-//! Interface icons. One set (Font Awesome, from the bundled symbols font) so every icon has the
+//! Interface icons. One set (thin line icons, Codicons, from the bundled symbols font) so every icon has the
 //! same style; no emoji anywhere in the interface.
 
 use iced::Font;
@@ -46,43 +46,43 @@ pub enum Icon {
 }
 
 impl Icon {
-    /// The character in the symbols font.
+    /// The character in the symbols font (the thin line set, Codicons).
     pub const fn glyph(self) -> char {
         match self {
-            Icon::Agent => '\u{f0e7}',
-            Icon::Gear => '\u{f013}',
-            Icon::Pin => '\u{f08d}',
-            Icon::Plus => '\u{f067}',
-            Icon::Minus => '\u{f068}',
-            Icon::Close => '\u{f00d}',
-            Icon::ChevronDown => '\u{f078}',
-            Icon::ArrowUp => '\u{f062}',
-            Icon::ArrowDown => '\u{f063}',
-            Icon::Refresh => '\u{f021}',
-            Icon::Folder => '\u{f07b}',
-            Icon::File => '\u{f016}',
-            Icon::Link => '\u{f0c1}',
-            Icon::Download => '\u{f019}',
-            Icon::Trash => '\u{f1f8}',
-            Icon::Plug => '\u{f1e6}',
-            Icon::Window => '\u{f2d0}',
-            Icon::Brush => '\u{f1fc}',
-            Icon::Terminal => '\u{f120}',
-            Icon::Keyboard => '\u{f11c}',
-            Icon::Profiles => '\u{f0c5}',
-            Icon::Key => '\u{f084}',
-            Icon::Code => '\u{f121}',
-            Icon::Puzzle => '\u{f12e}',
-            Icon::Server => '\u{f233}',
-            Icon::Palette => '\u{f043}',
-            Icon::Check => '\u{f00c}',
-            Icon::Highlighter => '\u{f040}',
-            Icon::Filter => '\u{f0b0}',
-            Icon::Grip => '\u{f142}',
-            Icon::Dots => '\u{f141}',
-            Icon::Bulb => '\u{f0eb}',
-            Icon::Layout => '\u{f009}',
-            Icon::Sidebar => '\u{f0c9}',
+            Icon::Agent => '\u{ea86}',
+            Icon::Gear => '\u{eb51}',
+            Icon::Pin => '\u{eb2b}',
+            Icon::Plus => '\u{ea60}',
+            Icon::Minus => '\u{eaba}',
+            Icon::Close => '\u{ea76}',
+            Icon::ChevronDown => '\u{eab4}',
+            Icon::ArrowUp => '\u{eaa1}',
+            Icon::ArrowDown => '\u{ea9a}',
+            Icon::Refresh => '\u{eb37}',
+            Icon::Folder => '\u{ea83}',
+            Icon::File => '\u{ea7b}',
+            Icon::Link => '\u{eb15}',
+            Icon::Download => '\u{ec26}',
+            Icon::Trash => '\u{ea81}',
+            Icon::Plug => '\u{eb2d}',
+            Icon::Window => '\u{eaae}',
+            Icon::Brush => '\u{eb2a}',
+            Icon::Terminal => '\u{ea85}',
+            Icon::Keyboard => '\u{ea65}',
+            Icon::Profiles => '\u{eabb}',
+            Icon::Key => '\u{eb11}',
+            Icon::Code => '\u{eac4}',
+            Icon::Puzzle => '\u{ea8c}',
+            Icon::Server => '\u{eb50}',
+            Icon::Palette => '\u{eb5c}',
+            Icon::Check => '\u{eab2}',
+            Icon::Highlighter => '\u{ea73}',
+            Icon::Filter => '\u{eb52}',
+            Icon::Grip => '\u{eb04}',
+            Icon::Dots => '\u{ea7c}',
+            Icon::Bulb => '\u{ea61}',
+            Icon::Layout => '\u{eb56}',
+            Icon::Sidebar => '\u{eb6a}',
         }
     }
 }
@@ -127,8 +127,8 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for i in all {
             assert!(seen.insert(i.glyph()));
-            // Font Awesome block; an emoji or ordinary symbol here would mean a wrong code.
-            assert!(('\u{f000}'..='\u{f2ff}').contains(&i.glyph()));
+            // Line-icon block; an emoji or ordinary symbol here would mean a wrong code.
+            assert!(('\u{ea60}'..='\u{ec4f}').contains(&i.glyph()));
         }
     }
 

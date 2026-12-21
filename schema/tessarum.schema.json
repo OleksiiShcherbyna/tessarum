@@ -156,7 +156,7 @@
       "description": "Window behaviour.",
       "$ref": "#/$defs/Window",
       "default": {
-        "native_titlebar": true,
+        "native_titlebar": false,
         "restore_session": null,
         "status_bar": false,
         "tab_position": "top",
@@ -756,9 +756,9 @@
       "type": "object",
       "properties": {
         "native_titlebar": {
-          "description": "macOS: use the system title bar above the tabs. The integrated look (tabs in the title\nbar) lets the system treat the strip as a window handle, so tabs cannot be dragged.",
+          "description": "macOS: use the system title bar above the tabs (two rows). By default the tabs share one\nrow with the window buttons; then the system treats the strip as a window handle, so tabs\ncannot be dragged.",
           "type": "boolean",
-          "default": true
+          "default": false
         },
         "restore_session": {
           "description": "Restore tabs and panes when the app starts.",
