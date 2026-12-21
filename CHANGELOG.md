@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (2026-12-21)
 
 - The servers sidebar that opens when the pointer is on the left edge now closes by watching the pointer itself (off the sidebar, or out of the window), instead of relying on the widget's enter and exit events, which could leave it stuck open.
 - The six sample servers of the group Devops are added by themselves the first time this version starts (a marker file keeps them from coming back after you delete them); the palette command stays for adding them again.
