@@ -15,6 +15,7 @@ mod secure;
 mod settings;
 pub mod shells;
 mod ssh_config;
+pub mod sync;
 pub mod totp;
 
 pub use agents::{

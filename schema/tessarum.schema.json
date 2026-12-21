@@ -137,6 +137,14 @@
         "$ref": "#/$defs/QuickCommand"
       }
     },
+    "sync_folder": {
+      "description": "A folder that a file-sync service keeps in step between your machines. \"Sync: send\" and\n\"Sync: get\" in the palette copy the settings, schemes and the (encrypted) vault there and\nback. Empty: off.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
     "terminal": {
       "description": "Terminal behaviour.",
       "$ref": "#/$defs/Terminal",

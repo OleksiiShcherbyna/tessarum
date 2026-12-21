@@ -79,6 +79,10 @@ pub enum Command {
     ShellSetup,
     /// Start or stop recording the session to a file.
     Record,
+    /// Copy the settings to the sync folder.
+    SyncSend,
+    /// Bring the settings from the sync folder.
+    SyncGet,
 }
 
 fn letter(key: &Key) -> Option<String> {
@@ -266,6 +270,8 @@ impl Command {
             Command::CopyOutput => "Copy output of the last command",
             Command::ShellSetup => "Set up command blocks",
             Command::Record => "Start or stop recording",
+            Command::SyncSend => "Sync: send settings to the folder",
+            Command::SyncGet => "Sync: get settings from the folder",
         }
     }
 
@@ -309,6 +315,8 @@ impl Command {
             ("output.copy", Command::CopyOutput),
             ("shell.setup", Command::ShellSetup),
             ("record", Command::Record),
+            ("sync.send", Command::SyncSend),
+            ("sync.get", Command::SyncGet),
         ];
         const SELECT: [&str; 9] = [
             "tab.select_1",

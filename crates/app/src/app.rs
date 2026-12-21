@@ -4389,6 +4389,50 @@ impl App {
         self.dirty.insert(pane);
     }
 
+    /// Copies the settings to (`send`) or from the sync folder and says what happened.
+    fn sync_settings(&mut self, send: bool) {
+        let Some(paths) = self.paths.clone() else {
+            return;
+        };
+        let Some(folder) = self
+            .settings
+            .config
+            .sync_folder
+            .as_deref()
+            .filter(|f| !f.trim().is_empty())
+            .map(|f| expand_home(f.trim()))
+        else {
+            self.notice = Some(
+                crate::i18n::tr(
+                    "Set sync_folder in the config file to a folder your sync service keeps, such as ~/Dropbox/tessarum.",
+                )
+                .to_string(),
+            );
+            return;
+        };
+        let result = if send {
+            term_config::sync::push(&paths, &folder)
+        } else {
+            let names = self.scheme_names();
+            let known: Vec<&str> = names.iter().map(String::as_str).collect();
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            term_config::sync::pull(&paths, &folder, &known, now)
+        };
+        self.notice = Some(match result {
+            Ok(files) => crate::i18n::trf(
+                if send {
+                    "Sent {} to the sync folder."
+                } else {
+                    "Got {} from the sync folder."
+                },
+                &[&files.join(", ")],
+            ),
+            Err(e) => crate::i18n::trf("Sync failed: {}", &[&e.to_string()]),
+        });
+    }
+
     /// Starts recording `pane` to a file under the config folder, or stops the recording.
     fn toggle_recording(&mut self, pane: PaneId) {
         let Some(p) = self.panes.get(&pane) else {
@@ -4621,6 +4665,12 @@ impl App {
             Command::NextPrompt => self.jump_prompt(pane, false),
             Command::ShellSetup => self.shell_setup_card(pane),
             Command::Record => self.toggle_recording(pane),
+            Command::SyncSend | Command::SyncGet => {
+                self.sync_settings(cmd == Command::SyncSend);
+                if cmd == Command::SyncGet {
+                    self.reload();
+                }
+            }
             Command::CopyOutput => {
                 let text = self.panes.get(&pane).and_then(|p| {
                     let blocks = p.session.command_blocks().ok()?;

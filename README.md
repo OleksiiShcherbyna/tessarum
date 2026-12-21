@@ -179,6 +179,10 @@ Every shortcut can be changed in Settings, Hotkeys: click one and press the keys
 
 When your shell writes the standard command marks (`ESC ] 133`), Tessarum knows where each command starts, where its output is and how it ended. You can jump between commands (Cmd+Up / Cmd+Down), copy the output of the last command from the palette, and a failed command shows a chip with **Explain** and **Fix** that send the command and its output (the tail) to the model. Open the palette and choose **Set up command blocks** for the few lines to add to bash, zsh or fish; on a server, add them there.
 
+## Settings on several machines
+
+Put `sync_folder = "~/Dropbox/tessarum"` (any folder that a sync service keeps in step) in the config file. **Sync: send settings to the folder** copies the settings, colour schemes and the encrypted vault there; **Sync: get settings from the folder** brings them to another machine. The incoming settings are checked first, your old file is backed up, and a vault that already exists on the machine is not replaced. Tessarum does not talk to any server for this.
+
 ## Recording a session
 
 Choose **Start or stop recording** in the palette. Tessarum writes everything the program prints to a `.cast` file in the `recordings` folder next to the config (asciicast v2, readable only by you), and a red Recording chip stays on the pane until you press Stop. Keys you type are not recorded, so a password typed at a prompt never lands in the file.

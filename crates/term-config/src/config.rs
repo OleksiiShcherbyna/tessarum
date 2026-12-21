@@ -357,6 +357,11 @@ pub struct Config {
     /// Which model answers "Ask AI" in the command palette.
     #[serde(default)]
     pub ask_ai: AskAi,
+    /// A folder that a file-sync service keeps in step between your machines. "Sync: send" and
+    /// "Sync: get" in the palette copy the settings, schemes and the (encrypted) vault there and
+    /// back. Empty: off.
+    #[serde(default)]
+    pub sync_folder: Option<String>,
 }
 
 /// The model behind "Ask AI".
@@ -591,6 +596,7 @@ impl Default for Config {
             agents: BTreeMap::new(),
             features: Features::default(),
             ask_ai: AskAi::default(),
+            sync_folder: None,
         }
     }
 }
