@@ -181,7 +181,7 @@ When your shell writes the standard command marks (`ESC ] 133`), Tessarum knows 
 
 ## Quick window shortcut
 
-Add `quake_hotkey = "ctrl+Backquote"` to the `[window]` table of the config (any combination, such as `cmd+shift+KeyT`). Pressed in any program, it hides Tessarum or brings it back. It works on Windows, macOS and X11; Wayland does not allow shortcuts like this. On macOS the first use may ask for permission in System Settings.
+Add `quake_hotkey = "ctrl+Backquote"` to the `[window]` table of the config (any combination, such as `cmd+shift+KeyT`). Pressed in any program, it hides Tessarum or brings it back. It works on Windows, macOS and X11; Wayland does not allow shortcuts like this.
 
 ## Mosh
 
