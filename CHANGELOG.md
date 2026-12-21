@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A picture behind the terminal text (Settings, Appearance: `background_image`, a PNG or JPEG path, and `background_cover`, how much of the colour scheme covers it). Pictures need the `image` feature of the GUI library, which pulls in pure-Rust decoders.
 - Extra features, two more: type the vault entry `sudo` when sudo asks for a password, and type a one-time code (RFC 6238, secret in the vault entry `totp:<profile>`) when a login asks for it. Each is off by default, works only with the vault open, never answers the same question twice and waits ten seconds before another try. Settings, Plugins now marks input to many sessions, saving output and connecting every restored session at start as built in, because they already were.
 - Extra features, off until switched on in Settings, Plugins (`[features]` in the file): confirm before closing a tab or pane, and keep the scrollback when a program asks to erase it (`clear`, `reset`).
 - Settings, Plugins page: a list of what other terminals ship as plugins (quick commands, highlight, workspaces, file manager, vault and agents are marked Built in; input to many sessions, save output, server load, tmux, sidebar, one-time codes, sync, MCP, RDP and others are listed switched off and cannot be turned on yet).

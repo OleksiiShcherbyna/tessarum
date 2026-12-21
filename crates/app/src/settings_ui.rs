@@ -162,6 +162,10 @@ pub enum Msg {
     ProfileTab(bool),
     /// Window opacity, in percent.
     Opacity(f32),
+    /// The picture behind the text: a file path, empty for none.
+    BackgroundImage(String),
+    /// How much the colour scheme covers the picture, in percent.
+    BackgroundCover(f32),
     Blur(bool),
     /// A switch of the Plugins page: the feature id and the new state.
     Feature(&'static str, bool),
@@ -382,6 +386,10 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         }
         Msg::Blur(v) => config.appearance.blur = *v,
         Msg::Feature(id, on) => config.features.set(id, *on),
+        Msg::BackgroundImage(path) => config.appearance.background_image = path.trim().to_string(),
+        Msg::BackgroundCover(percent) => {
+            config.appearance.background_cover = (percent / 100.0).clamp(0.2, 1.0);
+        }
         Msg::Opacity(percent) => {
             config.appearance.opacity = (percent / 100.0).clamp(0.2, 1.0);
         }
@@ -727,7 +735,7 @@ const CATALOG: [(&str, &str, &str); 26] = [
     (
         "Background picture",
         "A picture behind the terminal text.",
-        "soon",
+        "built",
     ),
     (
         "Read output aloud",
@@ -1351,6 +1359,30 @@ fn page_for<'a>(
                         .step(5.0_f32)
                         .width(180),
                     text(format!("{:.0}%", a.opacity * 100.0))
+                        .size(14)
+                        .width(44)
+                        .center(),
+                ]
+                .spacing(10)
+                .align_y(iced::Center),
+            ),
+            setting(
+                fg,
+                "Background picture",
+                "The path of a PNG or JPEG file shown behind the text. Empty means none.",
+                text_input("/path/to/picture.png", &a.background_image)
+                    .on_input(Msg::BackgroundImage)
+                    .width(260),
+            ),
+            setting(
+                fg,
+                "Picture cover",
+                "How much of the colour scheme covers the picture: 100% hides it.",
+                row![
+                    iced::widget::slider(20.0..=100.0, a.background_cover * 100.0, Msg::BackgroundCover)
+                        .step(5.0_f32)
+                        .width(180),
+                    text(format!("{:.0}%", a.background_cover * 100.0))
                         .size(14)
                         .width(44)
                         .center(),

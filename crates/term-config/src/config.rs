@@ -143,6 +143,10 @@ pub struct Appearance {
     pub opacity: f32,
     /// Blur what is behind a see-through window. Read at start-up. Works on macOS and KDE Wayland; ignored elsewhere.
     pub blur: bool,
+    /// A picture behind the terminal text: the path of a PNG or JPEG file. Empty: none.
+    pub background_image: String,
+    /// With a picture: how much of the colour scheme covers it, 0.2 (picture shows) to 1 (hidden).
+    pub background_cover: f32,
 }
 
 impl Default for Appearance {
@@ -162,6 +166,8 @@ impl Default for Appearance {
             bold_weight: "bold".into(),
             opacity: 1.0,
             blur: false,
+            background_image: String::new(),
+            background_cover: 0.85,
         }
     }
 }
@@ -552,6 +558,12 @@ impl Config {
             bad(
                 "appearance.opacity",
                 format!("{} is out of range; use 0.2 to 1", a.opacity),
+            );
+        }
+        if !(0.2..=1.0).contains(&a.background_cover) {
+            bad(
+                "appearance.background_cover",
+                format!("{} is out of range; use 0.2 to 1", a.background_cover),
             );
         }
         if !(1.0..=21.0).contains(&a.min_contrast) {

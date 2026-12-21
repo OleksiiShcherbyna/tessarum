@@ -4918,8 +4918,16 @@ impl App {
                 _ => (&[], None),
             };
             let scheme = self.settings.scheme_for(&p.profile);
+            let picture = {
+                let a = &self.settings.config.appearance;
+                (!a.background_image.is_empty()).then(|| a.background_image.clone())
+            };
             let view = TerminalView {
-                opacity: self.settings.config.appearance.opacity,
+                opacity: if picture.is_some() {
+                    self.settings.config.appearance.background_cover
+                } else {
+                    self.settings.config.appearance.opacity
+                },
                 snapshot: &p.snapshot,
                 metrics: self.metrics,
                 selection: p.selection,
@@ -4965,6 +4973,17 @@ impl App {
                 .y(r.y)
                 .into(),
             );
+            if let Some(path) = picture {
+                layers.push(
+                    pin(iced::widget::image(path)
+                        .width(Length::Fixed(r.w))
+                        .height(Length::Fixed(r.h))
+                        .content_fit(iced::ContentFit::Cover))
+                    .x(r.x)
+                    .y(r.y)
+                    .into(),
+                );
+            }
             let canvas: Element<'_, TermMessage> = Canvas::new(view)
                 .width(Length::Fixed(r.w - 2.0 * pad))
                 .height(Length::Fixed(r.h - 2.0 * pad))
@@ -5715,6 +5734,10 @@ mod tests {
         };
         let (mut app, _) = App::boot();
         app.window = Size::new(1280.0, 720.0);
+        // A picture behind the text, to check that layer: PICTURE_BG=/path/to/file.png.
+        if let Ok(path) = std::env::var("PICTURE_BG") {
+            app.settings.config.appearance.background_image = path;
+        }
         // Boot opens a tab with a real shell; its screen is replaced below.
         let first = app.workspace.active_pane().expect("first pane");
         for name in ["shell", "api", "prod (ssh)", "Claude Code"] {

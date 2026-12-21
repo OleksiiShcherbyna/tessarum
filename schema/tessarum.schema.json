@@ -16,6 +16,8 @@
       "description": "Look and fonts.",
       "$ref": "#/$defs/Appearance",
       "default": {
+        "background_cover": 0.8500000238418579,
+        "background_image": "",
         "blur": false,
         "bold_weight": "bold",
         "font_family": "",
@@ -223,6 +225,17 @@
       "description": "Look and fonts.",
       "type": "object",
       "properties": {
+        "background_cover": {
+          "description": "With a picture: how much of the colour scheme covers it, 0.2 (picture shows) to 1 (hidden).",
+          "type": "number",
+          "format": "float",
+          "default": 0.8500000238418579
+        },
+        "background_image": {
+          "description": "A picture behind the terminal text: the path of a PNG or JPEG file. Empty: none.",
+          "type": "string",
+          "default": ""
+        },
         "blur": {
           "description": "Blur what is behind a see-through window. Read at start-up. Works on macOS and KDE Wayland; ignored elsewhere.",
           "type": "boolean",
