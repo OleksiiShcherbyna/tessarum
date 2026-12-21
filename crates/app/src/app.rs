@@ -1940,8 +1940,7 @@ impl App {
                 let from_screen = self.ask_ai.as_ref().is_some_and(|a| a.screen.is_some());
                 if found.is_none()
                     && chosen == "auto"
-                    && let Some(program) =
-                        term_config::find_program("claude", std::env::var_os("PATH").as_deref())
+                    && let Some(program) = claude_program(&self.settings.agents)
                 {
                     // No key, but Claude Code is installed: use its sign-in (a subscription).
                     if let Some(a) = &mut self.ask_ai {
@@ -5163,19 +5162,39 @@ impl App {
             // last lines of the pane you are in.
             let mut ai = Row::new().spacing(2).align_y(iced::Center);
             if let Some(pane) = self.workspace.active_pane() {
-                for (label, fix) in [("Explain", false), ("Fix", true)] {
+                for (label, fix, tip) in [
+                    (
+                        "Explain",
+                        false,
+                        "Explain: the AI reads the last lines of this screen and says what happened and what to do",
+                    ),
+                    (
+                        "Fix",
+                        true,
+                        "Fix: the AI suggests one command for the problem on this screen and types it for you to check",
+                    ),
+                ] {
+                    let b = button(
+                        row![
+                            icon(Icon::Agent, 11.0),
+                            text(crate::i18n::tr(label)).size(12)
+                        ]
+                        .spacing(6)
+                        .align_y(iced::Center),
+                    )
+                    .padding([4, 8])
+                    .style(flat(fg))
+                    .on_press(Msg::AiScreen(pane, fix));
                     ai = ai.push(
-                        button(
-                            row![
-                                icon(Icon::Agent, 11.0),
-                                text(crate::i18n::tr(label)).size(12)
-                            ]
-                            .spacing(6)
-                            .align_y(iced::Center),
+                        iced::widget::tooltip(
+                            b,
+                            container(text(crate::i18n::tr(tip)).size(12))
+                                .padding([4, 8])
+                                .max_width(300)
+                                .style(crate::tokens::raised),
+                            iced::widget::tooltip::Position::Bottom,
                         )
-                        .padding([4, 8])
-                        .style(flat(fg))
-                        .on_press(Msg::AiScreen(pane, fix)),
+                        .gap(4),
                     );
                 }
             }
@@ -6305,6 +6324,31 @@ fn notice_is_error(text: &str) -> bool {
     ]
     .iter()
     .any(|w| t.contains(w))
+}
+
+/// The `claude` program: the one the agents page found, else on `PATH`, else where installers put
+/// it (a program started from the Dock does not get the `PATH` of a shell).
+fn claude_program(agents: &[term_config::Agent]) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH");
+    let named = agents
+        .iter()
+        .find(|a| a.id == "claude" && a.installed)
+        .map(|a| a.program.clone());
+    if let Some(found) = named.and_then(|p| term_config::find_program(&p, path.as_deref())) {
+        return Some(found);
+    }
+    if let Some(found) = term_config::find_program("claude", path.as_deref()) {
+        return Some(found);
+    }
+    let home = dirs::home_dir()?;
+    [
+        home.join(".local/bin"),
+        home.join(".claude/local"),
+        PathBuf::from("/opt/homebrew/bin"),
+        PathBuf::from("/usr/local/bin"),
+    ]
+    .iter()
+    .find_map(|d| term_config::find_program("claude", Some(d.as_os_str())))
 }
 
 fn expand_home(path: &str) -> PathBuf {

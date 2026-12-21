@@ -282,4 +282,21 @@ mod tests {
         let denied = b"HTTP/1.1 401 Unauthorized\r\n\r\n{}";
         assert!(parse_response(denied).is_err());
     }
+
+    /// Needs the `claude` program signed in; run by hand.
+    #[tokio::test]
+    #[ignore = "uses the network and a signed-in claude"]
+    async fn the_signed_in_claude_program_answers() {
+        let Some(program) =
+            term_config::find_program("claude", std::env::var_os("PATH").as_deref())
+        else {
+            return;
+        };
+        let cmd = ask_cli(program, false, "list files by size".into()).await;
+        assert!(
+            cmd.as_deref()
+                .is_ok_and(|c| c.contains("ls") || c.contains("du")),
+            "{cmd:?}"
+        );
+    }
 }
