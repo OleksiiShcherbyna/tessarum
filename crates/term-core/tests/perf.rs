@@ -122,3 +122,26 @@ fn memory_of_a_fresh_session() {
     );
     assert!(s.snapshot().is_ok());
 }
+
+#[test]
+#[ignore = "measurement; needs STREAMS=<dir with files named ascii, sgr, truecolor, unicode, seq>"]
+fn big_files_through_a_session() {
+    let Ok(dir) = std::env::var("STREAMS") else {
+        return;
+    };
+    for name in ["ascii", "sgr", "truecolor", "unicode", "seq"] {
+        let path = format!("{dir}/{name}");
+        let mb = std::fs::metadata(&path).map_or(0.0, |m| m.len() as f64 / 1e6);
+        let mut best = f64::MAX;
+        for _ in 0..3 {
+            let started = Instant::now();
+            let s = sh(&format!("cat {path}"), 130, 34, 100_000);
+            wait_exit(&s, Duration::from_secs(120));
+            best = best.min(started.elapsed().as_secs_f64());
+        }
+        println!(
+            "{name:<10} {mb:.0} MB in {best:.2} s = {:.0} MB/s",
+            mb / best
+        );
+    }
+}

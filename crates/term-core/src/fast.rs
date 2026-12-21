@@ -281,10 +281,25 @@ fn print_run<L: EventListener>(term: &mut Term<L>, run: &[u8]) {
             let t = &grid.cursor.template;
             (t.fg, t.bg, t.flags)
         };
+        // How many cells the rest of the run fills, at most: one per character.
+        let room = columns - start;
+        let rest = &run[i..];
+        let cells_needed = {
+            let k = room.min(rest.len());
+            if rest[..k].is_ascii() {
+                k
+            } else {
+                let (mut n, mut j) = (0, 0);
+                while j < rest.len() && n < room {
+                    j += if rest[j] < 0x80 { 1 } else { 2 };
+                    n += 1;
+                }
+                n
+            }
+        };
         let row = &mut grid[line];
         let mut col = start;
-        while i < run.len() && col < columns {
-            let cell = &mut row[Column(col)];
+        for cell in &mut row[Column(start)..Column(start + cells_needed)] {
             if cell.extra.is_some()
                 || cell
                     .flags
@@ -531,6 +546,9 @@ mod tests {
         };
         for fast_road in [false, true] {
             let mut term = Term::new(cfg.clone(), &Size(120, 40), Null);
+            if std::env::var("NOCOMPACT").is_ok() {
+                term.grid_mut().set_compact_history(false);
+            }
             let mut p: Processor = Processor::new();
             let mut f = Fast::new();
             let t = std::time::Instant::now();

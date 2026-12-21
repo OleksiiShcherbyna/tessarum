@@ -241,6 +241,22 @@ impl GridCell for Cell {
     }
 
     #[inline]
+    fn extend_copy(dst: &mut Vec<Self>, src: &[Self]) {
+        // Most cells carry no extra data; copying those is plain field moves, which the compiler
+        // can vectorise, unlike a clone that has to look at a shared pointer in every cell.
+        dst.extend(src.iter().map(|c| match c.extra {
+            None => Cell {
+                c: c.c,
+                fg: c.fg,
+                bg: c.bg,
+                flags: c.flags,
+                extra: None,
+            },
+            Some(_) => c.clone(),
+        }));
+    }
+
+    #[inline]
     fn is_blank(&self) -> bool {
         self.c == ' '
             && self.flags.is_empty()

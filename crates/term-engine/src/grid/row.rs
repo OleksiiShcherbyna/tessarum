@@ -121,6 +121,14 @@ impl<T: Default> Row<T> {
 }
 
 impl<T: GridCell + Clone + Default> Row<T> {
+    #[cfg(test)]
+    pub fn reset_for_test(&mut self) {
+        for c in &mut self.inner {
+            *c = T::default();
+        }
+        self.occ = 0;
+    }
+
     /// `top` has just left the screen for the history and `bottom` has opened at the bottom.
     /// `top` gives its cells to `bottom` and keeps a copy of the part that holds something, if it
     /// has no more than a part. A row with a full line is left alone, and `bottom` gets full
@@ -145,7 +153,7 @@ impl<T: GridCell + Clone + Default> Row<T> {
         std::mem::swap(&mut top.occ, &mut bottom.occ);
         // `bottom` now has the full buffer with the old cells; `top` has the small old buffer.
         top.inner.clear();
-        top.inner.extend_from_slice(&bottom.inner[..used]);
+        T::extend_copy(&mut top.inner, &bottom.inner[..used]);
         top.occ = used;
     }
 }

@@ -255,3 +255,34 @@ fn rows_with_content_to_the_last_column_are_kept_whole() {
     assert!(whole > 5 && short > 5, "whole {whole} short {short}");
     let _ = <crate::term::cell::Cell as GridCell>::blank();
 }
+
+#[test]
+#[ignore = "measurement"]
+fn cost_of_moving_a_row_into_the_history() {
+    use crate::grid::Row;
+    use crate::term::cell::Cell;
+    let columns = 120;
+    for used in [7usize, 56, 100] {
+        let mut top: Row<Cell> = Row::new(columns);
+        let mut bottom: Row<Cell> = Row::from_vec(Vec::new(), 0);
+        let n = 2_000_000;
+        let t = std::time::Instant::now();
+        for _ in 0..n {
+            for c in 0..used {
+                top[Column(c)].c = 'x';
+            }
+            Row::swap_in_compact(&mut top, &mut bottom, columns);
+            // The roles swap back, as the ring does: the compact copy goes away, the full row
+            // comes round again at the top.
+            std::mem::swap(&mut top, &mut bottom);
+            bottom.grow(columns);
+            top.reset_for_test();
+            std::mem::swap(&mut top, &mut bottom);
+            std::mem::swap(&mut top, &mut bottom);
+        }
+        println!(
+            "{used:>3} cells: {:>5.0} ns per line",
+            t.elapsed().as_nanos() as f64 / n as f64
+        );
+    }
+}

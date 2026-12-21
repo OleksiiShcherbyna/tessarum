@@ -36,6 +36,12 @@ pub trait GridCell: Sized + Clone + Default + 'static {
 
     /// Is this exactly the untouched cell (stricter than `is_empty`)?
     fn is_blank(&self) -> bool;
+
+    /// Copies `src` to the end of `dst`.
+    #[inline]
+    fn extend_copy(dst: &mut Vec<Self>, src: &[Self]) {
+        dst.extend_from_slice(src);
+    }
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
