@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Shells found on the machine are offered in the picker and the palette: the programs of `/etc/shells` on Linux and macOS; PowerShell, Windows PowerShell, Command Prompt, Git Bash and every WSL distribution on Windows. A profile of your own with the same name wins.
+
 - A long command that ends in a tab you are not looking at marks that tab with a dot (and bounces the dock icon if that is on). Command blocks must be set up. Setting: Terminal, "Tell me when a long command ends".
 
 - Links: Cmd+click (Ctrl+click on Windows and Linux) opens a web address in the output, also explicit links (OSC 8). Only http, https, ftp and mailto open; the address is checked for control characters, and on Windows it no longer goes through `cmd`.

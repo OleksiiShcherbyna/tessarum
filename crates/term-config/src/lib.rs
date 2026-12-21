@@ -13,6 +13,7 @@ pub mod prompts;
 mod scheme;
 mod secure;
 mod settings;
+pub mod shells;
 mod ssh_config;
 pub mod totp;
 

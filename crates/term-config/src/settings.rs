@@ -95,6 +95,8 @@ pub struct Settings {
     pub agents: Vec<Agent>,
     /// The profile of each agent in `agents`, by profile name (`agent:claude`).
     agent_profiles: BTreeMap<String, Profile>,
+    /// Shells found on this machine (`zsh`, `PowerShell`, `Ubuntu (WSL)`), by name.
+    shell_profiles: BTreeMap<String, Profile>,
 }
 
 impl Default for Settings {
@@ -106,6 +108,7 @@ impl Default for Settings {
             system_light: false,
             agents: Vec::new(),
             agent_profiles: BTreeMap::new(),
+            shell_profiles: BTreeMap::new(),
         }
     }
 }
@@ -118,6 +121,12 @@ impl Settings {
             .get(name)
             .or_else(|| self.ssh_hosts.get(name))
             .or_else(|| self.agent_profiles.get(name))
+            .or_else(|| self.shell_profiles.get(name))
+    }
+
+    /// Looks for the shells installed on this machine.
+    pub fn refresh_shells(&mut self) {
+        self.shell_profiles = crate::shells::detect();
     }
 
     /// Looks the agents up again (a program may have been installed since the last time).
@@ -142,6 +151,9 @@ impl Settings {
                     .filter(|(n, _)| !self.config.profiles.contains_key(*n)),
             )
             .chain(self.agent_profiles.iter())
+            .chain(self.shell_profiles.iter().filter(|(n, _)| {
+                !self.config.profiles.contains_key(*n) && !self.ssh_hosts.contains_key(*n)
+            }))
     }
 
     /// The scheme called `name`.
@@ -260,6 +272,7 @@ pub fn load(paths: &Paths, previous: Option<&Settings>) -> Loaded {
         ..Settings::default()
     };
     settings.refresh_agents();
+    settings.refresh_shells();
     Loaded { settings, problems }
 }
 
