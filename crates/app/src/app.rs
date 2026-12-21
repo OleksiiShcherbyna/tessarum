@@ -278,7 +278,12 @@ enum Msg {
     /// Ask the model about what is on the screen of a pane: explain it (false) or fix it (true).
     AiScreen(PaneId, bool),
     AskGo,
-    AskAnswer(PaneId, bool, Result<String, String>),
+    /// The model answered: pane, a question (else a command), from the screen buttons, the text.
+    AskAnswer(PaneId, bool, bool, Result<String, String>),
+    /// Types a suggested command at the prompt of a pane, without running it.
+    AiType(PaneId, String),
+    /// Copies text.
+    AiCopy(String),
     CloseAnswer,
     /// A click outside an open menu or box.
     Dismiss,
@@ -706,7 +711,7 @@ struct App {
     sidebar_pinned: bool,
     ask_ai: Option<AskAi>,
     /// The last answer to a question, shown in a card until closed.
-    ai_answer: Option<String>,
+    ai_answer: Option<crate::answer::Card>,
     /// A settings switch was just pressed: run frames until its knob has arrived.
     switch_kick: bool,
     sidebar_hover: bool,
@@ -1911,6 +1916,12 @@ impl App {
                     question: !fix,
                     screen: Some(tail),
                 });
+                // The card is up at once, saying the model is thinking; the answer fills it.
+                self.ai_answer = Some(crate::answer::Card {
+                    pane,
+                    fix,
+                    body: None,
+                });
                 return self.update(Msg::AskGo);
             }
             Msg::AskGo => {
@@ -1921,6 +1932,7 @@ impl App {
                     return Task::none();
                 }
                 let (pane, question) = (a.pane, a.question);
+                let from_screen = a.screen.is_some();
                 let prompt = match &a.screen {
                     Some(screen) => {
                         format!("{}\n\nTerminal screen:\n{screen}", a.text.trim())
@@ -1952,7 +1964,6 @@ impl App {
                                 .map(|k| (*id, k))
                         })
                 });
-                let from_screen = self.ask_ai.as_ref().is_some_and(|a| a.screen.is_some());
                 if found.is_none()
                     && chosen == "auto"
                     && let Some(program) = claude_program(&self.settings.agents)
@@ -1963,11 +1974,12 @@ impl App {
                     }
                     return Task::perform(
                         crate::ai_ask::ask_cli(program, question, prompt),
-                        move |r| Msg::AskAnswer(pane, question, r),
+                        move |r| Msg::AskAnswer(pane, question, from_screen, r),
                     );
                 }
                 let Some((id, key)) = found else {
                     self.ask_ai = None;
+                    self.ai_answer = None;
                     if self.vault.is_none() && self.vault_exists() && from_screen {
                         // The key may be in the locked vault: ask for the passphrase, then retry.
                         self.unlock = Some(Unlock {
@@ -2001,13 +2013,28 @@ impl App {
                 }
                 return Task::perform(
                     crate::ai_ask::ask(id, model, question, key, prompt),
-                    move |r| Msg::AskAnswer(pane, question, r),
+                    move |r| Msg::AskAnswer(pane, question, from_screen, r),
                 );
             }
-            Msg::AskAnswer(pane, question, result) => {
+            Msg::AskAnswer(pane, question, from_screen, result) => {
                 self.ask_ai = None;
+                if from_screen {
+                    // Into the card that is waiting; if it was closed meanwhile, the answer is dropped.
+                    if let Some(card) = &mut self.ai_answer
+                        && card.body.is_none()
+                    {
+                        card.body = Some(result);
+                    }
+                    return Task::none();
+                }
                 match result {
-                    Ok(text) if question => self.ai_answer = Some(text),
+                    Ok(text) if question => {
+                        self.ai_answer = Some(crate::answer::Card {
+                            pane,
+                            fix: false,
+                            body: Some(Ok(text)),
+                        });
+                    }
                     // Typed at the prompt, not run: you read it and press Enter.
                     Ok(cmd) => self.send(pane, cmd.as_bytes()),
                     Err(e) => {
@@ -2015,6 +2042,11 @@ impl App {
                     }
                 }
             }
+            Msg::AiType(pane, cmd) => {
+                self.ai_answer = None;
+                self.send(pane, cmd.as_bytes());
+            }
+            Msg::AiCopy(text) => return clipboard::write(text),
             Msg::CloseAnswer => self.ai_answer = None,
             Msg::Noop => {}
             Msg::Dismiss => {
@@ -4546,11 +4578,19 @@ impl App {
         if let Some(r) = &self.rename {
             layers.push(rename_bar(r));
         }
-        if let Some(a) = &self.ask_ai {
+        if let Some(a) = self.ask_ai.as_ref().filter(|a| a.screen.is_none()) {
             layers.push(ask_bar(a));
         }
-        if let Some(t) = &self.ai_answer {
-            layers.push(answer_card(t));
+        if let Some(card) = &self.ai_answer {
+            layers.push(crate::answer::view(
+                card,
+                crate::kit::tk(&self.theme()),
+                self.font,
+                TAB_BAR + 8.0,
+                Msg::CloseAnswer,
+                Msg::AiType,
+                Msg::AiCopy,
+            ));
         }
         if let Some(p) = &self.pending_paste {
             layers.push(paste_dialog(p));
@@ -5810,18 +5850,14 @@ impl App {
                         .align_y(iced::Center),
                     )
                     .padding([4, 10])
-                    .style(if fix {
-                        crate::kit::secondary
-                    } else {
-                        crate::kit::ghost
-                    })
+                    .style(crate::answer::glass)
                     .on_press(Msg::AiScreen(id, fix))
                 };
                 floating.push(
                     pin(mouse_area(
                         container(row![one("Explain", false), one("Fix", true)].spacing(4))
                             .padding(4)
-                            .style(crate::tokens::raised),
+                            .style(crate::answer::glass_panel),
                     )
                     .on_press(Msg::Noop))
                     .x((r.x + r.w - 190.0).max(r.x))
@@ -6425,35 +6461,6 @@ fn zsend_bar(typed: &str) -> Element<'_, Msg> {
         .into()
 }
 
-fn answer_card(answer: &str) -> Element<'_, Msg> {
-    let card = container(
-        column![
-            row![
-                icon(Icon::Agent, 13.0).color(MUTED),
-                text("").width(Fill),
-                button(icon(Icon::Close, 10.0).center())
-                    .padding(5)
-                    .style(button::text)
-                    .on_press(Msg::CloseAnswer),
-            ]
-            .align_y(iced::Center),
-            iced::widget::scrollable(text(answer.to_string()).size(14).width(Fill))
-                .height(Length::Shrink),
-        ]
-        .spacing(6),
-    )
-    .padding(14)
-    .width(520)
-    .max_height(420)
-    .style(crate::tokens::raised);
-    container(card)
-        .width(Fill)
-        .padding([TAB_BAR + 8.0, 12.0])
-        .center_x(Fill)
-        .align_top(Fill)
-        .into()
-}
-
 fn ask_bar(a: &AskAi) -> Element<'_, Msg> {
     let bar = container(
         row![
@@ -6867,7 +6874,11 @@ mod tests {
         let (mut app, _) = App::boot();
         app.profile_menu = true;
         app.tab_menu = Some(0);
-        app.ai_answer = Some("x".into());
+        app.ai_answer = Some(crate::answer::Card {
+            pane: 1,
+            fix: false,
+            body: None,
+        });
         let _ = app.update(Msg::Dismiss);
         assert!(!app.profile_menu && app.tab_menu.is_none() && app.ai_answer.is_none());
     }
@@ -7184,6 +7195,16 @@ test result: \x1b[32mok\x1b[0m. 6 passed; 0 failed\n\
         let (g1, g2) = (grid(first, &app), grid(second, &app));
         show(&mut app, first, g1, left);
         show(&mut app, second, g2, right);
+        // PICTURE_ANSWER=1 shows an answer card.
+        if std::env::var_os("PICTURE_ANSWER").is_some()
+            && let Some(id) = app.workspace.active_pane()
+        {
+            app.ai_answer = Some(crate::answer::Card {
+                pane: id,
+                fix: false,
+                body: Some(Ok("# Why it fails\nThe port `8080` is already **in use** by another process, so the server cannot start.\n\n- Find the process that holds it\n- Stop it, or start yours on another port\n\n```bash\nsudo lsof -i :8080 | grep LISTEN\nkill -9 $(lsof -t -i :8080) # stop it\nPORT=\"8081\" npm start\n```\nThen run it again.".into())),
+            });
+        }
         // PICTURE_SELECT=1 selects a few lines, to see the Explain and Fix buttons.
         if std::env::var_os("PICTURE_SELECT").is_some()
             && let Some(id) = app.workspace.active_pane()

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Explain and Fix open a card at once ("Thinking…") and fill it when the answer arrives. The answer is laid out as headings, short paragraphs, bullets and code blocks; commands are coloured like in a shell (command, flags, strings, variables, operators, comments), with Copy and Type at prompt buttons (the command is never run for you). Fix shows its command in this card instead of typing it by itself. Buttons and panels are translucent with a thin outline (a true background blur is not available in this toolkit).
 - Explain and Fix moved from the top row to the selection: select a line or a piece of output and two small buttons appear next to it (above it, or below when there is no room); only the selected text is sent. With nothing selected the palette commands still use the last lines of the screen. The `claude` program is also looked for where installers put it, since a program started from the Dock has a short `PATH`.
 
 - Explain, Fix and Ask AI work with a Claude subscription: with no API key, the signed-in `claude` program (Claude Code) is used, with its tools switched off and no saved session.

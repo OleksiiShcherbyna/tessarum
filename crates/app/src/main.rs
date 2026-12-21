@@ -3,6 +3,7 @@
 
 mod ai_ask;
 mod anim;
+mod answer;
 mod app;
 mod fonts;
 mod gallery;
