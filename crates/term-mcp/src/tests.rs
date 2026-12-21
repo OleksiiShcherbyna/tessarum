@@ -1,3 +1,4 @@
+//! Tests of the MCP server.
 use super::*;
 
 fn fake_window() -> mpsc::UnboundedSender<Request> {

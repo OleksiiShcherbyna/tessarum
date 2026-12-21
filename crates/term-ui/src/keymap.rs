@@ -373,6 +373,8 @@ fn parse_key(name: &str) -> Result<ChordKey, String> {
         "tab" => Named::Tab,
         "escape" | "esc" => Named::Escape,
         "space" => Named::Space,
+        // `+` cannot stand for itself in `ctrl+shift++`, so the key is written out.
+        "plus" => return Ok(ChordKey::Char("+".to_string())),
         "backspace" => Named::Backspace,
         "delete" | "del" => Named::Delete,
         "insert" => Named::Insert,
@@ -448,10 +450,10 @@ pub fn chord_spec(key: &Key, m: Modifiers) -> Option<String> {
     if name.is_empty() || name.trim().is_empty() && name != " " {
         return None;
     }
-    let name = if name == " " {
-        "space".to_string()
-    } else {
-        name
+    let name = match name.as_str() {
+        " " => "space".to_string(),
+        "+" => "plus".to_string(),
+        _ => name,
     };
     let mut parts = Vec::new();
     if m.control() {
@@ -635,6 +637,10 @@ mod tests {
         let spec = chord_spec(&ch("D"), Modifiers::CTRL | Modifiers::SHIFT).unwrap_or_default();
         assert_eq!(spec, "ctrl+shift+d");
         assert!(Chord::parse(&spec).is_ok());
+        // The plus key is spelled out so the text still splits on `+`.
+        let plus = chord_spec(&ch("+"), Modifiers::CTRL).unwrap_or_default();
+        assert_eq!(plus, "ctrl+plus");
+        assert!(Chord::parse(&plus).is_ok());
         assert_eq!(
             chord_spec(&Key::Named(Named::Shift), Modifiers::SHIFT),
             None

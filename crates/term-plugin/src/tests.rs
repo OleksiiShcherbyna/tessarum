@@ -1,3 +1,4 @@
+//! Tests of the plugin host.
 use super::*;
 
 fn manifest(perms: &[&str]) -> Manifest {

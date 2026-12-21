@@ -1,3 +1,4 @@
+//! Tests of the tmux control mode parser.
 use std::time::{Duration, Instant};
 
 use term_core::{LocalConfig, LocalPty};

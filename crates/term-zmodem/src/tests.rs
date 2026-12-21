@@ -1,3 +1,4 @@
+//! Tests of the ZMODEM protocol.
 #![allow(clippy::expect_used, clippy::panic)]
 
 use std::collections::VecDeque;

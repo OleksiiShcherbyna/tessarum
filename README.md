@@ -1,81 +1,125 @@
 <p align="center">
-  <img src="packaging/icon/icon-128.png" width="96" alt="Tessarum">
+  <img src="packaging/icon/icon-128.png" width="112" alt="Tessarum">
 </p>
 
 <h1 align="center">Tessarum</h1>
 
 <p align="center">
-  A fast, safe, good-looking terminal written in Rust.<br>
-  Tabs, panes, SSH, SFTP, serial, an encrypted vault, AI agents, themes and WASM plugins.<br>
-  No Electron, no Node.js, no WebView.
+  <b>The terminal for people who live in SSH.</b><br>
+  Fast, safe and beautiful. Written in Rust, with no Electron, no Node.js and no WebView.
+</p>
+
+<p align="center">
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/latest"><img alt="Download" src="https://img.shields.io/badge/Download-latest%20release-5b9dff?style=for-the-badge"></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/OleksiiShcherbyna/tessarum/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/OleksiiShcherbyna/tessarum/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases"><img alt="Release" src="https://img.shields.io/github/v/release/OleksiiShcherbyna/tessarum"></a>
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue">
   <img alt="Windows, Linux, macOS" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey">
   <img alt="Rust 2024" src="https://img.shields.io/badge/rust-2024-orange">
 </p>
 
 <p align="center">
-  <img src="assets/readme/window.png" width="860" alt="The Tessarum window: tabs and two panes">
+  <img src="assets/readme/window.png" width="880" alt="The Tessarum window: tabs and two panes">
 </p>
 
-<p align="center">
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/latest"><b>Download</b></a> ·
-  <a href="#why-tessarum">Why Tessarum</a> ·
-  <a href="#quick-start">Build</a> ·
-  <a href="CHANGELOG.md">Changelog</a>
-</p>
+## Why you will like it
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### Quick and light
+One native program with a GPU window and a Rust terminal engine. It starts at once and keeps memory low, because there is no browser inside.
+
+</td>
+<td width="50%" valign="top">
+
+### Built for servers
+Groups of connections, jump hosts, local, remote and dynamic port forwarding, an SFTP panel with progress, and hosts picked up from your OpenSSH config.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### Work that survives a bad network
+SSH tabs can run inside tmux or screen on the server and reconnect by themselves. A long task keeps going when the Wi-Fi drops.
+
+</td>
+<td valign="top">
+
+### AI where you work
+Coding agents in one click, on your machine or on a server, with your key never leaving your computer. Press Explain or Fix on a screen full of errors, or ask for a command in a few words.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### Secure by default
+An encrypted vault, paste guard, program clipboard writes off, host key checks, sandboxed plugins, and no `unsafe` code in the application.
+
+</td>
+<td valign="top">
+
+### Yours to shape
+40+ colour schemes, every surface coloured from the scheme, a flat icon, thin line icons, smooth animations, three languages, shortcuts you record by pressing them.
+
+</td>
+</tr>
+</table>
 
 ## Download
 
-Every release has a build for each system, with a `SHA256SUMS.txt` to check them.
+Every release has a build for each system and a `SHA256SUMS.txt` to check them.
 
 | System | File |
 |---|---|
 | **Windows** (x86_64) | `Tessarum-<version>-windows-x86_64.zip` |
 | **Linux** (x86_64) | `Tessarum-<version>-linux-x86_64.tar.gz` or `tessarum_<version>_amd64.deb` |
-| **macOS** (Apple silicon) | `Tessarum-<version>-macos-arm64.dmg` (not notarized: first start, right click, Open) |
+| **macOS** (Apple silicon) | `Tessarum-<version>-macos-arm64.dmg` (not notarized yet: on first start, right click, Open) |
 
 All versions are on the [Releases page](https://github.com/OleksiiShcherbyna/tessarum/releases); what changed in each is in the [changelog](CHANGELOG.md).
 
-> **Status: early (0.1.x).** The terminal, tabs and panes, SSH, SFTP, telnet, serial, the vault, themes and plugins work. It is built and tested on Linux, Windows and macOS in CI, and the window is checked by hand on a Mac. Targets: cold start under 150 ms, under 80 MB with one tab, input latency under 16 ms.
+> **Status: early (0.1.x).** The terminal, tabs and panes, SSH, SFTP, telnet, serial, the vault, themes and plugins work, and CI builds and tests on Linux, Windows and macOS. Targets: cold start under 150 ms, under 80 MB with one tab, input latency under 16 ms.
 
-## Why Tessarum
+## A look around
 
-- **Light and fast.** One native program with a GPU window and a terminal engine in Rust. No Electron, no Node.js, no embedded browser: it starts quickly and keeps memory low.
-- **Your connections, organised.** Groups of servers with SSH, telnet and serial connections inside them, a sidebar that slides in from the edge, a profile picker where you can also just type `user@host`, and your OpenSSH hosts picked up by themselves.
-- **Work that survives a bad network.** Every SSH tab can run inside tmux or screen on the server and reconnect on its own, so a long task keeps going when the Wi-Fi drops.
-- **SSH with everything in reach.** Jump hosts, local, remote and dynamic (SOCKS) port forwarding from a small window, a file panel with downloads, uploads of files and whole folders, and a progress card while they move.
-- **AI where you work.** Coding agents open in one click in the folder you are in, on your machine or on a server, with your key never leaving your computer. Ask AI turns a few words into a command typed at your prompt, or answers a question, with Anthropic, OpenAI or OpenRouter (which has free models).
-- **Secure by default.** An encrypted vault, paste guard, program clipboard writes off, host key checks, plugins in a sandbox, and no `unsafe` code in the application.
-- **Yours to shape.** 40+ colour schemes, light and dark that follow the system, every surface and menu coloured from the scheme, transparency and blur, thin line icons, smooth animations, English, Russian and Ukrainian, and shortcuts you record by pressing them.
-- **Plain files.** One commented `config.toml` with a JSON schema; edit it while the app runs and changes apply at once.
+### Connections, ports and files
 
-## Highlights
+<p align="center">
+  <img src="assets/readme/ports-window.png" width="560" alt="Add port forwarding: local, remote and dynamic">
+</p>
 
-| | |
-|---|---|
-| **Tabs and panes** | Tabs share one row with the window buttons and can be dragged. Split any way, pin and colour tabs, restore everything on start, save whole workspaces. |
-| **SSH** | Jump hosts, port forwarding (local, remote, dynamic), key and password login from the vault, host key checks, SFTP panel, hosts from your OpenSSH config, auto-reconnect with tmux. |
-| **Also** | Telnet, serial ports, Zmodem and trz/tsz transfers, tmux control mode, server load in the status bar. |
-| **AI** | Agents in named tabs, agents on a server through a tunnel, Ask AI for a command or a question, MCP so agents can use your terminal. |
-| **Vault** | Passwords and key passphrases sealed with Argon2id and ChaCha20-Poly1305, locked after idle time. |
-| **Looks** | Colour schemes with previews, themes that derive every colour from the scheme, a flat icon, switches and menus that glide. |
+Open a server from the sidebar or the picker (or just type `user@host`). The **Ports** window adds local, remote and dynamic (SOCKS) forwards in a few clicks. The **SFTP** panel browses, downloads (click a name, choose where), uploads files and whole folders, and shows a soft progress card while they move, red if one fails.
 
-## Screenshots
+<p align="center">
+  <img src="assets/readme/transfer-card.png" width="420" alt="The transfer card">
+</p>
+
+### AI agents and Ask AI
+
+<p align="center">
+  <img src="assets/readme/ai-agents.png" width="860" alt="The AI agents page">
+</p>
+
+Agents found on your machine open in the folder you are in, in a named tab. On a server, the agent reaches the provider through a tunnel and sees only a throw-away token. **Ask AI** (command palette) turns a few words into a command typed at your prompt (never run for you) or answers a question; **Explain** and **Fix** read the last lines of the screen. Keys for Anthropic, OpenAI and OpenRouter (many models, some free) are kept in the vault.
+
+### Make it yours
 
 <p align="center">
   <img src="assets/readme/color-schemes.png" width="860" alt="Color schemes">
 </p>
 
 <p align="center">
-  <img src="assets/readme/ai-agents.png" width="860" alt="The AI agents page">
+  <img src="assets/readme/appearance.png" width="860" alt="The Appearance page">
 </p>
 
 <p align="center">
-  <img src="assets/readme/appearance.png" width="860" alt="The Appearance page">
+  <img src="assets/readme/hotkeys.png" width="860" alt="Hotkeys you record by pressing the keys">
 </p>
 
 The pictures are drawn by the real interface code without a display; the window shows scripted output, no shell runs in it. `GALLERY_OUT=assets/readme cargo test -p tessarum -- --ignored pictures_for_the_readme picture_of_the_window`.
@@ -127,7 +171,7 @@ Without a Mac: GitHub → Actions → **macOS app** → Run workflow; the `.dmg`
 | Copy / paste | Cmd+C / Cmd+V | Ctrl+Shift+C / Ctrl+Shift+V |
 | Scroll history | Shift+PageUp/PageDown | same |
 
-Tabs and panes are restored on start; run `tessarum --fresh` to ignore the saved session.
+Every shortcut can be changed in Settings, Hotkeys: click one and press the keys you want. Tabs and panes are restored on start; run `tessarum --fresh` to ignore the saved session.
 
 ## AI agents
 
@@ -264,7 +308,7 @@ Not measured yet: start to the first frame, window memory, drawing speed, and a 
 
 ## Releases
 
-On Linux, `cargo xtask deb` writes `dist/tessarum_<version>_<arch>.deb`. The `Release` workflow builds Windows and Linux (x86_64) and macOS (Apple silicon), runs the tests on each, and publishes the files with checksums as a GitHub release. Run it from the Actions tab with a version, or push a tag such as `v0.1.0`. Versions below 1.0 are marked as pre-releases.
+On Linux, `cargo xtask deb` writes `dist/tessarum_<version>_<arch>.deb`. The `Release` workflow builds Windows and Linux (x86_64) and macOS (Apple silicon), runs the tests on each, and publishes the files with checksums as a GitHub release. Run it from the Actions tab with a version, or push a tag such as `v0.1.0`. The newest release is marked Latest.
 
 ## License
 

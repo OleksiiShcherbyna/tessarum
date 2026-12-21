@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Review pass: shortcuts with the plus key are written and read correctly (`ctrl+plus`), the built-in shortcut table and the installed fonts are worked out once instead of on every redraw, the not-a-command hint reads only the last rows of the screen, and every public item and test module has a doc comment.
+- README redesigned with new pictures (ports window, transfer card, hotkeys, application page and the rest redrawn).
 - AI on the screen: an Explain and a Fix button in the connection bar and palette commands send the last lines of the screen to the model, which explains what happened or gives one command that fixes it. When the shell says a command was not found, a small hint offers the same, so a sentence typed by mistake (in any language) can become a command. Only these lines leave the computer, and only when you press the button.
 - Font: the Appearance page lists the installed fixed-width fonts (and well known ones such as Ubuntu or Arial) in a picker; any other name can still be typed.
 - The logo on the Application page no longer blinks (its image was being loaded again on every redraw).

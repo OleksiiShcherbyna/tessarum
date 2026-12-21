@@ -1,3 +1,4 @@
+//! Tests of the trz/tsz transfer protocol.
 use super::*;
 
 #[test]

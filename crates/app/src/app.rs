@@ -876,6 +876,11 @@ impl App {
         };
         app.load_recent();
         app.load_plugins();
+        // Reading the installed fonts takes a moment; do it now, off the UI thread, so the
+        // font picker opens at once.
+        std::thread::spawn(|| {
+            let _ = crate::fonts::installed();
+        });
         // Once, the first time this version runs: six made-up servers in the group Devops, so
         // the sidebar shows groups. A marker file keeps them from coming back after deleting.
         #[cfg(not(test))]
@@ -5740,10 +5745,9 @@ impl App {
                 && self.ask_ai.is_none()
                 && self.ai_answer.is_none()
                 && !self.settings_active
-                && p.snapshot
-                    .text()
-                    .lines()
+                && (0..p.snapshot.rows)
                     .rev()
+                    .map(|row| p.snapshot.row_text(row))
                     .filter(|l| !l.trim().is_empty())
                     .take(4)
                     .any(|l| l.contains("command not found") || l.contains("not recognized as"))

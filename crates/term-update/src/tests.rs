@@ -1,3 +1,4 @@
+//! Tests of the update check.
 use ed25519_dalek::{Signer, SigningKey};
 
 use super::*;

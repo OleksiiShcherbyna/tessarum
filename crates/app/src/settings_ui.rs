@@ -851,6 +851,13 @@ fn logo_handle() -> iced::widget::image::Handle {
         .clone()
 }
 
+/// The built-in shortcuts, worked out once (the search through every key is not cheap).
+fn default_shortcuts(mac: bool) -> &'static std::collections::HashMap<Command, String> {
+    static DEFAULTS: std::sync::OnceLock<std::collections::HashMap<Command, String>> =
+        std::sync::OnceLock::new();
+    DEFAULTS.get_or_init(|| term_ui::keymap::default_specs(mac))
+}
+
 /// A small heading that groups the settings under it.
 fn group<'a>(title: &'static str) -> Element<'a, Msg> {
     container(
@@ -2352,7 +2359,7 @@ fn page_for<'a>(
         }
         Section::Hotkeys => {
             let mac = cfg!(target_os = "macos");
-            let defaults = term_ui::keymap::default_specs(mac);
+            let defaults = default_shortcuts(mac);
             let mut col = Column::new().spacing(12).push(
                 text(crate::i18n::tr(
                     "Click a shortcut, then press the keys you want. Escape cancels.",
@@ -3081,6 +3088,20 @@ mod picture_tests {
                 VaultInfo::Missing,
                 Extras::default(),
                 760.0,
+            ),
+            (
+                Section::Hotkeys,
+                "hotkeys",
+                VaultInfo::Missing,
+                Extras::default(),
+                640.0,
+            ),
+            (
+                Section::Application,
+                "application",
+                VaultInfo::Missing,
+                Extras::default(),
+                560.0,
             ),
         ];
         for (section, name, vault, extras, height) in shots {

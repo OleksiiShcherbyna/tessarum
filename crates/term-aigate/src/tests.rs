@@ -1,3 +1,4 @@
+//! Tests of the AI provider gate.
 use super::*;
 use tokio::io::duplex;
 use tokio::net::TcpListener;

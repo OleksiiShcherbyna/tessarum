@@ -26,6 +26,7 @@ impl CellMetrics {
         self
     }
 
+    /// Measures one cell of `font` at `font_size`: the grid is laid out in these cells.
     pub fn measure(font: Font, font_size: f32) -> Self {
         const SAMPLE: &str = "MMMMMMMMMMMMMMMMMMMM";
         let height = (font_size * 1.3).ceil();

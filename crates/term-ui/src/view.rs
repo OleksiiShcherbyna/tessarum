@@ -51,6 +51,7 @@ fn is_symbol(c: char) -> bool {
         && (('\u{e000}'..='\u{f8ff}').contains(&c) || ('\u{f0000}'..='\u{ffffd}').contains(&c))
 }
 
+/// The widget that draws one terminal pane and turns mouse and key events into messages.
 pub struct TerminalView<'a> {
     /// How opaque the screen's own background is (1 is solid).
     pub opacity: f32,
