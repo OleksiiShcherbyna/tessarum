@@ -72,6 +72,10 @@ pub struct Profile {
     /// password manager (`ssh` profiles). Empty: `SSH_AUTH_SOCK`, or the Windows agent and Pageant.
     #[serde(default)]
     pub identity_agent: Option<String>,
+    /// Let the server use your SSH agent while connected (`ssh -A`; `ssh` profiles). Off unless
+    /// you set it: whoever administers the server could then use your keys while you are on it.
+    #[serde(default)]
+    pub forward_agent: Option<bool>,
     /// Ports to forward, each `[bind:]listen:host:port` (`ssh` profiles).
     #[serde(default)]
     pub forwards: Vec<String>,
@@ -528,6 +532,7 @@ impl Profile {
             identity: Vec::new(),
             agent: None,
             identity_agent: None,
+            forward_agent: None,
             forwards: Vec::new(),
             device: None,
             baud: None,
@@ -564,6 +569,7 @@ impl Default for Config {
                 identity: Vec::new(),
                 agent: None,
                 identity_agent: None,
+                forward_agent: None,
                 forwards: Vec::new(),
                 device: None,
                 baud: None,

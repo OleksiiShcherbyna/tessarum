@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Agent forwarding (`ssh -A`), off unless a profile sets `forward_agent = true`: the server can then use your local agent while you are connected. The agent is never forwarded to jump hosts, and a server that opens an agent channel without being asked is refused.
+
 - Sync through a folder: set `sync_folder` in the config file to a folder that Dropbox, iCloud Drive, Syncthing or a share keeps in step, then use "Sync: send settings to the folder" and "Sync: get settings from the folder" in the palette. The settings, your colour schemes and the encrypted vault travel; saved tabs and host keys do not. A synced settings file is checked before it replaces yours, the old one is backed up, and a vault already in use is never replaced.
 
 - Session recording: "Start or stop recording" in the palette writes what the program prints to `recordings/<profile>-<time>.cast` (asciicast v2, owner-only file) and shows a Recording chip with Stop. What you type is never recorded, so passwords stay out of the file.

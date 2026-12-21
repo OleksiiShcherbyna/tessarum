@@ -1132,6 +1132,9 @@ impl App {
         if let Some(b) = cfg.agent {
             settings.insert("agent".into(), b.into());
         }
+        if let Some(b) = cfg.forward_agent {
+            settings.insert("forward_agent".into(), b.into());
+        }
         if let Some(a) = cfg.identity_agent.clone().filter(|a| !a.trim().is_empty()) {
             settings.insert("identity_agent".into(), a.into());
         }

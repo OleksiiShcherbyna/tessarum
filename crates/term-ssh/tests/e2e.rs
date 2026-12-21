@@ -290,6 +290,7 @@ fn target(port: u16, user: &str) -> Target {
         identities: vec![std::path::PathBuf::from("/nonexistent/key")],
         use_agent: false,
         identity_agent: None,
+        forward_agent: false,
         forwards: Vec::new(),
         password: None,
         key_passphrase: None,

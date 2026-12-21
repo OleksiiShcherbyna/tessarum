@@ -53,6 +53,9 @@ pub struct Target {
     pub use_agent: bool,
     /// Socket (Unix) or pipe (Windows) of the agent to ask instead of the default one.
     pub identity_agent: Option<PathBuf>,
+    /// Let the server use your agent while you are connected (`ssh -A`). Off by default: the
+    /// server's administrators can then sign in as you elsewhere for as long as you are connected.
+    pub forward_agent: bool,
     /// Local ports to forward once connected.
     pub forwards: Vec<Forward>,
     /// A password to use without asking (from the vault).
@@ -171,10 +174,62 @@ struct Client {
     store: HostStore,
     host: String,
     port: u16,
+    /// Agent forwarding is on: where the local agent is (`None` inside means the default one).
+    forward_agent: Option<Option<PathBuf>>,
+}
+
+/// Connects the server's agent channel to the local agent and copies bytes both ways until one
+/// side closes.
+async fn pump_agent(stream: russh::ChannelStream<client::Msg>, socket: Option<PathBuf>) {
+    let mut stream = stream;
+    #[cfg(unix)]
+    {
+        let path = socket.or_else(|| std::env::var_os("SSH_AUTH_SOCK").map(PathBuf::from));
+        let Some(path) = path else { return };
+        let Ok(mut agent) = tokio::net::UnixStream::connect(path).await else {
+            return;
+        };
+        let _ = tokio::io::copy_bidirectional(&mut stream, &mut agent).await;
+    }
+    #[cfg(windows)]
+    {
+        use tokio::net::windows::named_pipe::ClientOptions;
+        let path = socket.map_or_else(
+            || std::ffi::OsString::from(r"\\.\pipe\openssh-ssh-agent"),
+            |p| p.into_os_string(),
+        );
+        let Ok(mut agent) = ClientOptions::new().open(path) else {
+            return;
+        };
+        let _ = tokio::io::copy_bidirectional(&mut stream, &mut agent).await;
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = (&mut stream, socket);
+    }
 }
 
 impl Handler for Client {
     type Error = russh::Error;
+
+    async fn server_channel_open_agent_forward(
+        &mut self,
+        channel: russh::Channel<client::Msg>,
+        reply: russh::client::ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        // Only when the profile asked for forwarding; otherwise a server that opens one anyway is
+        // refused (dropping the handle rejects).
+        match &self.forward_agent {
+            Some(socket) => {
+                reply.accept().await;
+                let socket = socket.clone();
+                tokio::spawn(pump_agent(channel.into_stream(), socket));
+            }
+            None => drop(reply),
+        }
+        Ok(())
+    }
 
     async fn server_channel_open_forwarded_tcpip(
         &mut self,
@@ -775,6 +830,7 @@ fn open_session<'a>(
             store: store.clone(),
             host: target.host.clone(),
             port: target.port,
+            forward_agent: target.forward_agent.then(|| target.identity_agent.clone()),
         };
         let (mut session, jumps) = if let Some(jump) = &target.jump {
             io.note(&format!(
@@ -908,6 +964,10 @@ async fn run(
         )
         .await
         .map_err(|e| e.to_string())?;
+    if target.forward_agent {
+        // The server may refuse; the shell still works, just without the agent.
+        let _ = channel.agent_forward(false).await;
+    }
     match &target.command {
         Some(command) => channel
             .exec(true, command.as_str())

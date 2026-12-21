@@ -68,6 +68,11 @@ pub fn target_from(req: &OpenRequest) -> Result<Target> {
         Some(toml::Value::Boolean(b)) => *b,
         Some(_) => return Err(setting("agent", "expected true or false")),
     };
+    let forward_agent = match req.settings.get("forward_agent") {
+        None => false,
+        Some(toml::Value::Boolean(b)) => *b,
+        Some(_) => return Err(setting("forward_agent", "expected true or false")),
+    };
     let identity_agent = req
         .str("identity_agent")?
         .filter(|a| !a.trim().is_empty())
@@ -102,6 +107,7 @@ pub fn target_from(req: &OpenRequest) -> Result<Target> {
         identities,
         use_agent,
         identity_agent,
+        forward_agent,
         forwards,
         jump,
         command: req
@@ -143,6 +149,8 @@ fn jump_target(
         identities: identities.to_vec(),
         use_agent,
         identity_agent: identity_agent.cloned(),
+        // The agent is never forwarded to a jump host.
+        forward_agent: false,
         forwards: Vec::new(),
         password: None,
         key_passphrase: None,
@@ -214,6 +222,13 @@ mod tests {
         assert_eq!(t.jump.expect("jump").identity_agent, t.identity_agent);
         let none = target_from(&req("host = \"h\"\nuser = \"u\"")).expect("target");
         assert!(none.identity_agent.is_none());
+        assert!(!none.forward_agent, "forwarding is off unless asked for");
+        let on = target_from(&req(
+            "host = \"h\"\nuser = \"u\"\nforward_agent = true\njump = \"j\"",
+        ))
+        .expect("target");
+        assert!(on.forward_agent && !on.jump.expect("jump").forward_agent);
+        assert!(target_from(&req("host = \"h\"\nuser = \"u\"\nforward_agent = \"yes\"")).is_err());
     }
 
     #[test]
