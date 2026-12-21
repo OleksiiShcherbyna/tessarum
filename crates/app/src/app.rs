@@ -5516,6 +5516,135 @@ mod tests {
         assert_eq!(after, vec![ids[1], ids[2], ids[0]]);
     }
 
+    /// A connection that only ever says one thing, for pictures.
+    struct Script(std::sync::Mutex<std::collections::VecDeque<u8>>);
+
+    impl term_api::Transport for Script {
+        fn read(&self, buf: &mut [u8]) -> std::io::Result<usize> {
+            loop {
+                let mut q = self.0.lock().map_err(|_| std::io::Error::other("lock"))?;
+                if !q.is_empty() {
+                    let n = buf.len().min(q.len());
+                    for (dst, src) in buf.iter_mut().zip(q.drain(..n)) {
+                        *dst = src;
+                    }
+                    return Ok(n);
+                }
+                drop(q);
+                std::thread::sleep(std::time::Duration::from_secs(3600));
+            }
+        }
+        fn write_all(&self, _: &[u8]) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn resize(&self, _: u16, _: u16) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn close(&self) {}
+    }
+
+    /// Puts a screen that shows `script` into `pane`, sized for the rectangle it will fill.
+    fn show(app: &mut App, pane: PaneId, size: (u16, u16), script: &str) {
+        let scheme = app.settings.scheme_for("shell").clone();
+        let config = SessionConfig {
+            cols: size.0,
+            rows: size.1,
+            scrollback: 100,
+            palette: palette_of(&scheme, 1.0),
+            ..SessionConfig::default()
+        };
+        let transport = Arc::new(Script(std::sync::Mutex::new(
+            script.replace('\n', "\r\n").into_bytes().into(),
+        )));
+        let session = Session::with_transport(transport, &config).expect("session");
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        let snapshot = session.snapshot().expect("snapshot");
+        app.panes.insert(
+            pane,
+            Pane {
+                session: Arc::new(session),
+                snapshot,
+                selection: None,
+                profile: "shell".into(),
+                kind: "local".into(),
+                label: None,
+                ended: false,
+            },
+        );
+    }
+
+    /// The window as a picture, for the README: tabs, two panes, coloured output. The screens
+    /// are fed from a script, so no shell runs. `GALLERY_OUT=assets/readme cargo test -p tessarum
+    /// picture_of_the_window -- --ignored`.
+    #[test]
+    #[ignore = "writes files; run by hand"]
+    fn picture_of_the_window() {
+        use std::borrow::Cow;
+        let Some(out) = std::env::var_os("GALLERY_OUT") else {
+            return;
+        };
+        let (mut app, _) = App::boot();
+        app.window = Size::new(1280.0, 720.0);
+        // Boot opens a tab with a real shell; its screen is replaced below.
+        let first = app.workspace.active_pane().expect("first pane");
+        for name in ["shell", "api", "prod (ssh)", "Claude Code"] {
+            app.workspace.open_tab(name);
+        }
+        app.workspace.rename_tab(0, Some("tessarum".into()));
+        app.workspace.activate(0);
+        let second = app.workspace.split_active(Split::Columns).expect("split");
+        let placed = app
+            .workspace
+            .active_tab()
+            .map(|t| t.root.layout(app.area(), 4.0))
+            .unwrap_or_default();
+        let grid = |id: PaneId, app: &App| {
+            placed
+                .iter()
+                .find(|(p, _)| *p == id)
+                .map(|(_, r)| app.metrics.grid_for(r.w, r.h))
+                .unwrap_or((80, 24))
+        };
+        let left = "\x1b[1;32mquix@tessarum\x1b[0m \x1b[1;34m~/tessarum\x1b[0m \x1b[35m(main)\x1b[0m $ cargo test --workspace\n\
+   \x1b[1;32mCompiling\x1b[0m term-aigate v0.0.1\n\
+   \x1b[1;32mCompiling\x1b[0m term-ssh v0.0.1\n\
+   \x1b[1;32mCompiling\x1b[0m tessarum v0.0.1\n\
+    \x1b[1;32mFinished\x1b[0m `test` profile in 14.2s\n\
+\x1b[2mrunning 6 tests\x1b[0m\n\
+test tests::the_token_is_swapped_for_the_key ... \x1b[32mok\x1b[0m\n\
+test tests::a_wrong_or_missing_token_is_refused ... \x1b[32mok\x1b[0m\n\
+test tests::bearer_tokens_work_and_the_body_follows ... \x1b[32mok\x1b[0m\n\
+test a_reverse_tunnel_brings_connections_to_this_side ... \x1b[32mok\x1b[0m\n\
+\n\
+test result: \x1b[32mok\x1b[0m. 6 passed; 0 failed\n\
+\x1b[1;32mquix@tessarum\x1b[0m \x1b[1;34m~/tessarum\x1b[0m \x1b[35m(main)\x1b[0m $ \x1b[7m \x1b[0m";
+        let right = "\x1b[1;32mquix@tessarum\x1b[0m \x1b[1;34m~/tessarum\x1b[0m \x1b[35m(main)\x1b[0m $ git log --oneline -5\n\
+\x1b[33m05fe8bb\x1b[0m Agents over SSH: reverse tunnel\n\
+\x1b[33m6c349e7\x1b[0m README rewritten with pictures\n\
+\x1b[33m9e5e50e\x1b[0m AI agents page: API keys in the vault\n\
+\x1b[33m9b083da\x1b[0m Grab cursor on tabs\n\
+\x1b[33mbb428b6\x1b[0m Powerline and Nerd Font glyphs\n\
+\x1b[1;32mquix@tessarum\x1b[0m \x1b[1;34m~/tessarum\x1b[0m \x1b[35m(main)\x1b[0m $ ls --color\n\
+\x1b[1;34massets\x1b[0m  \x1b[1;34mcrates\x1b[0m  \x1b[1;34mpackaging\x1b[0m  Cargo.toml  README.md\n\
+\x1b[1;32mquix@tessarum\x1b[0m \x1b[1;34m~/tessarum\x1b[0m \x1b[35m(main)\x1b[0m $ ";
+        let (g1, g2) = (grid(first, &app), grid(second, &app));
+        show(&mut app, first, g1, left);
+        show(&mut app, second, g2, right);
+        let font = include_bytes!("../assets/fonts/SourceSans3-Variable.ttf").as_slice();
+        let symbols = include_bytes!("../assets/fonts/SymbolsNerdFontMono-Regular.ttf").as_slice();
+        let settings = iced::Settings {
+            fonts: vec![Cow::Borrowed(font), Cow::Borrowed(symbols)],
+            default_font: Font::with_name("Source Sans 3"),
+            ..iced::Settings::default()
+        };
+        let mut ui = iced_test::Simulator::with_size(settings, app.window, app.view());
+        let shot = ui.snapshot(&app.theme()).expect("draw");
+        let path = std::path::Path::new(&out).join("window");
+        assert!(shot.matches_image(&path).expect("write"));
+        let written = path.with_file_name("window-tiny-skia.png");
+        let _ = std::fs::rename(written, path.with_extension("png"));
+    }
+
     /// `cargo test -p tessarum --release view_cost -- --ignored --nocapture`
     #[test]
     #[ignore = "measurement"]

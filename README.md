@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/readme/color-schemes.png" width="860" alt="Color schemes in Tessarum settings">
+  <img src="assets/readme/window.png" width="860" alt="The Tessarum window: tabs and two panes">
 </p>
 
 > **Status: early.** The terminal, tabs and panes, SSH, SFTP, telnet, serial, the vault, themes and plugins work. It is built and tested on Linux, and the window is checked by hand on macOS; releases are not published yet. Targets: cold start under 150 ms, under 80 MB with one tab, input latency under 16 ms.
@@ -39,6 +39,10 @@
 ## Screenshots
 
 <p align="center">
+  <img src="assets/readme/color-schemes.png" width="860" alt="Color schemes">
+</p>
+
+<p align="center">
   <img src="assets/readme/ai-agents.png" width="860" alt="The AI agents page">
 </p>
 
@@ -46,7 +50,7 @@
   <img src="assets/readme/appearance.png" width="860" alt="The Appearance page">
 </p>
 
-The pictures are drawn by the real interface code without a display: `GALLERY_OUT=assets/readme cargo test -p tessarum pictures_for_the_readme -- --ignored`.
+The pictures are drawn by the real interface code without a display; the window shows scripted output, no shell runs in it. `GALLERY_OUT=assets/readme cargo test -p tessarum -- --ignored pictures_for_the_readme picture_of_the_window`.
 
 ## Quick start
 

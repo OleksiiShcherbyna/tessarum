@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A picture of the whole window (tabs, two panes, coloured output) is drawn by a test from scripted screens, for the README.
 - Agents on a server over SSH: the palette command "Agent here (this server)" starts an agent in the SSH pane. A stored API key stays on this computer: the server opens a loopback port (a reverse tunnel through the connection), the agent gets a throw-away token and that address, and the gate in `term-aigate` adds the real key and passes requests to the provider over TLS. `term-ssh` gained `SshTransport::add_tunnel` with a test against a real server connection.
 - README rewritten: a centred title, badges, highlights, pictures of the interface (drawn by the real widgets without a display, `assets/readme`), a quick start, and the agents section; the stale status line is fixed.
 - New crate `term-aigate`: a gate that checks a throw-away token, swaps it for the real API key and passes the request to the provider over TLS, streaming the answer back. Tested against a fake provider.
