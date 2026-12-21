@@ -15,6 +15,7 @@ mod ports_panel;
 mod profile_form;
 mod settings_ui;
 mod sftp_panel;
+mod switch;
 mod tokens;
 
 fn main() -> iced::Result {

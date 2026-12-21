@@ -208,6 +208,11 @@ pub struct Terminal {
     pub zmodem: bool,
     /// Space between the window edge and the text of a pane, in points (0 to 48).
     pub padding: u32,
+    /// Mark a tab with a dot when a program in it rings the bell while you are elsewhere.
+    pub bell: bool,
+    /// Ask the system to flash the taskbar or bounce the dock icon when the bell rings and the
+    /// window is not in front.
+    pub flash_taskbar: bool,
 }
 
 impl Default for Terminal {
@@ -224,6 +229,8 @@ impl Default for Terminal {
             paste_newlines_as_spaces: false,
             zmodem: true,
             padding: 12,
+            bell: true,
+            flash_taskbar: false,
         }
     }
 }
@@ -258,6 +265,10 @@ pub struct Window {
     /// Width of tabs on a horizontal strip: `fill` (share the strip), `fixed` or `dynamic` (fit
     /// the title).
     pub tab_width: String,
+    /// Do not show the shortcut number (⌘1, ⌘2…) on tabs.
+    pub hide_tab_numbers: bool,
+    /// Do not show the close button on tabs (close with the shortcut or the menu).
+    pub hide_tab_close: bool,
     /// No longer used: the tabs always share one row with the window buttons. Kept so older
     /// settings files still load.
     pub native_titlebar: bool,
@@ -270,6 +281,8 @@ impl Default for Window {
             restore_session: None,
             status_bar: false,
             tab_width: "fill".into(),
+            hide_tab_numbers: false,
+            hide_tab_close: false,
             native_titlebar: false,
         }
     }
@@ -316,6 +329,9 @@ pub struct Config {
     pub default_profile: String,
     /// Saved profiles by name.
     pub profiles: BTreeMap<String, Profile>,
+    /// Groups made on the Profiles page, so an empty one stays until it gets connections.
+    #[serde(default)]
+    pub groups: Vec<String>,
     /// Shortcut overrides: command id to key (`"split.columns" = "ctrl+shift+d"`).
     pub keys: BTreeMap<String, String>,
     /// What each plugin may do, by plugin id.
@@ -533,6 +549,7 @@ impl Default for Config {
             window: Window::default(),
             default_profile: "shell".into(),
             profiles,
+            groups: Vec::new(),
             keys: BTreeMap::new(),
             plugins: BTreeMap::new(),
             vault: VaultSettings::default(),

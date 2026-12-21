@@ -109,6 +109,8 @@ impl Section {
     }
 }
 
+const REPO: &str = "https://github.com/OleksiiShcherbyna/tessarum";
+
 /// What the user can do on the page.
 #[derive(Debug, Clone)]
 pub enum Msg {
@@ -191,6 +193,10 @@ pub enum Msg {
     SchemeTab(bool),
     ThemeMode(String),
     StatusBar(bool),
+    HideTabNumbers(bool),
+    HideTabClose(bool),
+    Bell(bool),
+    FlashTaskbar(bool),
     Padding(String),
     TabWidth(String),
     ResetSection,
@@ -206,11 +212,33 @@ pub enum Msg {
     VaultExport,
     VaultImport,
     VaultDelete(String),
+    /// Start (Some) or stop (None) listening for a new shortcut for a command id.
+    HotkeyCapture(Option<String>),
+    /// Give a command this shortcut (id, spec).
+    HotkeySet(String, String),
+    /// Turn a command's shortcut off.
+    HotkeyOff(String),
+    /// Back to the built-in shortcut.
+    HotkeyReset(String),
+    /// Open one of the project's web pages in the browser.
+    OpenUrl(String),
+    /// Typing the name of a new group.
+    GroupName(String),
+    /// Make the group named in the box.
+    GroupAdd,
+    /// Remove a group; its connections go to the top level.
+    GroupDelete(String),
+    /// A new connection of a kind inside a group (group, kind).
+    ProfileNewIn(String, String),
 }
 
 /// Page state that is not part of the config.
 pub struct State {
     pub section: Section,
+    /// The command whose new shortcut is being typed on the Hotkeys page.
+    pub capturing: Option<String>,
+    /// The name typed for a new group.
+    pub group_name: String,
     pub raw: text_editor::Content,
     /// Why the raw text was not saved.
     pub raw_error: Option<String>,
@@ -287,6 +315,8 @@ impl State {
             ws_name: String::new(),
             ws_error: None,
             ai_keys: std::collections::BTreeMap::new(),
+            capturing: None,
+            group_name: String::new(),
             raw: text_editor::Content::with_text(config_text),
             raw_error: None,
             vault: VaultForm {
@@ -323,6 +353,10 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
     match msg {
         Msg::Scheme(s) => config.appearance.scheme = s.clone(),
         Msg::StatusBar(v) => config.window.status_bar = *v,
+        Msg::HideTabNumbers(v) => config.window.hide_tab_numbers = *v,
+        Msg::HideTabClose(v) => config.window.hide_tab_close = *v,
+        Msg::Bell(v) => config.terminal.bell = *v,
+        Msg::FlashTaskbar(v) => config.terminal.flash_taskbar = *v,
         Msg::FontWeight(v) => config.appearance.font_weight = v.clone(),
         Msg::BoldWeight(v) => config.appearance.bold_weight = v.clone(),
         Msg::LinePadding(v) => {
@@ -359,7 +393,39 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         | Msg::WsDelete(_)
         | Msg::RevealConfig
         | Msg::SchemeTab(_)
+        | Msg::HotkeyCapture(_)
+        | Msg::OpenUrl(_)
+        | Msg::GroupName(_)
+        | Msg::ProfileNewIn(..)
         | Msg::Open(_) => {}
+        Msg::HotkeySet(id, spec) => {
+            // One shortcut, one command: whoever had it loses it.
+            let taken: Vec<String> = config
+                .keys
+                .iter()
+                .filter(|(k, v)| *k != id && v.eq_ignore_ascii_case(spec))
+                .map(|(k, _)| k.clone())
+                .collect();
+            for k in taken {
+                config.keys.insert(k, "none".to_string());
+            }
+            config.keys.insert(id.clone(), spec.clone());
+        }
+        Msg::GroupAdd => {}
+        Msg::GroupDelete(name) => {
+            config.groups.retain(|g| g != name);
+            for p in config.profiles.values_mut() {
+                if p.group.as_deref() == Some(name.as_str()) {
+                    p.group = None;
+                }
+            }
+        }
+        Msg::HotkeyOff(id) => {
+            config.keys.insert(id.clone(), "none".to_string());
+        }
+        Msg::HotkeyReset(id) => {
+            config.keys.remove(id);
+        }
         Msg::ThemeMode(m) => config.appearance.theme_mode = m.clone(),
         Msg::DefaultProfile(n) => config.default_profile = n.clone(),
         Msg::QcRemove(i) => {
@@ -557,6 +623,26 @@ pub const INDEX: &[(Section, &str, &str)] = &[
     ),
     (Section::Window, "Tab width", "tab_width fixed dynamic fill"),
     (Section::Window, "Status bar", "status_bar footer grid size"),
+    (
+        Section::Window,
+        "Hide tab numbers",
+        "hide_tab_numbers shortcut digits",
+    ),
+    (
+        Section::Window,
+        "Hide the close button on tabs",
+        "hide_tab_close cross x",
+    ),
+    (
+        Section::Terminal,
+        "Mark tabs when the bell rings",
+        "bell dot alert",
+    ),
+    (
+        Section::Terminal,
+        "Flash the taskbar on the bell",
+        "flash_taskbar dock bounce attention",
+    ),
     (Section::Vault, "Lock after", "autolock_minutes idle"),
     (
         Section::Vault,
@@ -739,37 +825,8 @@ const CATALOG: [(&str, &str, &str); 26] = [
     ),
 ];
 
-fn toggler<'a>(is_checked: bool) -> iced::widget::Toggler<'a, Msg> {
-    iced::widget::toggler(is_checked).style(|theme: &Theme, status| {
-        use iced::widget::toggler::Status;
-        let t = kit::tk(theme);
-        let on = matches!(
-            status,
-            Status::Active { is_toggled: true }
-                | Status::Hovered { is_toggled: true }
-                | Status::Disabled { is_toggled: true }
-        );
-        let hovered = matches!(status, Status::Hovered { .. });
-        iced::widget::toggler::Style {
-            background: Background::Color(if on {
-                if hovered { t.accent_hover } else { t.accent }
-            } else {
-                t.surface_4
-            }),
-            background_border_width: 1.0,
-            background_border_color: if on {
-                Color::TRANSPARENT
-            } else {
-                t.border_strong
-            },
-            foreground: Background::Color(if on { Color::WHITE } else { t.text_muted }),
-            foreground_border_width: 0.0,
-            foreground_border_color: Color::TRANSPARENT,
-            text_color: None,
-            border_radius: None,
-            padding_ratio: 0.14,
-        }
-    })
+fn toggler(is_checked: bool) -> crate::switch::Switch {
+    crate::switch::switch(is_checked)
 }
 
 /// A small heading that groups the settings under it.
@@ -1278,37 +1335,98 @@ fn page_for<'a>(
     preview: Preview,
     extras: &Extras,
 ) -> Element<'a, Msg> {
+    crate::switch::begin_page(state.section as u8);
     let a = &config.appearance;
     let t = &config.terminal;
     match state.section {
 
-        Section::Application => column![
-            column![
+        Section::Application => {
+            let link = |glyph: Icon, title: &'static str, hint: &'static str, url: &'static str| {
+                button(
+                    row![
+                        icon(glyph, 18.0).width(26).center().color(muted(fg)),
+                        column![
+                            text(crate::i18n::tr(title)).size(15),
+                            text(crate::i18n::tr(hint)).size(12).color(muted(fg)),
+                        ]
+                        .spacing(1),
+                    ]
+                    .spacing(10)
+                    .align_y(iced::Center),
+                )
+                .padding([6, 8])
+                .style(kit::ghost)
+                .on_press(Msg::OpenUrl(url.to_string()))
+            };
+            let about = column![
+                iced::widget::image(iced::widget::image::Handle::from_bytes(
+                    include_bytes!("../../../packaging/icon/icon-128.png").as_slice()
+                ))
+                .width(72)
+                .height(72),
                 text("Tessarum").size(34),
-                text(format!("Version {}", env!("CARGO_PKG_VERSION")))
+                text(format!("{} {}", crate::i18n::tr("Version"), env!("CARGO_PKG_VERSION")))
                     .size(13)
                     .color(muted(fg)),
-                text("Settings live in config.toml (Config file); the encrypted vault, known hosts and plugins sit next to it.")
-                    .size(12)
-                    .color(muted(fg)),
+                button(
+                    row![
+                        icon(Icon::Refresh, 13.0),
+                        text(crate::i18n::tr("Check for updates")).size(14)
+                    ]
+                    .spacing(8)
+                    .align_y(iced::Center),
+                )
+                .padding([8, 14])
+                .style(kit::secondary)
+                .on_press(Msg::OpenUrl(format!("{REPO}/releases/latest"))),
             ]
-            .spacing(4),
-            setting(
-                fg,
-                "Restore tabs on start",
-                "Reopen the tabs and panes from last time, in the same folders.",
-                toggler(config.window.restore_session != Some(false))
-                    .on_toggle(Msg::RestoreSession),
-            ),
-            setting(
-                fg,
-                "Reduce motion",
-                "Turn off animations.",
-                toggler(a.reduced_motion).on_toggle(Msg::ReducedMotion),
-            ),
-        ]
-        .spacing(12)
-        .into(),
+            .spacing(8);
+            let links = column![
+                link(
+                    Icon::Bug,
+                    "Report a problem",
+                    "Open the issue page on GitHub",
+                    "https://github.com/OleksiiShcherbyna/tessarum/issues/new",
+                ),
+                link(
+                    Icon::Github,
+                    "GitHub",
+                    "Source code",
+                    "https://github.com/OleksiiShcherbyna/tessarum",
+                ),
+                link(
+                    Icon::Book,
+                    "What's new",
+                    "See the changes in each release",
+                    "https://github.com/OleksiiShcherbyna/tessarum/releases",
+                ),
+            ]
+            .spacing(6);
+            column![
+                row![about.width(Fill), links.width(Fill)].spacing(24),
+                group("Application settings"),
+                setting(
+                    fg,
+                    "Restore tabs on start",
+                    "Reopen the tabs and panes from last time, in the same folders.",
+                    toggler(config.window.restore_session != Some(false))
+                        .on_toggle(Msg::RestoreSession),
+                ),
+                setting(
+                    fg,
+                    "Reduce motion",
+                    "Turn off animations.",
+                    toggler(a.reduced_motion).on_toggle(Msg::ReducedMotion),
+                ),
+                text(crate::i18n::tr(
+                    "Settings live in config.toml (Config file); the encrypted vault, known hosts and plugins sit next to it."
+                ))
+                .size(12)
+                .color(muted(fg)),
+            ]
+            .spacing(12)
+            .into()
+        }
         Section::Appearance => column![
             group("Colors"),
             setting(
@@ -1474,6 +1592,19 @@ fn page_for<'a>(
                     |s: String| Msg::Scrollback(s.parse().unwrap_or(100_000)),
                 )
                 .width(140),
+            ),
+            group("Bell"),
+            setting(
+                fg,
+                "Mark tabs when the bell rings",
+                "A dot on a tab whose program rang the bell while you were in another tab.",
+                toggler(t.bell).on_toggle(Msg::Bell),
+            ),
+            setting(
+                fg,
+                "Flash the taskbar on the bell",
+                "Asks the system to draw attention to the window when it is not in front.",
+                toggler(t.flash_taskbar).on_toggle(Msg::FlashTaskbar),
             ),
             group("Mouse and paste"),
             setting(
@@ -1895,39 +2026,55 @@ fn page_for<'a>(
             .spacing(14)
             .into()
         }
-        Section::Window => column![setting(
-            fg,
-            "Tab bar position",
-            "Where the tabs sit.",
-            pick_list(
-                vec![
-                    "top".to_string(),
-                    "bottom".into(),
-                    "left".into(),
-                    "right".into()
-                ],
-                Some(position_name(config.window.tab_position).to_string()),
-                Msg::TabPosition,
-            )
-            .width(140),
-        ),
-        setting(
-            fg,
-            "Tab width",
-            "fill shares the strip, fixed gives every tab the same width, dynamic fits the title.",
-            pick_list(
-                vec!["fill".to_string(), "fixed".into(), "dynamic".into()],
-                Some(config.window.tab_width.clone()),
-                Msg::TabWidth,
-            )
-            .width(140),
-        ),
-        setting(
-            fg,
-            "Status bar",
-            "A strip at the bottom with the profile, the connection and the size of the grid.",
-            toggler(config.window.status_bar).on_toggle(Msg::StatusBar),
-        )]
+        Section::Window => column![
+            group("Tabs"),
+            setting(
+                fg,
+                "Tab bar position",
+                "Where the tabs sit.",
+                pick_list(
+                    vec![
+                        "top".to_string(),
+                        "bottom".into(),
+                        "left".into(),
+                        "right".into()
+                    ],
+                    Some(position_name(config.window.tab_position).to_string()),
+                    Msg::TabPosition,
+                )
+                .width(140),
+            ),
+            setting(
+                fg,
+                "Tab width",
+                "fill shares the strip, fixed gives every tab the same width, dynamic fits the title.",
+                pick_list(
+                    vec!["fill".to_string(), "fixed".into(), "dynamic".into()],
+                    Some(config.window.tab_width.clone()),
+                    Msg::TabWidth,
+                )
+                .width(140),
+            ),
+            setting(
+                fg,
+                "Hide tab numbers",
+                "No shortcut digit on the tabs.",
+                toggler(config.window.hide_tab_numbers).on_toggle(Msg::HideTabNumbers),
+            ),
+            setting(
+                fg,
+                "Hide the close button on tabs",
+                "Close a tab with its shortcut or the tab menu.",
+                toggler(config.window.hide_tab_close).on_toggle(Msg::HideTabClose),
+            ),
+            group("Window"),
+            setting(
+                fg,
+                "Status bar",
+                "A strip at the bottom with the profile, the connection and the size of the grid.",
+                toggler(config.window.status_bar).on_toggle(Msg::StatusBar),
+            ),
+        ]
         .spacing(12)
         .into(),
         Section::Agents => {
@@ -2137,46 +2284,72 @@ fn page_for<'a>(
             col.into()
         }
         Section::Hotkeys => {
+            let mac = cfg!(target_os = "macos");
+            let defaults = term_ui::keymap::default_specs(mac);
             let mut col = Column::new().spacing(12).push(
-                text("Change a shortcut in the [keys] table of the config file, e.g. \"split.columns\" = \"ctrl+shift+d\". Use \"none\" to turn one off.")
-                    .size(12)
-                    .color(muted(fg)),
+                text(crate::i18n::tr(
+                    "Click a shortcut, then press the keys you want. Escape cancels.",
+                ))
+                .size(12)
+                .color(muted(fg)),
             );
-            let mut table = Column::new().push(
-                container(
-                    row![
-                        text(crate::i18n::tr("Command")).size(11).width(Fill),
-                        text(crate::i18n::tr("Id")).size(11).width(220),
-                        text(crate::i18n::tr("Shortcut")).size(11).width(150),
-                    ]
-                    .spacing(12),
-                )
-                .padding([10, 18])
-                .style(|theme: &Theme| iced::widget::container::Style {
-                    text_color: Some(kit::tk(theme).text_muted),
-                    ..iced::widget::container::Style::default()
-                }),
-            );
-            for (id, cmd) in Command::all() {
+            let mut table = Column::new();
+            for (n, (id, cmd)) in Command::all().into_iter().enumerate() {
                 let custom = config.keys.get(id).cloned();
-                let shortcut: Element<'a, Msg> = match custom {
-                    Some(k) => container(text(k).font(Font::MONOSPACE).size(12))
-                        .padding([2, 8])
-                        .style(kit::card_raised)
-                        .into(),
-                    None => text(crate::i18n::tr("default")).size(13).color(muted(fg)).into(),
+                let spec: Option<String> = match &custom {
+                    Some(k) if k.trim().is_empty() || k.eq_ignore_ascii_case("none") => None,
+                    Some(k) => Some(k.clone()),
+                    None => defaults.get(&cmd).cloned(),
                 };
-                table = table.push(kit::hline()).push(
+                let listening = state.capturing.as_deref() == Some(id);
+                let chip: Element<'a, Msg> = if listening {
+                    button(text(crate::i18n::tr("Press the keys…")).size(13))
+                        .padding([5, 12])
+                        .style(kit::primary)
+                        .on_press(Msg::HotkeyCapture(None))
+                        .into()
+                } else {
+                    let label = spec
+                        .as_deref()
+                        .map(|s| term_ui::keymap::pretty_spec(s, mac))
+                        .unwrap_or_else(|| crate::i18n::tr("Add…").to_string());
+                    let mut r = iced::widget::Row::new().spacing(6).align_y(iced::Center).push(
+                        button(text(label).size(13))
+                            .padding([5, 12])
+                            .style(if spec.is_some() { kit::secondary } else { kit::ghost })
+                            .on_press(Msg::HotkeyCapture(Some(id.to_string()))),
+                    );
+                    if spec.is_some() {
+                        r = r.push(
+                            button(icon(Icon::Close, 10.0).center())
+                                .padding(5)
+                                .style(kit::ghost)
+                                .on_press(Msg::HotkeyOff(id.to_string())),
+                        );
+                    }
+                    if custom.is_some() {
+                        r = r.push(
+                            button(text(crate::i18n::tr("Reset")).size(12))
+                                .padding([4, 8])
+                                .style(kit::ghost)
+                                .on_press(Msg::HotkeyReset(id.to_string())),
+                        );
+                    }
+                    r.into()
+                };
+                if n > 0 {
+                    table = table.push(kit::hline());
+                }
+                table = table.push(
                     container(
                         row![
-                            text(cmd.title()).size(14).width(Fill),
-                            text(id).font(Font::MONOSPACE).size(12).color(muted(fg)).width(220),
-                            container(shortcut).width(150),
+                            text(crate::i18n::tr(cmd.title())).size(14).width(Fill),
+                            chip,
                         ]
                         .spacing(12)
                         .align_y(iced::Center),
                     )
-                    .padding([9, 18]),
+                    .padding([8, 18]),
                 );
             }
             col = col.push(container(table).width(Fill).style(kit::card));
@@ -2195,11 +2368,31 @@ fn page_for<'a>(
             let badge = |kind: &str| -> Element<'a, Msg> {
                 kit::badge(kind.to_uppercase(), kit::Tone::Quiet)
             };
-            let group_title = |title: String| -> Element<'a, Msg> {
-                row![icon(Icon::Folder, 14.0).color(muted(fg)), text(title).size(15)]
+            // A group's title row: its name, then a menu for a new connection inside it and a
+            // button that removes the group (its connections stay, at the top level).
+            let group_title = |title: String, real: bool| -> Element<'a, Msg> {
+                let mut r = row![icon(Icon::Folder, 14.0).color(muted(fg)), text(title.clone()).size(15), container(text("")).width(Fill)]
                     .spacing(10)
-                    .align_y(iced::Center)
-                    .into()
+                    .align_y(iced::Center);
+                if real {
+                    let name = title.clone();
+                    r = r.push(
+                        pick_list(
+                            crate::profile_form::KINDS.map(String::from).to_vec(),
+                            None::<String>,
+                            move |k| Msg::ProfileNewIn(name.clone(), k),
+                        )
+                        .placeholder(format!("+ {}", crate::i18n::tr("Connection")))
+                        .width(150),
+                    );
+                    r = r.push(
+                        button(icon(Icon::Trash, 12.0).center())
+                            .padding(6)
+                            .style(kit::ghost)
+                            .on_press(Msg::GroupDelete(title)),
+                    );
+                }
+                r.into()
             };
             let item = |name: String, detail: String, kind: String, default: bool, edit: bool| -> Element<'a, Msg> {
                 let r = row![
@@ -2227,6 +2420,11 @@ fn page_for<'a>(
             // Profiles by group; the ones without a group come first.
             let mut groups: std::collections::BTreeMap<String, Vec<Element<'a, Msg>>> =
                 std::collections::BTreeMap::new();
+            if query.is_empty() {
+                for g in &config.groups {
+                    groups.entry(g.clone()).or_default();
+                }
+            }
             for (name, p) in &config.profiles {
                 let detail = p
                     .host
@@ -2278,6 +2476,21 @@ fn page_for<'a>(
             ]
             .spacing(10)
             .align_y(iced::Center);
+            let new_group = row![
+                text_input(crate::i18n::tr("New group name"), &state.group_name)
+                    .on_input(Msg::GroupName)
+                    .on_submit(Msg::GroupAdd)
+                    .padding([8, 12])
+                    .width(Fill),
+                button(text(crate::i18n::tr("Add group")).size(13))
+                    .padding([8, 14])
+                    .style(kit::secondary)
+                    .on_press_maybe(
+                        (!state.group_name.trim().is_empty()).then_some(Msg::GroupAdd)
+                    ),
+            ]
+            .spacing(10)
+            .align_y(iced::Center);
             let mut list = Column::new().spacing(6);
             let mut first = true;
             for (group, entries) in groups {
@@ -2288,9 +2501,9 @@ fn page_for<'a>(
                 let title = if group.is_empty() {
                     crate::i18n::tr("Profiles").to_string()
                 } else {
-                    group
+                    group.clone()
                 };
-                list = list.push(group_title(title));
+                list = list.push(group_title(title, !group.is_empty()));
                 for e in entries {
                     list = list.push(container(e).padding(iced::Padding::ZERO.left(24)));
                 }
@@ -2299,6 +2512,7 @@ fn page_for<'a>(
                 list = list.push(container(text("")).height(8));
                 list = list.push(group_title(
                     crate::i18n::tr("Imported from .ssh/config").into(),
+                    false,
                 ));
                 for e in imported {
                     list = list.push(container(e).padding(iced::Padding::ZERO.left(24)));
@@ -2307,6 +2521,7 @@ fn page_for<'a>(
             column![
                 container(top).padding([12, 18]).width(Fill).style(kit::card),
                 bar,
+                new_group,
                 container(list)
                     .padding(16)
                     .width(Fill)

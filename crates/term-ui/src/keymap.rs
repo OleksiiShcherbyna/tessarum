@@ -218,12 +218,16 @@ impl Command {
             Command::SelectTab(_) => "Go to tab",
             Command::MoveTabLeft => "Move tab left",
             Command::MoveTabRight => "Move tab right",
-            Command::FocusPane(_) => "Focus pane",
+            Command::FocusPane(Direction::Up) => "Focus pane above",
+            Command::FocusPane(Direction::Down) => "Focus pane below",
+            Command::FocusPane(Direction::Left) => "Focus pane to the left",
+            Command::FocusPane(Direction::Right) => "Focus pane to the right",
             Command::NextPane => "Next pane",
             Command::Find => "Find in scrollback",
             Command::Copy => "Copy",
             Command::Paste => "Paste",
-            Command::ScrollPage(_) => "Scroll page",
+            Command::ScrollPage(n) if n > 0 => "Scroll page up",
+            Command::ScrollPage(_) => "Scroll page down",
             Command::ScrollTop => "Scroll to top",
             Command::ScrollBottom => "Scroll to bottom",
             Command::ZoomIn => "Zoom in",
@@ -403,6 +407,173 @@ fn parse_key(name: &str) -> Result<ChordKey, String> {
     Ok(ChordKey::Named(named))
 }
 
+/// The text form (`ctrl+shift+d`) of a key press, as the `[keys]` table of the config spells it.
+/// `None` for a press of modifiers alone.
+pub fn chord_spec(key: &Key, m: Modifiers) -> Option<String> {
+    let name = match key {
+        Key::Character(c) => c.to_lowercase(),
+        Key::Named(n) => match n {
+            Named::Enter => "enter",
+            Named::Tab => "tab",
+            Named::Escape => "escape",
+            Named::Space => "space",
+            Named::Backspace => "backspace",
+            Named::Delete => "delete",
+            Named::Insert => "insert",
+            Named::Home => "home",
+            Named::End => "end",
+            Named::PageUp => "pageup",
+            Named::PageDown => "pagedown",
+            Named::ArrowUp => "up",
+            Named::ArrowDown => "down",
+            Named::ArrowLeft => "left",
+            Named::ArrowRight => "right",
+            Named::F1 => "f1",
+            Named::F2 => "f2",
+            Named::F3 => "f3",
+            Named::F4 => "f4",
+            Named::F5 => "f5",
+            Named::F6 => "f6",
+            Named::F7 => "f7",
+            Named::F8 => "f8",
+            Named::F9 => "f9",
+            Named::F10 => "f10",
+            Named::F11 => "f11",
+            Named::F12 => "f12",
+            _ => return None,
+        }
+        .to_string(),
+        _ => return None,
+    };
+    if name.is_empty() || name.trim().is_empty() && name != " " {
+        return None;
+    }
+    let name = if name == " " {
+        "space".to_string()
+    } else {
+        name
+    };
+    let mut parts = Vec::new();
+    if m.control() {
+        parts.push("ctrl");
+    }
+    if m.shift() {
+        parts.push("shift");
+    }
+    if m.alt() {
+        parts.push("alt");
+    }
+    if m.logo() {
+        parts.push("cmd");
+    }
+    parts.push(&name);
+    Some(parts.join("+"))
+}
+
+/// A shortcut as people read it: `Ctrl+Shift+D`, or `⌘⇧D` on a Mac.
+pub fn pretty_spec(spec: &str, mac: bool) -> String {
+    let mut out = Vec::new();
+    for part in spec.split('+') {
+        let p = part.trim().to_lowercase();
+        let shown = match (p.as_str(), mac) {
+            ("ctrl" | "control", true) => "⌃".to_string(),
+            ("shift", true) => "⇧".to_string(),
+            ("alt" | "option" | "opt", true) => "⌥".to_string(),
+            ("cmd" | "command" | "super" | "meta" | "win", true) => "⌘".to_string(),
+            ("ctrl" | "control", false) => "Ctrl".to_string(),
+            ("alt" | "option" | "opt", false) => "Alt".to_string(),
+            ("cmd" | "command" | "super" | "meta" | "win", false) => "Win".to_string(),
+            ("shift", false) => "Shift".to_string(),
+            ("pageup", _) => "PageUp".to_string(),
+            ("pagedown", _) => "PageDown".to_string(),
+            ("up", _) => "↑".to_string(),
+            ("down", _) => "↓".to_string(),
+            ("left", _) => "←".to_string(),
+            ("right", _) => "→".to_string(),
+            (other, _) => {
+                let mut c = other.chars();
+                match c.next() {
+                    Some(f) => f.to_uppercase().chain(c).collect(),
+                    None => String::new(),
+                }
+            }
+        };
+        out.push(shown);
+    }
+    if mac { out.concat() } else { out.join("+") }
+}
+
+/// The built-in shortcut of every command, found by asking [`lookup`] about the usual keys.
+pub fn default_specs(mac: bool) -> std::collections::HashMap<Command, String> {
+    let mut found: std::collections::HashMap<Command, String> = std::collections::HashMap::new();
+    let mut keys: Vec<Key> = ('a'..='z')
+        .chain('0'..='9')
+        .chain("[]{}-=+,./;'`\\<>".chars())
+        .flat_map(|c| {
+            let s = c.to_string();
+            [
+                Key::Character(s.clone().into()),
+                Key::Character(s.to_uppercase().into()),
+            ]
+        })
+        .collect();
+    keys.extend(
+        [
+            Named::Enter,
+            Named::Tab,
+            Named::Escape,
+            Named::Space,
+            Named::Backspace,
+            Named::Delete,
+            Named::Insert,
+            Named::Home,
+            Named::End,
+            Named::PageUp,
+            Named::PageDown,
+            Named::ArrowUp,
+            Named::ArrowDown,
+            Named::ArrowLeft,
+            Named::ArrowRight,
+            Named::F1,
+            Named::F2,
+            Named::F3,
+            Named::F4,
+            Named::F5,
+            Named::F6,
+            Named::F7,
+            Named::F8,
+            Named::F9,
+            Named::F10,
+            Named::F11,
+            Named::F12,
+        ]
+        .map(Key::Named),
+    );
+    for key in &keys {
+        for bits in 0..16u8 {
+            let mut m = Modifiers::empty();
+            if bits & 1 != 0 {
+                m |= Modifiers::CTRL;
+            }
+            if bits & 2 != 0 {
+                m |= Modifiers::SHIFT;
+            }
+            if bits & 4 != 0 {
+                m |= Modifiers::ALT;
+            }
+            if bits & 8 != 0 {
+                m |= Modifiers::LOGO;
+            }
+            if let Some(cmd) = lookup(key, m, mac)
+                && let Some(spec) = chord_spec(key, m)
+            {
+                found.entry(cmd).or_insert(spec);
+            }
+        }
+    }
+    found
+}
+
 /// The default shortcuts plus the user's changes.
 #[derive(Debug, Clone, Default)]
 pub struct Bindings {
@@ -453,6 +624,21 @@ mod tests {
 
     fn ch(s: &str) -> Key {
         Key::Character(s.into())
+    }
+
+    #[test]
+    fn defaults_are_found_and_specs_round_trip() {
+        let d = default_specs(true);
+        assert_eq!(d.get(&Command::NewTab).map(String::as_str), Some("cmd+t"));
+        assert_eq!(pretty_spec("cmd+shift+d", true), "⌘⇧D");
+        assert_eq!(pretty_spec("ctrl+shift+d", false), "Ctrl+Shift+D");
+        let spec = chord_spec(&ch("D"), Modifiers::CTRL | Modifiers::SHIFT).unwrap_or_default();
+        assert_eq!(spec, "ctrl+shift+d");
+        assert!(Chord::parse(&spec).is_ok());
+        assert_eq!(
+            chord_spec(&Key::Named(Named::Shift), Modifiers::SHIFT),
+            None
+        );
     }
 
     #[test]

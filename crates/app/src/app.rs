@@ -156,6 +156,20 @@ fn profile_from_address(text: &str) -> Option<term_config::Profile> {
     })
 }
 
+/// Opens a web page in the default browser; nothing happens when there is none.
+fn open_url(url: &str) {
+    use std::process::Command;
+    #[cfg(target_os = "macos")]
+    let child = Command::new("open").arg(url).spawn();
+    #[cfg(target_os = "windows")]
+    let child = Command::new("cmd").args(["/c", "start", "", url]).spawn();
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let child = Command::new("xdg-open").arg(url).spawn();
+    if let Err(e) = child {
+        tracing::warn!("cannot open the browser: {e}");
+    }
+}
+
 /// Shows a file in the system's file manager. A missing file manager is not an error worth a
 /// dialog: nothing happens.
 fn reveal_in_file_manager(path: &std::path::Path) {
@@ -291,6 +305,8 @@ enum Msg {
     PickerMove(i32),
     SidebarToggle,
     SidebarHover(bool),
+    /// A key press while a shortcut is being recorded on the Hotkeys page.
+    HotkeyKey(keyboard::Key, keyboard::Modifiers),
     /// Where the pointer is while the servers sidebar is open by hovering: the sidebar closes
     /// once the pointer is outside it, whatever the widgets reported.
     SidebarPointer(Point),
@@ -665,6 +681,8 @@ struct App {
     picker_sel: usize,
     /// The servers sidebar stays open (otherwise it slides out when the pointer is at the left edge).
     sidebar_pinned: bool,
+    /// A settings switch was just pressed: run frames until its knob has arrived.
+    switch_kick: bool,
     sidebar_hover: bool,
     sidebar_filter: String,
     /// Profiles opened lately, newest first.
@@ -798,6 +816,7 @@ impl App {
             agent_tunnels: std::collections::HashMap::new(),
             picker_sel: 0,
             sidebar_pinned: false,
+            switch_kick: false,
             sidebar_hover: false,
             sidebar_filter: String::new(),
             recent: Vec::new(),
@@ -1609,8 +1628,16 @@ impl App {
                     .active_tab()
                     .is_some_and(|t| t.root.panes().contains(&pane))
                     && !self.settings_active;
-                if !visible {
+                if !visible && self.settings.config.terminal.bell {
                     self.alerts.insert(pane);
+                }
+                if self.settings.config.terminal.flash_taskbar {
+                    return window::oldest().and_then(|id| {
+                        window::request_user_attention(
+                            id,
+                            Some(window::UserAttention::Informational),
+                        )
+                    });
                 }
             }
             Msg::Session(pane, SessionEvent::Zmodem(term_core::ZmodemEvent::Finished(text))) => {
@@ -1730,7 +1757,11 @@ impl App {
                     .map_or(Duration::from_millis(16), |t| now - t);
                 self.last_frame = Some(now);
                 self.anim.step(dt);
-                if !self.anim.active() {
+                crate::switch::step(dt);
+                if !crate::switch::active() {
+                    self.switch_kick = false;
+                }
+                if !self.anim.active() && !self.switch_kick {
                     self.last_frame = None;
                 }
                 let dirty: Vec<PaneId> = self.dirty.iter().copied().collect();
@@ -1992,6 +2023,7 @@ impl App {
                 self.settings_active = false;
             }
             Msg::Settings(m) => {
+                self.switch_kick = true;
                 if let Some(task) = self.on_agent_message(&m) {
                     return task;
                 }
@@ -2074,6 +2106,21 @@ impl App {
             }
             Msg::SidebarToggle => self.sidebar_pinned = !self.sidebar_pinned,
             Msg::SidebarHover(on) => self.sidebar_hover = on,
+            Msg::HotkeyKey(key, mods) => {
+                let id = self.settings_page.as_mut().and_then(|p| p.capturing.take());
+                if let Some(id) = id {
+                    if matches!(key, keyboard::Key::Named(keyboard::key::Named::Escape)) {
+                        return Task::none();
+                    }
+                    if let Some(spec) = term_ui::keymap::chord_spec(&key, mods) {
+                        return self.update(Msg::Settings(settings_ui::Msg::HotkeySet(id, spec)));
+                    }
+                    // Only modifiers so far: keep listening.
+                    if let Some(p) = self.settings_page.as_mut() {
+                        p.capturing = Some(id);
+                    }
+                }
+            }
             Msg::SidebarPointer(p) => {
                 if p.x > SIDEBAR_W || p.y < TAB_BAR {
                     self.sidebar_hover = false;
@@ -2258,6 +2305,41 @@ impl App {
             }
             S::ProfileFilter(t) => {
                 page.profile_filter = t.clone();
+                return;
+            }
+            S::GroupName(t) => {
+                page.group_name = t.clone();
+                return;
+            }
+            S::GroupAdd => {
+                let name = page.group_name.trim().to_string();
+                page.group_name.clear();
+                let cfg = &mut self.settings.config;
+                let known = cfg.groups.contains(&name)
+                    || cfg
+                        .profiles
+                        .values()
+                        .any(|p| p.group.as_deref() == Some(name.as_str()));
+                if !name.is_empty() && !known {
+                    cfg.groups.push(name);
+                    self.save_config();
+                }
+                return;
+            }
+            S::ProfileNewIn(group, kind) => {
+                let mut form = crate::profile_form::ProfileForm::new(kind);
+                form.group = group.clone();
+                page.profile_form = Some(form);
+                return;
+            }
+            S::OpenUrl(url) => {
+                if url.starts_with("https://github.com/OleksiiShcherbyna/tessarum") {
+                    open_url(url);
+                }
+                return;
+            }
+            S::HotkeyCapture(id) => {
+                page.capturing = id.clone();
                 return;
             }
             S::Open(s) => {
@@ -4503,7 +4585,10 @@ impl App {
             let mut label = Row::new().spacing(8).align_y(iced::Center);
             // On macOS the number is shown at the right end as the shortcut (`⌘1`), as a
             // terminal's tabs do; elsewhere it stays at the left.
-            let hint = cfg!(target_os = "macos") && !vertical && i < 9;
+            let hint = cfg!(target_os = "macos")
+                && !vertical
+                && i < 9
+                && !self.settings.config.window.hide_tab_numbers;
             if !hint {
                 label = label.push(
                     text(format!("{}", i + 1))
@@ -4593,7 +4678,7 @@ impl App {
                 let mut controls = Row::new()
                     .spacing(2)
                     .push(tiny(Icon::Dots, Msg::TabMenu(i)));
-                if !tab.pinned {
+                if !tab.pinned && !self.settings.config.window.hide_tab_close {
                     controls = controls.push(tiny(Icon::Close, Msg::CloseTab(i)));
                 }
                 layers.push(
@@ -5736,7 +5821,7 @@ impl App {
         ];
         // Frames tick only while some pane has output waiting to be drawn; an idle window
         // does no work at all.
-        if !self.dirty.is_empty() || self.anim.active() {
+        if !self.dirty.is_empty() || self.anim.active() || self.switch_kick {
             subs.push(window::frames().map(Msg::Frame));
         }
         subs.push(iced::event::listen_with(|event, _, _| match event {
@@ -5765,6 +5850,18 @@ impl App {
         }
         if self.settings.config.terminal.cursor_blink {
             subs.push(iced::time::every(Duration::from_millis(530)).map(|_| Msg::Blink));
+        }
+        if self
+            .settings_page
+            .as_ref()
+            .is_some_and(|p| p.capturing.is_some())
+        {
+            subs.push(iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+                    Some(Msg::HotkeyKey(key, modifiers))
+                }
+                _ => None,
+            }));
         }
         if self.sidebar_hover && !self.sidebar_pinned {
             // While the sidebar is open only because the pointer is on it, watch the pointer

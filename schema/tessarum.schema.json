@@ -52,6 +52,14 @@
         "server_load": false
       }
     },
+    "groups": {
+      "description": "Groups made on the Profiles page, so an empty one stays until it gets connections.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
     "highlight": {
       "description": "Rules that recolour matching text on the screen (`[[highlight]]` in the file).",
       "type": "array",
@@ -124,9 +132,11 @@
       "description": "Terminal behaviour.",
       "$ref": "#/$defs/Terminal",
       "default": {
+        "bell": true,
         "copy_on_select": false,
         "cursor": "program",
         "cursor_blink": false,
+        "flash_taskbar": false,
         "padding": 12,
         "paste_newlines_as_spaces": false,
         "paste_warnings": true,
@@ -156,6 +166,8 @@
       "description": "Window behaviour.",
       "$ref": "#/$defs/Window",
       "default": {
+        "hide_tab_close": false,
+        "hide_tab_numbers": false,
         "native_titlebar": false,
         "restore_session": null,
         "status_bar": false,
@@ -670,6 +682,11 @@
       "description": "Terminal behaviour.",
       "type": "object",
       "properties": {
+        "bell": {
+          "description": "Mark a tab with a dot when a program in it rings the bell while you are elsewhere.",
+          "type": "boolean",
+          "default": true
+        },
         "copy_on_select": {
           "description": "Copy the selection as soon as the mouse is released.",
           "type": "boolean",
@@ -682,6 +699,11 @@
         },
         "cursor_blink": {
           "description": "Blink the cursor in the focused pane.",
+          "type": "boolean",
+          "default": false
+        },
+        "flash_taskbar": {
+          "description": "Ask the system to flash the taskbar or bounce the dock icon when the bell rings and the\nwindow is not in front.",
           "type": "boolean",
           "default": false
         },
@@ -755,6 +777,16 @@
       "description": "Window behaviour.",
       "type": "object",
       "properties": {
+        "hide_tab_close": {
+          "description": "Do not show the close button on tabs (close with the shortcut or the menu).",
+          "type": "boolean",
+          "default": false
+        },
+        "hide_tab_numbers": {
+          "description": "Do not show the shortcut number (⌘1, ⌘2…) on tabs.",
+          "type": "boolean",
+          "default": false
+        },
         "native_titlebar": {
           "description": "No longer used: the tabs always share one row with the window buttons. Kept so older\nsettings files still load.",
           "type": "boolean",

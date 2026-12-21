@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Profiles: you can make groups (a name and Add group), open a new connection of any kind inside a group, and delete a group (its connections move to the top level). Empty groups are kept in the `groups` list of the settings file.
+- Hotkeys: every command shows its current shortcut; click it and press the keys to change it, the cross turns it off, Reset brings back the built-in one. A shortcut given to one command is taken from another.
+- Window: tabs and window headings; options to hide the tab numbers and the tab close button. Terminal: bell marks on tabs can be turned off, and the taskbar or dock can be asked for attention on the bell.
+- 19 more colour schemes (light and dark): Tokyo Night Storm and Day, Rose Pine Moon and Dawn, One Light, Ayu Mirage and Light, Palenight, Synthwave 84, Cobalt2, Zenburn, Oceanic Next, Horizon, Nightfox, Everforest Light, Iceberg, Poimandres, Tomorrow Night, Snazzy.
+- Application page: logo, version, Check for updates, links to report a problem, the source and the release notes.
+- Switches in the settings glide: the knob slides and the track changes colour.
+
 ## 0.1.1 (2026-12-21)
 
 - The servers sidebar that opens when the pointer is on the left edge now closes by watching the pointer itself (off the sidebar, or out of the window), instead of relying on the widget's enter and exit events, which could leave it stuck open.
