@@ -3471,10 +3471,6 @@ impl App {
                     &self.problems,
                     &vault_info,
                     settings_ui::Colors {
-                        chrome: Color {
-                            a: 1.0,
-                            ..look.chrome
-                        },
                         bg: Color { a: 1.0, ..look.bg },
                         fg,
                         preview: {

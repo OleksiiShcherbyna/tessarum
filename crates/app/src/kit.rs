@@ -24,7 +24,7 @@ fn fade(c: Color, a: f32) -> Color {
 
 /// A button. Primary unless a style says otherwise.
 pub fn button<'a, M: Clone + 'a>(content: impl Into<Element<'a, M>>) -> Button<'a, M> {
-    iced_button(content).padding([8, 16]).style(primary)
+    iced_button(content).padding([6, 14]).style(primary)
 }
 
 /// The main action of a page or form: filled with the accent.
@@ -115,8 +115,8 @@ pub fn danger(theme: &Theme, status: iced_button::Status) -> iced_button::Style 
 /// A text field.
 pub fn text_input<'a, M: Clone + 'a>(placeholder: &str, value: &str) -> TextInput<'a, M> {
     iced_text_input(placeholder, value)
-        .padding([8, 12])
-        .size(14)
+        .padding([6, 10])
+        .size(13)
         .style(input)
 }
 
@@ -160,8 +160,8 @@ where
     M: Clone,
 {
     iced_pick_list(options, selected, on_selected)
-        .padding([8, 12])
-        .text_size(14)
+        .padding([6, 10])
+        .text_size(13)
         .style(list)
         .menu_style(menu)
 }
@@ -207,17 +207,10 @@ fn menu(theme: &Theme) -> iced::overlay::menu::Style {
 }
 
 /// A raised row or panel of the page.
-pub fn card(theme: &Theme) -> container::Style {
-    let t = tk(theme);
-    container::Style {
-        background: Some(Background::Color(t.surface_1)),
-        border: Border {
-            color: t.border_default,
-            width: 1.0,
-            radius: radius::LG.into(),
-        },
-        ..container::Style::default()
-    }
+pub fn card(_theme: &Theme) -> container::Style {
+    // No panel and no frame: content sits on the page itself and is told apart by spacing
+    // and thin lines, the way the system settings of the desktops do it.
+    container::Style::default()
 }
 
 /// The same panel, a step lighter, for a card inside a card or something that is chosen.

@@ -643,11 +643,12 @@ fn group<'a>(title: &'static str) -> Element<'a, Msg> {
                 color: Some(kit::tk(theme).text_muted),
             }),
     )
-    .padding(iced::Padding::ZERO.top(20).bottom(2).left(4))
+    .padding(iced::Padding::ZERO.top(24).bottom(4))
     .into()
 }
 
-/// One setting as a card: title and hint on the left, the control on the right.
+/// One setting as a flat row with a line under it: title and hint on the left, the control on
+/// the right.
 fn setting<'a>(
     fg: Color,
     title: &'a str,
@@ -657,18 +658,25 @@ fn setting<'a>(
     let mut label = Column::new()
         .spacing(4)
         .width(Fill)
-        .push(text(title).size(15));
+        .push(text(title).size(14));
     if !hint.is_empty() {
-        label = label.push(text(hint).size(12).color(muted(fg)));
+        label = label.push(
+            text(hint)
+                .size(12)
+                .color(muted(fg))
+                .width(Length::FillPortion(1)),
+        );
     }
-    container(
-        row![label, container(control.into()).align_right(Length::Shrink)]
-            .spacing(24)
-            .align_y(iced::Center),
-    )
-    .padding([14, 18])
-    .width(Fill)
-    .style(kit::card)
+    column![
+        container(
+            row![label, container(control.into()).align_right(Length::Shrink)]
+                .spacing(24)
+                .align_y(iced::Center),
+        )
+        .padding([11, 0])
+        .width(Fill),
+        kit::hline(),
+    ]
     .into()
 }
 
@@ -694,7 +702,6 @@ fn stepper<'a>(label: String, down: Msg, up: Msg) -> Element<'a, Msg> {
 /// The three colours the page is drawn with: sidebar, page and text.
 #[derive(Clone, Copy)]
 pub struct Colors {
-    pub chrome: Color,
     pub bg: Color,
     pub fg: Color,
     /// The scheme in use, for the preview.
@@ -823,7 +830,7 @@ fn scheme_preview<'a>(p: Preview) -> Element<'a, Msg> {
         .into()
 }
 
-/// Draws the whole page. `chrome` is the sidebar colour, `bg` the page colour.
+/// Draws the whole page. `bg` is the colour of the page and of the sidebar.
 pub fn view<'a>(
     state: &'a State,
     config: &'a Config,
@@ -833,13 +840,8 @@ pub fn view<'a>(
     colors: Colors,
     extras: &Extras,
 ) -> Element<'a, Msg> {
-    let Colors {
-        chrome,
-        bg,
-        fg,
-        preview,
-    } = colors;
-    let mut nav = Column::new().spacing(2).padding([20, 12]).width(236);
+    let Colors { bg, fg, preview } = colors;
+    let mut nav = Column::new().spacing(1).padding([16, 10]).width(208);
     nav = nav.push(
         text_input(crate::i18n::tr("Search settings"), &state.search)
             .on_input(Msg::Search)
@@ -860,13 +862,13 @@ pub fn view<'a>(
                 iced::widget::button(
                     row![
                         icon(s.icon(), 14.0).width(20).center(),
-                        text(s.title()).size(14)
+                        text(s.title()).size(13)
                     ]
-                    .spacing(12)
+                    .spacing(10)
                     .align_y(iced::Center),
                 )
                 .width(Fill)
-                .padding([8, 12])
+                .padding([6, 10])
                 .on_press(Msg::Section(*s))
                 .style(move |theme: &Theme, status| {
                     let t = kit::tk(theme);
@@ -906,11 +908,7 @@ pub fn view<'a>(
                 .scroller_width(0),
         )),
     )
-    .height(Fill)
-    .style(move |_| container::Style {
-        background: Some(Background::Color(chrome)),
-        ..container::Style::default()
-    });
+    .height(Fill);
     let found = search(&state.search);
     let page: Element<'a, Msg> = if state.search.trim().is_empty() {
         page_for(state, config, schemes, vault, fg, preview, extras)
@@ -942,10 +940,10 @@ pub fn view<'a>(
         }
         col.into()
     };
-    let mut content = Column::new().spacing(14).padding([32, 44]).push(
+    let mut content = Column::new().spacing(0).padding([28, 40]).push(
         column![
             row![
-                text(state.section.title()).size(28).width(Fill),
+                text(state.section.title()).size(22).width(Fill),
                 if matches!(
                     state.section,
                     Section::Appearance | Section::Terminal | Section::Window
@@ -960,7 +958,7 @@ pub fn view<'a>(
                 },
             ]
             .align_y(iced::Center),
-            container(kit::hline()).padding(iced::Padding::ZERO.top(14)),
+            container(kit::hline()).padding(iced::Padding::ZERO.top(12)),
         ]
         .spacing(0),
     );
@@ -971,7 +969,7 @@ pub fn view<'a>(
                 .color(crate::tokens::WARNING),
         );
     }
-    let content = content.push(page).max_width(760);
+    let content = content.push(page).max_width(720);
     let body: Element<'a, Msg> = if state.section == Section::ConfigFile {
         content.height(Fill).into()
     } else {
@@ -980,7 +978,7 @@ pub fn view<'a>(
     container(row![
         sidebar,
         kit::vline(),
-        container(body).width(Fill).height(Fill)
+        container(body).width(Fill).height(Fill).center_x(Fill)
     ])
     .width(Fill)
     .height(Fill)
@@ -1160,6 +1158,7 @@ fn page_for<'a>(
         .spacing(12)
         .into(),
         Section::Appearance => column![
+            group("Colors"),
             setting(
                 fg,
                 "Color scheme",
@@ -1184,6 +1183,7 @@ fn page_for<'a>(
                 )
                 .width(220),
             ),
+            group("Text"),
             setting(
                 fg,
                 "Font",
@@ -1202,6 +1202,7 @@ fn page_for<'a>(
                     Msg::FontSize(1.0)
                 ),
             ),
+            group("Window"),
             setting(
                 fg,
                 "Window transparency",
@@ -2465,7 +2466,6 @@ mod picture_tests {
             .unwrap_or(&builtin[0]);
         let ansi = sample.ansi.map(swatch);
         let colors = Colors {
-            chrome: t.surface_1,
             bg: t.surface_0,
             fg: t.text_primary,
             preview: Preview {
