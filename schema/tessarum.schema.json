@@ -756,7 +756,7 @@
       "type": "object",
       "properties": {
         "native_titlebar": {
-          "description": "macOS: use the system title bar above the tabs (two rows). By default the tabs share one\nrow with the window buttons; then the system treats the strip as a window handle, so tabs\ncannot be dragged.",
+          "description": "No longer used: the tabs always share one row with the window buttons. Kept so older\nsettings files still load.",
           "type": "boolean",
           "default": false
         },

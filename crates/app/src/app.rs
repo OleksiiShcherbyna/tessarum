@@ -42,8 +42,9 @@ const GAP: f32 = 8.0;
 /// Height of the strip above a connection pane.
 const CONN_BAR: f32 = 30.0;
 /// Space the macOS traffic lights take at the left of the merged title bar.
-/// Set at start-up from the settings: the system title bar is used (macOS).
-static NATIVE_TITLEBAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// Always off: the tabs share one row with the window buttons (macOS). Kept as a switch for
+/// the code that depends on it.
+static NATIVE_TITLEBAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// macOS, tabs in the title bar: lets the system move the window by a press in the strip (the
 /// pointer is on empty space) or not (it is on a tab, which must get the press to be dragged).
@@ -165,12 +166,6 @@ fn reveal_in_file_manager(path: &std::path::Path) {
 }
 
 pub fn run() -> iced::Result {
-    if let Some(c) = startup_config() {
-        NATIVE_TITLEBAR.store(
-            c.window.native_titlebar,
-            std::sync::atomic::Ordering::Relaxed,
-        );
-    }
     iced::application(App::boot, App::update, App::view)
         .title(App::title)
         .subscription(App::subscription)
@@ -4280,13 +4275,18 @@ impl App {
             let hovered = self.hover_tab == Some(i);
             let title: String = tab.shown_title().chars().take(40).collect();
             let mut label = Row::new().spacing(8).align_y(iced::Center);
-            label = label.push(
-                text(format!("{}", i + 1))
-                    .size(12)
-                    .color(dim)
-                    .width(18)
-                    .center(),
-            );
+            // On macOS the number is shown at the right end as the shortcut (`⌘1`), as a
+            // terminal's tabs do; elsewhere it stays at the left.
+            let hint = cfg!(target_os = "macos") && !vertical && i < 9;
+            if !hint {
+                label = label.push(
+                    text(format!("{}", i + 1))
+                        .size(12)
+                        .color(dim)
+                        .width(18)
+                        .center(),
+                );
+            }
             if tab.pinned {
                 label = label.push(icon(Icon::Pin, 11.0).color(dim));
             }
@@ -4353,6 +4353,16 @@ impl App {
                     .into()
             };
             let mut layers: Vec<Element<'_, Msg>> = vec![title_text.into()];
+            if hint && !hovered {
+                layers.push(
+                    container(text(format!("\u{2318}{}", i + 1)).size(12).color(dim))
+                        .width(Fill)
+                        .height(Fill)
+                        .align_right(Fill)
+                        .center_y(Fill)
+                        .into(),
+                );
+            }
             if hovered {
                 let mut controls = Row::new()
                     .spacing(2)
