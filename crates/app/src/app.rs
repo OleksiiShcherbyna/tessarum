@@ -278,6 +278,10 @@ enum Msg {
     AskGo,
     AskAnswer(PaneId, bool, Result<String, String>),
     CloseAnswer,
+    /// A click outside an open menu or box.
+    Dismiss,
+    /// A press that only has to be swallowed (on a window, so it does not reach the backdrop).
+    Noop,
     RenameDone,
     ZsendInput(String),
     ZsendDone,
@@ -1903,6 +1907,15 @@ impl App {
                 }
             }
             Msg::CloseAnswer => self.ai_answer = None,
+            Msg::Noop => {}
+            Msg::Dismiss => {
+                self.profile_menu = false;
+                self.tab_menu = None;
+                self.rename = None;
+                self.ask_ai = None;
+                self.ai_answer = None;
+                self.palette = None;
+            }
             Msg::RenameInput(t) => {
                 if let Some(r) = &mut self.rename {
                     r.text = t;
@@ -4371,6 +4384,20 @@ impl App {
                 .into(),
             );
         }
+        if self.profile_menu
+            || self.tab_menu.is_some()
+            || self.rename.is_some()
+            || self.ask_ai.is_some()
+            || self.ai_answer.is_some()
+            || self.palette.is_some()
+        {
+            // A click anywhere outside the open box closes it.
+            layers.push(
+                mouse_area(container(text("")).width(Fill).height(Fill))
+                    .on_press(Msg::Dismiss)
+                    .into(),
+            );
+        }
         if self.profile_menu {
             layers.push(self.profile_menu_view());
         }
@@ -5695,12 +5722,22 @@ impl App {
                             .map(term_ssh::SshTransport::forwards)
                     })
                     .unwrap_or_default();
-                layers.push(
-                    pin(container(
-                        ports_panel::view(panel, forwards, fg, r.h - 20.0)
-                            .map(move |m| Msg::Ports(id, m)),
+                // A click anywhere else closes it; it is drawn over everything, solid.
+                floating.push(
+                    mouse_area(container(text("")).width(Fill).height(Fill))
+                        .on_press(Msg::Ports(id, ports_panel::Msg::Close))
+                        .into(),
+                );
+                floating.push(
+                    pin(mouse_area(
+                        container(
+                            ports_panel::view(panel, forwards, fg, r.h - 20.0)
+                                .map(move |m| Msg::Ports(id, m)),
+                        )
+                        .width(w),
                     )
-                    .width(w))
+                    // Presses on the window itself stay on it.
+                    .on_press(Msg::Noop))
                     .x(r.x + (r.w - w) / 2.0)
                     .y(r.y + 10.0)
                     .into(),
@@ -6577,6 +6614,16 @@ mod tests {
 
     /// A local profile in tmux mode shows tmux's pane as a tab, and what is typed reaches it.
     /// The tmux server lives in a folder of its own, so the person's tmux is left alone.
+    #[test]
+    fn a_click_outside_closes_the_open_boxes() {
+        let (mut app, _) = App::boot();
+        app.profile_menu = true;
+        app.tab_menu = Some(0);
+        app.ai_answer = Some("x".into());
+        let _ = app.update(Msg::Dismiss);
+        assert!(!app.profile_menu && app.tab_menu.is_none() && app.ai_answer.is_none());
+    }
+
     #[test]
     fn the_sidebar_closes_when_the_pointer_is_off_it_whatever_the_widgets_said() {
         let (mut app, _) = App::boot();

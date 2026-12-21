@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The ports window is drawn over the terminal text, solid (it was still being drawn under it), and a click anywhere outside closes it. The same click-outside closing works for the new-tab menu, the tab menu, the rename box, the Ask AI box and its answer, and the command palette.
+- The pin icon, in the pane bar and on tabs, stands upright.
+- The app icon is flat: one solid colour for the body, the chevron and the cursor, with no glow, gradient or edge sheen.
 - OpenRouter is a provider next to Anthropic and OpenAI: one key, many models, some free (names ending in `:free`). The AI agents page has an Ask AI group to choose the provider and model.
 - Ask AI a question (command palette): the answer is shown in a card; Ask AI for a command still types the command at the prompt.
 - Every settings page now has room under the title line instead of starting right against it.

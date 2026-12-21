@@ -55,7 +55,7 @@ impl Icon {
         match self {
             Icon::Agent => '\u{ea86}',
             Icon::Gear => '\u{eb51}',
-            Icon::Pin => '\u{eb2b}',
+            Icon::Pin => '\u{f0931}',
             Icon::Plus => '\u{ea60}',
             Icon::Minus => '\u{eaba}',
             Icon::Close => '\u{ea76}',
@@ -139,7 +139,8 @@ mod tests {
         for i in all {
             assert!(seen.insert(i.glyph()));
             // Line-icon block; an emoji or ordinary symbol here would mean a wrong code.
-            assert!(('\u{ea60}'..='\u{ec4f}').contains(&i.glyph()));
+            // The pin is the one outline icon drawn from the Material block (upright).
+            assert!(('\u{ea60}'..='\u{ec4f}').contains(&i.glyph()) || i.glyph() == '\u{f0931}');
         }
     }
 
