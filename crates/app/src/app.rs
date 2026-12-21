@@ -291,6 +291,9 @@ enum Msg {
     PickerMove(i32),
     SidebarToggle,
     SidebarHover(bool),
+    /// Where the pointer is while the servers sidebar is open by hovering: the sidebar closes
+    /// once the pointer is outside it, whatever the widgets reported.
+    SidebarPointer(Point),
     SidebarFilter(String),
     SidebarEdit(String),
     SidebarNew,
@@ -828,6 +831,10 @@ impl App {
         };
         app.load_recent();
         app.load_plugins();
+        // Once, the first time this version runs: six made-up servers in the group Devops, so
+        // the sidebar shows groups. A marker file keeps them from coming back after deleting.
+        #[cfg(not(test))]
+        app.add_sample_servers_once();
         let fresh = std::env::args().any(|a| a == "--fresh")
             || app.settings.config.window.restore_session == Some(false);
         let saved = paths.as_ref().filter(|_| !fresh).and_then(Saved::load);
@@ -2067,6 +2074,11 @@ impl App {
             }
             Msg::SidebarToggle => self.sidebar_pinned = !self.sidebar_pinned,
             Msg::SidebarHover(on) => self.sidebar_hover = on,
+            Msg::SidebarPointer(p) => {
+                if p.x > SIDEBAR_W || p.y < TAB_BAR {
+                    self.sidebar_hover = false;
+                }
+            }
             Msg::SidebarFilter(t) => self.sidebar_filter = t,
             Msg::SidebarNew => {
                 self.open_settings();
@@ -3112,6 +3124,25 @@ impl App {
                 self.run_plugin(plugin, &command);
                 Task::none()
             }
+        }
+    }
+
+    /// Adds the sample servers the first time only (see the marker file).
+    #[cfg(not(test))]
+    fn add_sample_servers_once(&mut self) {
+        let Some(marker) = self
+            .paths
+            .as_ref()
+            .map(|p| p.root().join("sample-servers-added"))
+        else {
+            return;
+        };
+        if marker.exists() {
+            return;
+        }
+        self.add_sample_servers();
+        if let Err(e) = std::fs::write(&marker, b"") {
+            tracing::warn!("cannot write {}: {e}", marker.display());
         }
     }
 
@@ -5735,6 +5766,17 @@ impl App {
         if self.settings.config.terminal.cursor_blink {
             subs.push(iced::time::every(Duration::from_millis(530)).map(|_| Msg::Blink));
         }
+        if self.sidebar_hover && !self.sidebar_pinned {
+            // While the sidebar is open only because the pointer is on it, watch the pointer
+            // itself: leaving the window or moving off the sidebar closes it.
+            subs.push(iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                    Some(Msg::SidebarPointer(position))
+                }
+                iced::Event::Mouse(mouse::Event::CursorLeft) => Some(Msg::SidebarHover(false)),
+                _ => None,
+            }));
+        }
         if self.profile_menu {
             subs.push(iced::event::listen_with(|event, _, _| match event {
                 iced::Event::Keyboard(keyboard::Event::KeyPressed {
@@ -6265,6 +6307,28 @@ mod tests {
 
     /// A local profile in tmux mode shows tmux's pane as a tab, and what is typed reaches it.
     /// The tmux server lives in a folder of its own, so the person's tmux is left alone.
+    #[test]
+    fn the_sidebar_closes_when_the_pointer_is_off_it_whatever_the_widgets_said() {
+        let (mut app, _) = App::boot();
+        let _ = app.update(Msg::SidebarHover(true));
+        assert!(app.sidebar_hover);
+        // Still on the sidebar: it stays.
+        let _ = app.update(Msg::SidebarPointer(Point::new(100.0, 300.0)));
+        assert!(app.sidebar_hover);
+        // Over the terminal: it goes.
+        let _ = app.update(Msg::SidebarPointer(Point::new(SIDEBAR_W + 50.0, 300.0)));
+        assert!(!app.sidebar_hover);
+        // The pointer leaving the window closes it too.
+        let _ = app.update(Msg::SidebarHover(true));
+        let _ = app.update(Msg::SidebarHover(false));
+        assert!(!app.sidebar_hover);
+        // A pinned sidebar is not closed by the pointer.
+        let _ = app.update(Msg::SidebarToggle);
+        assert!(app.sidebar_pinned);
+        let _ = app.update(Msg::SidebarPointer(Point::new(900.0, 300.0)));
+        assert!(app.sidebar_pinned);
+    }
+
     #[test]
     fn the_sample_servers_make_a_group_of_six_and_are_added_once() {
         let (mut app, _) = App::boot();

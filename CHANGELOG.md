@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The servers sidebar that opens when the pointer is on the left edge now closes by watching the pointer itself (off the sidebar, or out of the window), instead of relying on the widget's enter and exit events, which could leave it stuck open.
+- The six sample servers of the group Devops are added by themselves the first time this version starts (a marker file keeps them from coming back after you delete them); the palette command stays for adding them again.
+
 ## 0.1.0 (2026-12-21)
 
 - SFTP: a click on a file's name opens the system save dialog to choose where it goes; the panel header has Upload files and Upload folder, which open the system open dialog (the drop still works too). Several files and folders go as one transfer. The card at the top shows a soft green bar, then "Done" for a few seconds; if it fails the bar turns red and the reason stays for longer. The ports window and the transfer card are drawn above the terminal text and are solid.
