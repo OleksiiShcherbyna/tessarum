@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Pictures in the terminal: the Kitty graphics protocol (PNG and raw pixels, chunked, with queries answered, place and delete by id), inline images (PNG, JPEG, GIF) and Sixel. Pictures live in cells and scroll and clear with the text. Files named by the far side are never read; sizes are capped. Checked in a real window with all three.
+- More windows: `Ctrl+Shift+O` (`Cmd+N`) and Open in new window in the tab menu start another window with its own tabs. It leaves the saved session, the global shortcut and the agent connection to the first window.
+- Settings open with `Ctrl+Shift+,` on Linux and Windows (listed in the shortcuts table).
+
 - Frames of text-mode programs (file managers, container and system monitors, editors) no longer break: box-drawing and block characters are drawn as shapes that fill the cell exactly, so lines meet at corners and between rows, rounded corners are smooth, and shades and half blocks line up in any font.
 - With many tabs open they get narrower instead of pushing the new-tab, menu and settings buttons out of the window.
 - The search count ("no matches") no longer wraps over the buttons, and is translated.

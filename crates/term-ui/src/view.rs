@@ -48,6 +48,25 @@ fn is_powerline(c: char) -> bool {
 
 /// Icons from the Nerd Font ranges (private use areas); drawn one per cell from the symbols
 /// font that comes with the app.
+/// The picture as the renderer wants it. Made once per placement and kept, so it is uploaded
+/// once and not on every frame.
+fn picture_handle(spot: &term_core::ImageSpot) -> iced::widget::image::Handle {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<u32, iced::widget::image::Handle>>> = OnceLock::new();
+    let make = || {
+        let img = &spot.placement.image;
+        iced::widget::image::Handle::from_rgba(img.width, img.height, img.rgba.clone())
+    };
+    let Ok(mut cache) = CACHE.get_or_init(Default::default).lock() else {
+        return make();
+    };
+    if cache.len() > 96 && !cache.contains_key(&spot.id) {
+        cache.clear();
+    }
+    cache.entry(spot.id).or_insert_with(make).clone()
+}
+
 fn is_symbol(c: char) -> bool {
     !is_powerline(c)
         && (('\u{e000}'..='\u{f8ff}').contains(&c) || ('\u{f0000}'..='\u{ffffd}').contains(&c))
@@ -405,6 +424,20 @@ impl Program<Message> for TerminalView<'_> {
                     );
                 }
             }
+        }
+
+        // Pictures, over the backgrounds and under the text.
+        for spot in &snap.images {
+            let rect = Rectangle {
+                x: (spot.col as f32 * m.width).round(),
+                y: (spot.row as f32 * m.height).round(),
+                width: (f32::from(spot.placement.cols) * m.width).round(),
+                height: (f32::from(spot.placement.rows) * m.height).round(),
+            };
+            frame.draw_image(
+                rect,
+                iced::advanced::image::Image::new(picture_handle(spot)),
+            );
         }
 
         // Search matches.

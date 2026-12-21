@@ -93,6 +93,8 @@ pub struct Snapshot {
     pub background: Rgb,
     /// Modes.
     pub modes: Modes,
+    /// Pictures that are at least partly in view.
+    pub images: Vec<crate::graphics::ImageSpot>,
 }
 
 impl Snapshot {

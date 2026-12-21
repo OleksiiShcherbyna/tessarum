@@ -332,6 +332,48 @@ pub struct Session {
     log: Arc<Mutex<crate::shell::Log>>,
     /// The recording in progress, if any.
     recorder: Arc<Mutex<Option<crate::record::Recorder>>>,
+    /// The pictures shown in this terminal.
+    images: Arc<Mutex<crate::graphics::Registry>>,
+    /// Pixels per cell, width in the high half and height in the low half.
+    cell_px: Arc<std::sync::atomic::AtomicU32>,
+}
+
+/// Handles one picture sequence: stores the picture, answers the program if it asked, and gives
+/// back the bytes that put tagged blank cells on the screen.
+fn show_picture(
+    handler: &mut crate::graphics::Handler,
+    gfx: &crate::graphics::Gfx,
+    term: &Arc<Mutex<Term<Listener>>>,
+    transport: &Arc<dyn Transport>,
+    cell_px: &std::sync::atomic::AtomicU32,
+) -> Vec<u8> {
+    let packed = cell_px.load(std::sync::atomic::Ordering::Relaxed);
+    let (screen, line, alt) = {
+        let Ok(t) = term.lock() else {
+            return Vec::new();
+        };
+        let cursor = t.grid().cursor.point;
+        (
+            crate::graphics::Screen {
+                cols: t.columns(),
+                rows: t.screen_lines(),
+                col: cursor.column.0,
+                cell: (packed >> 16, packed & 0xffff),
+            },
+            usize::try_from(cursor.line.0).unwrap_or(0),
+            t.mode().contains(TermMode::ALT_SCREEN),
+        )
+    };
+    let outcome = handler.handle(gfx, screen);
+    if !outcome.reply.is_empty() {
+        let _ = transport.write_all(&outcome.reply);
+    }
+    match outcome.show {
+        Some((id, cols, rows)) => {
+            crate::graphics::blank_cells(id, cols, rows, (line, screen.col), screen.rows, !alt)
+        }
+        None => Vec::new(),
+    }
 }
 
 /// A command as the window sees it, in the line numbers of now (0 is the top of the live screen,
@@ -419,6 +461,10 @@ impl Session {
         let reader_log = Arc::clone(&log);
         let recorder: Arc<Mutex<Option<crate::record::Recorder>>> = Arc::new(Mutex::new(None));
         let reader_recorder = Arc::clone(&recorder);
+        let images = Arc::new(Mutex::new(crate::graphics::Registry::default()));
+        let reader_images = Arc::clone(&images);
+        let cell_px = Arc::new(std::sync::atomic::AtomicU32::new((9 << 16) | 18));
+        let reader_cell = Arc::clone(&cell_px);
         let handle = std::thread::Builder::new()
             .name("tessarum-reader".into())
             .spawn(move || {
@@ -429,98 +475,123 @@ impl Session {
                 let mut scanner = crate::progress::Scanner::new();
                 let mut shell_scanner = crate::shell::Scanner::new();
                 let mut keeper = crate::keep::KeepScrollback::new();
-                loop {
+                let mut gfx_scanner = crate::graphics::Scanner::new();
+                let mut gfx = crate::graphics::Handler::new(reader_images);
+                'read: loop {
                     match reader_transport.read(&mut buf) {
                         Ok(0) | Err(_) => break,
                         Ok(n) => {
-                            for report in scanner.feed(&buf[..n]) {
-                                let _ = tx.try_send(SessionEvent::Progress(report));
-                            }
-                            let mut shown = n;
-                            let mut found = None;
-                            if let Some(d) = detector.as_mut()
-                                && let Some(f) = d.feed(&buf[..n])
-                            {
-                                shown = f.screen_end.min(n);
-                                found = Some(f);
-                            }
-                            let mut trz_found = None;
-                            if found.is_none()
-                                && let Some(d) = trz_detector.as_mut()
-                                && let Some(f) = d.feed(&buf[..n])
-                            {
-                                shown = f.screen_end.min(n);
-                                trz_found = Some(f);
-                            }
-                            if let Ok(mut rec) = reader_recorder.lock()
-                                && let Some(r) = rec.as_mut()
-                                && !r.output(&buf[..shown])
-                            {
-                                // The file cannot be written any more (disk full): stop quietly.
-                                *rec = None;
-                            }
-                            let marks = shell_scanner.feed(&buf[..shown]);
-                            let mut done = Vec::new();
-                            let Ok(mut term) = reader_term.lock() else {
-                                break;
-                            };
-                            if reader_keep.load(std::sync::atomic::Ordering::Relaxed) {
-                                let kept = keeper.filter(&buf[..shown]);
-                                parser.advance(&mut *term, &kept);
-                                // The bytes were rewritten, so the marks are placed at the end.
-                                for f in &marks {
-                                    note_mark(&term, &reader_log, f.mark, &mut done);
+                            for seg in gfx_scanner.split(&buf[..n]) {
+                                let chunk: &[u8] = match &seg {
+                                    crate::graphics::Seg::Plain(r) => &buf[r.clone()],
+                                    crate::graphics::Seg::Held(h) => h,
+                                    crate::graphics::Seg::Gfx(g) => {
+                                        let placed = show_picture(
+                                            &mut gfx,
+                                            g,
+                                            &reader_term,
+                                            &reader_transport,
+                                            &reader_cell,
+                                        );
+                                        if !placed.is_empty()
+                                            && let Ok(mut term) = reader_term.lock()
+                                        {
+                                            parser.advance(&mut *term, &placed);
+                                            drop(term);
+                                            let _ = tx.try_send(SessionEvent::Wakeup);
+                                        }
+                                        continue;
+                                    }
+                                };
+                                for report in scanner.feed(chunk) {
+                                    let _ = tx.try_send(SessionEvent::Progress(report));
                                 }
-                            } else {
-                                let held = keeper.flush();
-                                if !held.is_empty() {
-                                    parser.advance(&mut *term, &held);
+                                let mut shown = chunk.len();
+                                let mut found = None;
+                                if let Some(d) = detector.as_mut()
+                                    && let Some(f) = d.feed(chunk)
+                                {
+                                    shown = f.screen_end.min(chunk.len());
+                                    found = Some(f);
                                 }
-                                // Feed up to each mark and note where the cursor is then.
-                                let mut from = 0;
-                                for f in &marks {
-                                    let to = f.end.min(shown);
-                                    parser.advance(&mut *term, &buf[from..to]);
-                                    from = to;
-                                    note_mark(&term, &reader_log, f.mark, &mut done);
+                                let mut trz_found = None;
+                                if found.is_none()
+                                    && let Some(d) = trz_detector.as_mut()
+                                    && let Some(f) = d.feed(chunk)
+                                {
+                                    shown = f.screen_end.min(chunk.len());
+                                    trz_found = Some(f);
                                 }
-                                parser.advance(&mut *term, &buf[from..shown]);
-                            }
-                            drop(term);
-                            for (code, took) in done {
-                                let _ = tx.try_send(SessionEvent::CommandDone { code, took });
-                            }
-                            let _ = tx.try_send(SessionEvent::Wakeup);
-                            if let (Some(f), Some(dir)) = (trz_found, zmodem_dir.as_ref()) {
-                                let ended = run_trzsz(
-                                    &reader_transport,
-                                    &f,
-                                    dir,
-                                    &reader_zmodem,
-                                    &answer_rx,
-                                    &tx,
-                                );
-                                if let Some(d) = trz_detector.as_mut() {
-                                    *d = term_trzsz::Detector::new();
+                                if let Ok(mut rec) = reader_recorder.lock()
+                                    && let Some(r) = rec.as_mut()
+                                    && !r.output(&chunk[..shown])
+                                {
+                                    // The file cannot be written any more (disk full): stop quietly.
+                                    *rec = None;
                                 }
-                                if ended {
-                                    break;
+                                let marks = shell_scanner.feed(&chunk[..shown]);
+                                let mut done = Vec::new();
+                                let Ok(mut term) = reader_term.lock() else {
+                                    break 'read;
+                                };
+                                if reader_keep.load(std::sync::atomic::Ordering::Relaxed) {
+                                    let kept = keeper.filter(&chunk[..shown]);
+                                    parser.advance(&mut *term, &kept);
+                                    // The bytes were rewritten, so the marks are placed at the end.
+                                    for f in &marks {
+                                        note_mark(&term, &reader_log, f.mark, &mut done);
+                                    }
+                                } else {
+                                    let held = keeper.flush();
+                                    if !held.is_empty() {
+                                        parser.advance(&mut *term, &held);
+                                    }
+                                    // Feed up to each mark and note where the cursor is then.
+                                    let mut from = 0;
+                                    for f in &marks {
+                                        let to = f.end.min(shown);
+                                        parser.advance(&mut *term, &chunk[from..to]);
+                                        from = to;
+                                        note_mark(&term, &reader_log, f.mark, &mut done);
+                                    }
+                                    parser.advance(&mut *term, &chunk[from..shown]);
                                 }
-                            }
-                            if let (Some(f), Some(dir)) = (found, zmodem_dir.as_ref()) {
-                                let ended = run_zmodem(
-                                    &reader_transport,
-                                    &f,
-                                    dir,
-                                    &reader_zmodem,
-                                    &answer_rx,
-                                    &tx,
-                                );
-                                if let Some(d) = detector.as_mut() {
-                                    *d = Detector::new();
+                                drop(term);
+                                for (code, took) in done {
+                                    let _ = tx.try_send(SessionEvent::CommandDone { code, took });
                                 }
-                                if ended {
-                                    break;
+                                let _ = tx.try_send(SessionEvent::Wakeup);
+                                if let (Some(f), Some(dir)) = (trz_found, zmodem_dir.as_ref()) {
+                                    let ended = run_trzsz(
+                                        &reader_transport,
+                                        &f,
+                                        dir,
+                                        &reader_zmodem,
+                                        &answer_rx,
+                                        &tx,
+                                    );
+                                    if let Some(d) = trz_detector.as_mut() {
+                                        *d = term_trzsz::Detector::new();
+                                    }
+                                    if ended {
+                                        break 'read;
+                                    }
+                                }
+                                if let (Some(f), Some(dir)) = (found, zmodem_dir.as_ref()) {
+                                    let ended = run_zmodem(
+                                        &reader_transport,
+                                        &f,
+                                        dir,
+                                        &reader_zmodem,
+                                        &answer_rx,
+                                        &tx,
+                                    );
+                                    if let Some(d) = detector.as_mut() {
+                                        *d = Detector::new();
+                                    }
+                                    if ended {
+                                        break 'read;
+                                    }
                                 }
                             }
                         }
@@ -543,7 +614,16 @@ impl Session {
             keep_scrollback,
             log,
             recorder,
+            images,
+            cell_px,
         })
+    }
+
+    /// Tells the session how big a cell is on screen, so pictures get their natural size.
+    pub fn set_cell_size(&self, width: u32, height: u32) {
+        let (w, h) = (width.clamp(1, 255), height.clamp(1, 255));
+        self.cell_px
+            .store((w << 16) | h, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// With this on, `clear` and `reset` no longer erase the history above the screen.
@@ -952,6 +1032,7 @@ impl Session {
             attrs: Attrs::default(),
         };
         let mut cells = vec![blank; rows * cols];
+        let mut tiles: Vec<(u32, i32, i32)> = Vec::new();
         for item in content.display_iter {
             let line = item.point.line.0 + offset as i32;
             let (Ok(row), col) = (usize::try_from(line), item.point.column.0) else {
@@ -962,6 +1043,12 @@ impl Session {
             }
             let c = item.cell;
             let flags = c.flags;
+            if let Some(h) = c.hyperlink()
+                && let Some((id, tr, tc)) = crate::graphics::parse_tag(h.uri())
+                && !tiles.iter().any(|t| t.0 == id)
+            {
+                tiles.push((id, row as i32 - i32::from(tr), col as i32 - i32::from(tc)));
+            }
             let fg_color = if flags.contains(Flags::BOLD) {
                 Palette::brighten(c.fg)
             } else {
@@ -1015,6 +1102,22 @@ impl Session {
                 },
             });
         let history = term.history_size();
+        let images = if tiles.is_empty() {
+            Vec::new()
+        } else {
+            let reg = lock(&self.images)?;
+            tiles
+                .into_iter()
+                .filter_map(|(id, row, col)| {
+                    Some(crate::graphics::ImageSpot {
+                        id,
+                        col,
+                        row,
+                        placement: reg.get(id)?.clone(),
+                    })
+                })
+                .collect()
+        };
         Ok(Snapshot {
             cols,
             rows,
@@ -1031,6 +1134,7 @@ impl Session {
                 sgr_mouse: mode.contains(TermMode::SGR_MOUSE),
                 alternate_scroll: mode.contains(TermMode::ALTERNATE_SCROLL),
             },
+            images,
         })
     }
 }

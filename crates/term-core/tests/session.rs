@@ -481,3 +481,67 @@ fn the_typed_line_is_known_at_the_prompt() {
     let _ = finish(&s);
     assert_eq!(s.typed_line().expect("line"), None);
 }
+
+// A 2x2 picture, RGBA, as base64: red, green / blue, white.
+const PIC: &str = "/wAA/wD/AP8AAP///////w==";
+
+#[test]
+fn a_kitty_picture_takes_cells_and_scrolls_with_the_text() {
+    // 20x40 px at 9x18 px per cell: 3 columns, 3 rows. Text before and after it.
+    let s = sh(&format!(
+        "printf 'top\\n'; printf '\\033_Ga=T,f=32,s=2,v=2,c=3,r=3;{PIC}\\033\\\\'; printf '\\nafter\\n'"
+    ));
+    let (snap, code) = finish(&s);
+    assert_eq!(code, Some(0));
+    assert_eq!(snap.images.len(), 1);
+    let spot = &snap.images[0];
+    assert_eq!((spot.placement.cols, spot.placement.rows), (3, 3));
+    assert_eq!(
+        (spot.placement.image.width, spot.placement.image.height),
+        (2, 2)
+    );
+    assert_eq!(spot.placement.image.rgba[..4], [255, 0, 0, 255]);
+    // The picture starts on the line after "top".
+    assert_eq!((spot.row, spot.col), (1, 0));
+    assert_eq!(snap.row_text(0), "top");
+    assert!(snap.row_text(4).contains("after"), "{:?}", snap.row_text(4));
+}
+
+#[test]
+fn clearing_the_screen_removes_the_picture() {
+    let s = sh(&format!(
+        "printf '\\033_Ga=T,f=32,s=2,v=2,c=2,r=2;{PIC}\\033\\\\'; printf '\\033[2J\\033[H'"
+    ));
+    let (snap, _) = finish(&s);
+    assert!(snap.images.is_empty());
+}
+
+#[test]
+fn sixel_and_inline_pictures_are_shown() {
+    let s = sh(
+        "printf '\\033Pq#1;2;100;0;0#1!12~\\033\\\\'; printf '\\n'; \
+                printf '\\033]1337;File=inline=1;width=2;height=1:'; \
+                printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=='; printf '\\007'",
+    );
+    let (snap, _) = finish(&s);
+    assert_eq!(snap.images.len(), 2, "{:?}", snap.images.len());
+    let inline = snap
+        .images
+        .iter()
+        .find(|i| i.placement.image.width == 1)
+        .expect("png");
+    assert_eq!((inline.placement.cols, inline.placement.rows), (2, 1));
+}
+
+#[test]
+fn a_query_gets_an_answer_the_program_can_read() {
+    let s = sh("printf '\\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\\033\\\\'; \
+                stty raw -echo; dd bs=1 count=12 2>/dev/null | od -c | head -2");
+    let (snap, _) = finish(&s);
+    // `od -c` spreads the bytes out and the screen wraps lines: compare without the blanks.
+    let text: String = (0..6)
+        .flat_map(|r| snap.row_text(r).chars().collect::<Vec<_>>())
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    assert!(text.contains("i=31;OK"), "{text}");
+}

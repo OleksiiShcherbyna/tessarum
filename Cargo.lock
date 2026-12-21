@@ -6062,6 +6062,9 @@ name = "term-core"
 version = "0.1.2"
 dependencies = [
  "alacritty_terminal",
+ "base64",
+ "flate2",
+ "image",
  "portable-pty",
  "regex",
  "sysinfo",

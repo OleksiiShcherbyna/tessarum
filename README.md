@@ -172,12 +172,22 @@ Without a Mac: GitHub → Actions → **macOS app** → Run workflow; the `.dmg`
 | Scroll history | Shift+PageUp/PageDown | same |
 | Open a link in the output | Cmd+click | Ctrl+click |
 | Previous / next command | Cmd+Up / Cmd+Down | Ctrl+Shift+Up / Ctrl+Shift+Down |
+| Settings | Cmd+, | Ctrl+Shift+, |
+| New window | Cmd+N | Ctrl+Shift+O |
 
 Every shortcut can be changed in Settings, Hotkeys: click one and press the keys you want. Tabs and panes are restored on start; run `tessarum --fresh` to ignore the saved session.
 
 ## Command blocks
 
 When your shell writes the standard command marks (`ESC ] 133`), Tessarum knows where each command starts, where its output is and how it ended. You can jump between commands (Cmd+Up / Cmd+Down), copy the output of the last command from the palette, and a failed command shows a chip with **Explain** and **Fix** that send the command and its output (the tail) to the model. Open the palette and choose **Set up command blocks** for the few lines to add to bash, zsh or fish; on a server, add them there.
+
+## Pictures in the terminal
+
+Programs that show pictures in the terminal work: the Kitty graphics protocol (PNG and raw pixels, in pieces, with the replies programs wait for), inline images of the iTerm2 kind (PNG, JPEG, GIF) and Sixel. A picture sits in cells, so it scrolls with the text and goes away when the screen is cleared. Only data sent through the connection is read: a program cannot make Tessarum open a file on your disk, and the size of one picture and of everything kept is limited.
+
+## Windows
+
+`Ctrl+Shift+O` (`Cmd+N` on a Mac) opens another window in the folder you are in, and the tab menu has Open in new window for a tab's profile and folder. Each window has its own tabs and sessions; settings are shared. Only the first window restores and saves the tabs of the last run, so closing a second one does not change them.
 
 ## Quick window shortcut
 
@@ -330,7 +340,7 @@ Measured on the emulator and shell side only (no window), release build, Linux:
 | One fresh session | 0.7 MB more than nothing |
 | 100,000 lines of scrollback, 120 columns, full | about 280 MB |
 
-Not measured yet: start to the first frame, window memory, drawing speed, and a comparison with other terminals. A full 100,000 line history is memory hungry; lower `scrollback` in Settings to trade history for memory.
+Also measured in a real window on a virtual screen: the window shows 0.5 s after the start, the first shell starts 0.23 s after the start, and drawing one frame of the grid takes 0.07 ms of our own code. Not measured: a comparison with other terminals, and drawing on a real graphics card. A full 100,000 line history is memory hungry; lower `scrollback` in Settings to trade history for memory.
 
 ## Releases
 

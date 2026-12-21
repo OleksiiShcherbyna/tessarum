@@ -55,6 +55,7 @@ pub enum Command {
     RenameTab,
     /// Open the tab that was closed last.
     ReopenTab,
+    NewWindow,
     /// Open the command palette.
     Palette,
     /// Open the settings page.
@@ -163,6 +164,7 @@ fn mac_binding(key: &Key, m: Modifiers) -> Option<Command> {
     let c = letter(key)?;
     match (c.as_str(), m.shift()) {
         ("t", false) => Some(Command::NewTab),
+        ("n", false) => Some(Command::NewWindow),
         ("w", false) => Some(Command::ClosePane),
         ("d", false) => Some(Command::SplitColumns),
         ("d", true) => Some(Command::SplitRows),
@@ -209,6 +211,7 @@ fn other_binding(key: &Key, m: Modifiers) -> Option<Command> {
     }
     match letter(key)?.as_str() {
         "t" => Some(Command::NewTab),
+        "o" => Some(Command::NewWindow),
         "w" => Some(Command::ClosePane),
         "d" => Some(Command::SplitColumns),
         "e" => Some(Command::SplitRows),
@@ -275,6 +278,7 @@ impl Command {
             Command::SyncSend => "Sync: send settings to the folder",
             Command::SyncGet => "Sync: get settings from the folder",
             Command::Containers => "Find containers and pods",
+            Command::NewWindow => "New window",
         }
     }
 
@@ -321,6 +325,7 @@ impl Command {
             ("sync.send", Command::SyncSend),
             ("sync.get", Command::SyncGet),
             ("containers", Command::Containers),
+            ("window.new", Command::NewWindow),
         ];
         const SELECT: [&str; 9] = [
             "tab.select_1",

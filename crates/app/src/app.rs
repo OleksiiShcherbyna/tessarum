@@ -507,6 +507,7 @@ enum TabAction {
     Color(Option<String>),
     OpenSftp,
     NewTerminal,
+    NewWindow,
     Close,
     CloseOthers,
     CloseRight,
@@ -723,6 +724,9 @@ fn font_for(family: &str) -> Font {
 }
 
 struct App {
+    /// An extra window opened from another one: it does not restore, save or share the
+    /// session, the global shortcut or the agent connection.
+    secondary: bool,
     registry: Registry,
     paths: Option<Paths>,
     settings: Settings,
@@ -930,6 +934,7 @@ impl App {
             progress: HashMap::new(),
             failed: HashMap::new(),
             quake: crate::quake::Quake::new(),
+            secondary: std::env::args().any(|a| a == "--window"),
             history: crate::history::History::default(),
             notice_seen: None,
             transfers: std::collections::HashSet::new(),
@@ -964,14 +969,25 @@ impl App {
         #[cfg(not(test))]
         app.add_sample_servers_once();
         let fresh = std::env::args().any(|a| a == "--fresh")
+            || app.secondary
             || app.settings.config.window.restore_session == Some(false);
         let saved = paths.as_ref().filter(|_| !fresh).and_then(Saved::load);
         if let Some(saved) = saved {
             app.restore(&saved);
         }
         if app.workspace.tabs().is_empty() {
-            let profile = app.settings.config.default_profile.clone();
-            app.new_tab(&profile, None);
+            let args: Vec<String> = std::env::args().collect();
+            let after = |flag: &str| {
+                args.iter()
+                    .position(|a| a == flag)
+                    .and_then(|i| args.get(i + 1))
+                    .cloned()
+            };
+            let profile = after("--profile")
+                .filter(|p| app.settings.profile(p).is_some())
+                .unwrap_or_else(|| app.settings.config.default_profile.clone());
+            let cwd = after("--cwd").map(PathBuf::from).filter(|d| d.is_dir());
+            app.new_tab(&profile, cwd);
         }
         (
             app,
@@ -1450,7 +1466,9 @@ impl App {
     }
 
     fn save(&self) {
-        let Some(paths) = &self.paths else { return };
+        let Some(paths) = self.paths.as_ref().filter(|_| !self.secondary) else {
+            return;
+        };
         let cwds: BTreeMap<PaneId, PathBuf> = self
             .panes
             .iter()
@@ -3943,6 +3961,11 @@ impl App {
                 let cwd = self.panes.get(&pane).and_then(|p| p.session.cwd());
                 return self.begin(Pending::NewTab(profile, cwd));
             }
+            TabAction::NewWindow => {
+                let profile = self.panes.get(&pane).map(|p| p.profile.clone());
+                let cwd = self.panes.get(&pane).and_then(|p| p.session.cwd());
+                open_window(profile.as_deref(), cwd.as_deref());
+            }
             TabAction::NewTerminal => {
                 let profile = self.settings.config.default_profile.clone();
                 return self.begin(Pending::NewTab(profile, None));
@@ -4613,10 +4636,15 @@ impl App {
                 }
             }
             TermMessage::Resize { cols, rows } => {
-                if let Some(p) = self.panes.get(&pane)
-                    && let Err(e) = p.session.resize(cols, rows)
-                {
-                    tracing::warn!(%e, "resize failed");
+                if let Some(p) = self.panes.get(&pane) {
+                    // Pictures take their natural size from the size of a cell.
+                    p.session.set_cell_size(
+                        self.metrics.width.round() as u32,
+                        self.metrics.height.round() as u32,
+                    );
+                    if let Err(e) = p.session.resize(cols, rows) {
+                        tracing::warn!(%e, "resize failed");
+                    }
                 }
                 self.refresh(pane);
             }
@@ -4770,6 +4798,10 @@ impl App {
             Command::ShellSetup => self.shell_setup_card(pane),
             Command::Record => self.toggle_recording(pane),
             Command::Containers => return find_containers(),
+            Command::NewWindow => {
+                let cwd = self.active_cwd();
+                open_window(None, cwd.as_deref());
+            }
             Command::SyncSend | Command::SyncGet => {
                 self.sync_settings(cmd == Command::SyncSend);
                 if cmd == Command::SyncGet {
@@ -5716,6 +5748,7 @@ impl App {
             .push(item("Split side by side", TabAction::SplitColumns))
             .push(item("Split top and bottom", TabAction::SplitRows))
             .push(item("New terminal", TabAction::NewTerminal))
+            .push(item("Open in new window", TabAction::NewWindow))
             .push(item("New with profile", TabAction::NewWithProfile))
             .push(line())
             .push(item("Close", TabAction::Close));
@@ -6718,13 +6751,14 @@ impl App {
             }),
         ];
         // The global shortcut is looked at a few times a second, and only when one is set.
-        if self
-            .settings
-            .config
-            .window
-            .quake_hotkey
-            .as_deref()
-            .is_some_and(|k| !k.trim().is_empty())
+        if !self.secondary
+            && self
+                .settings
+                .config
+                .window
+                .quake_hotkey
+                .as_deref()
+                .is_some_and(|k| !k.trim().is_empty())
         {
             subs.push(iced::time::every(Duration::from_millis(150)).map(|_| Msg::QuakePoll));
         }
@@ -6747,6 +6781,7 @@ impl App {
             subs.push(iced::time::every(Duration::from_millis(400)).map(|_| Msg::Tick));
         }
         if self.settings.config.features.mcp
+            && !self.secondary
             && let Some(paths) = &self.paths
         {
             subs.push(Subscription::run_with(McpKey(paths.mcp()), mcp_events));
@@ -6915,6 +6950,34 @@ fn claude_program(agents: &[term_config::Agent]) -> Option<PathBuf> {
 }
 
 /// Looks for running containers and pods without holding the window up.
+/// Opens another window: the same program started again, with its own tabs. It starts with one
+/// tab, in `profile` and `cwd` when given, and leaves the saved session of the first window alone.
+fn open_window(profile: Option<&str>, cwd: Option<&std::path::Path>) {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("--window");
+    if let Some(p) = profile {
+        cmd.arg("--profile").arg(p);
+    }
+    if let Some(d) = cwd {
+        cmd.arg("--cwd").arg(d);
+    }
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    match cmd.spawn() {
+        // Collected when it ends, so it does not linger as a zombie.
+        Ok(mut child) => {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
+        Err(e) => tracing::warn!(%e, "cannot open a window"),
+    }
+}
+
 fn find_containers() -> Task<Msg> {
     Task::perform(
         async {

@@ -153,6 +153,7 @@ mod tests {
             history: 0,
             background: Rgb::default(),
             modes: Modes::default(),
+            images: Vec::new(),
         }
     }
 

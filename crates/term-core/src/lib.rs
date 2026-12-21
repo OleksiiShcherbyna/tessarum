@@ -4,6 +4,7 @@
 //! `alacritty_terminal` emulator and hands out [`Snapshot`]s of the screen to draw.
 
 mod error;
+mod graphics;
 mod highlight;
 mod keep;
 mod link;
@@ -16,6 +17,7 @@ mod shell;
 mod snapshot;
 
 pub use error::{Error, Result};
+pub use graphics::{Image, ImageSpot, Placement};
 pub use highlight::{Highlighter, MAX_PATTERN, MAX_RULES, RuleSpec};
 pub use link::is_safe as link_is_safe;
 pub use local::{LocalConfig, LocalModule, LocalPty};

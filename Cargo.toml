@@ -46,6 +46,9 @@ term-vault = { path = "crates/term-vault" }
 term-plugin = { path = "crates/term-plugin" }
 serde_json = "1"
 regex = "1"
+base64 = "0.22"
+flate2 = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
 zeroize = "1"
 tokio = { version = "1", default-features = false, features = ["rt", "net", "sync", "time", "macros", "io-util"] }
 notify = "9"
