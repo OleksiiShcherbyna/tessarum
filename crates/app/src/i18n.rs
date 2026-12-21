@@ -268,6 +268,8 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("SSH", "SSH", "SSH"),
     ("Plugin", "Плагин", "Плагін"),
     ("Built in", "Встроено", "Вбудовано"),
+    ("memory", "память", "пам'ять"),
+    ("disk", "диск", "диск"),
     ("Background picture", "Картинка на фоне", "Картинка на тлі"),
     (
         "The path of a PNG or JPEG file shown behind the text. Empty means none.",
@@ -373,9 +375,9 @@ const TABLE: &[(&str, &str, &str)] = &[
     ),
     ("Server load", "Нагрузка сервера", "Навантаження сервера"),
     (
-        "CPU, memory, disk and network of an SSH server in the status bar.",
-        "CPU, память, диск и сеть SSH-сервера в строке состояния.",
-        "CPU, пам'ять, диск і мережа SSH-сервера в рядку стану.",
+        "Load, CPU, memory and disk of the SSH server in the status bar. Linux servers only.",
+        "Нагрузка, CPU, память и диск SSH-сервера в строке состояния. Только серверы Linux.",
+        "Навантаження, CPU, пам'ять і диск SSH-сервера в рядку стану. Лише сервери Linux.",
     ),
     ("tmux integration", "Интеграция с tmux", "Інтеграція з tmux"),
     (
@@ -449,9 +451,9 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Перенесення файлів у сесію",
     ),
     (
-        "Drag or paste files and screenshots into a remote program.",
-        "Перетащить или вставить файлы и снимки экрана в удалённую программу.",
-        "Перетягнути або вставити файли та знімки екрана у віддалену програму.",
+        "Drag a file onto an SSH session to upload it.",
+        "Перетащите файл на SSH-сессию, чтобы загрузить его.",
+        "Перетягніть файл на SSH-сесію, щоб завантажити його.",
     ),
     (
         "Control from agents (MCP)",

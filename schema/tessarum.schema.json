@@ -46,7 +46,8 @@
         "auto_sudo": false,
         "confirm_close": false,
         "keep_scrollback": false,
-        "one_time_codes": false
+        "one_time_codes": false,
+        "server_load": false
       }
     },
     "highlight": {
@@ -337,6 +338,11 @@
         },
         "one_time_codes": {
           "description": "Type the one-time code when a login asks for it, from the vault entry `totp:<profile>`.",
+          "type": "boolean",
+          "default": false
+        },
+        "server_load": {
+          "description": "Show the load of the SSH server (CPU, memory, disk) in the status bar.",
           "type": "boolean",
           "default": false
         }

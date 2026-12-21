@@ -155,6 +155,21 @@ impl server::Handler for Echo {
         session.data(channel, b"welcome\r\n".to_vec())
     }
 
+    async fn exec_request(
+        &mut self,
+        channel: ChannelId,
+        data: &[u8],
+        session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        session.channel_success(channel)?;
+        let mut out = b"ran: ".to_vec();
+        out.extend_from_slice(data);
+        session.data(channel, out)?;
+        session.exit_status_request(channel, 0)?;
+        session.eof(channel)?;
+        session.close(channel)
+    }
+
     async fn channel_open_direct_tcpip(
         &mut self,
         channel: Channel<Msg>,
@@ -800,4 +815,21 @@ fn a_reverse_tunnel_brings_connections_to_this_side() {
     let mut got = Vec::new();
     c.read_to_end(&mut got).expect("read");
     assert_eq!(got, b"pong");
+}
+
+#[test]
+fn a_command_runs_on_a_channel_of_its_own() {
+    let dir = tempfile::tempdir().expect("dir");
+    let store = HostStore::new(dir.path().join("known_hosts"), None);
+    let port = start_server(host_key());
+    let s =
+        Screen::new(SshTransport::connect(target(port, "ann"), store, 80, 24).expect("connect"));
+    s.wait_for("(yes/no)?");
+    s.type_line("yes");
+    s.wait_for("password:");
+    s.type_line("secret");
+    s.wait_for("welcome");
+
+    let out = s.t.exec("uptime").expect("exec");
+    assert_eq!(out, "ran: uptime");
 }

@@ -314,15 +314,18 @@ pub struct Features {
     pub auto_sudo: bool,
     /// Type the one-time code when a login asks for it, from the vault entry `totp:<profile>`.
     pub one_time_codes: bool,
+    /// Show the load of the SSH server (CPU, memory, disk) in the status bar.
+    pub server_load: bool,
 }
 
 impl Features {
     /// The ids of the switches, in the order the settings list them.
-    pub const IDS: [&'static str; 4] = [
+    pub const IDS: [&'static str; 5] = [
         "confirm_close",
         "keep_scrollback",
         "auto_sudo",
         "one_time_codes",
+        "server_load",
     ];
 
     /// Whether the feature with this id is on. An unknown id is off.
@@ -332,6 +335,7 @@ impl Features {
             "keep_scrollback" => self.keep_scrollback,
             "auto_sudo" => self.auto_sudo,
             "one_time_codes" => self.one_time_codes,
+            "server_load" => self.server_load,
             _ => false,
         }
     }
@@ -343,6 +347,7 @@ impl Features {
             "keep_scrollback" => self.keep_scrollback = on,
             "auto_sudo" => self.auto_sudo = on,
             "one_time_codes" => self.one_time_codes = on,
+            "server_load" => self.server_load = on,
             _ => {}
         }
     }

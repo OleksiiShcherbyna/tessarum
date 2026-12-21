@@ -659,8 +659,8 @@ const CATALOG: [(&str, &str, &str); 26] = [
     ),
     (
         "Server load",
-        "CPU, memory, disk and network of an SSH server in the status bar.",
-        "soon",
+        "Load, CPU, memory and disk of the SSH server in the status bar. Linux servers only.",
+        "server_load",
     ),
     (
         "tmux integration",
@@ -699,8 +699,8 @@ const CATALOG: [(&str, &str, &str); 26] = [
     ),
     (
         "Drop files into a session",
-        "Drag or paste files and screenshots into a remote program.",
-        "soon",
+        "Drag a file onto an SSH session to upload it.",
+        "built",
     ),
     (
         "Control from agents (MCP)",

@@ -9,6 +9,7 @@ mod forward;
 mod hosts;
 mod module;
 mod prompt;
+pub mod stats;
 mod transport;
 
 pub use forward::Forward;

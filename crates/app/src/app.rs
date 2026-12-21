@@ -237,6 +237,10 @@ enum Msg {
     ZsendInput(String),
     ZsendDone,
     Tick,
+    /// Time to ask the server of the active tab for its load.
+    PollLoad,
+    /// The answer: a reading for that pane, or nothing when it could not be read.
+    Load(PaneId, Option<term_ssh::stats::Reading>),
     ZsendCancel,
     TabMenu(usize),
     TabAction(usize, TabAction),
@@ -566,6 +570,8 @@ struct App {
     title: String,
     pending_paste: Option<PendingPaste>,
     pending_close: Option<Closing>,
+    /// Last server load reading of each pane and the CPU use worked out from the two last ones.
+    load: HashMap<PaneId, (term_ssh::stats::Reading, Option<f32>)>,
     search: Option<Search>,
     divider_drag: Option<DividerDrag>,
     /// The divider under the pointer.
@@ -700,6 +706,7 @@ impl App {
             title: "Tessarum".into(),
             pending_paste: None,
             pending_close: None,
+            load: HashMap::new(),
             search: None,
             divider_drag: None,
             divider_hover: None,
@@ -1394,6 +1401,34 @@ impl App {
             }
             Msg::Blink => self.blink_on = !self.blink_on,
             Msg::Tick => {}
+            Msg::PollLoad => {
+                if let Some(pane) = self.workspace.active_pane()
+                    && let Some(t) = self.ssh_transport(pane)
+                {
+                    return Task::perform(
+                        async move {
+                            tokio::task::spawn_blocking(move || {
+                                let ssh = t.as_any()?.downcast_ref::<term_ssh::SshTransport>()?;
+                                let out = ssh.exec(term_ssh::stats::COMMAND).ok()?;
+                                term_ssh::stats::Reading::parse(&out)
+                            })
+                            .await
+                            .ok()
+                            .flatten()
+                        },
+                        move |r| Msg::Load(pane, r),
+                    );
+                }
+            }
+            Msg::Load(pane, reading) => {
+                if let Some(now) = reading {
+                    let cpu = self
+                        .load
+                        .get(&pane)
+                        .and_then(|(before, _)| now.cpu_since(before));
+                    self.load.insert(pane, (now, cpu));
+                }
+            }
             Msg::Frame(now) => {
                 let dt = self
                     .last_frame
@@ -3601,7 +3636,9 @@ impl App {
             TabPosition::Left => row![strip, panes].into(),
             TabPosition::Right => row![panes, strip].into(),
         };
-        let body: Element<'_, Msg> = if self.settings.config.window.status_bar {
+        let body: Element<'_, Msg> = if self.settings.config.window.status_bar
+            || self.settings.config.features.server_load
+        {
             column![body, self.status_bar(&look)].into()
         } else {
             body
@@ -3838,10 +3875,24 @@ impl App {
                     left = format!("{left}  {l}");
                 }
                 let state = if p.ended { "ended" } else { "connected" };
-                (
-                    left,
-                    format!("{} x {}   {state}", p.snapshot.cols, p.snapshot.rows),
-                )
+                let mut right = format!("{} x {}   {state}", p.snapshot.cols, p.snapshot.rows);
+                if self.settings.config.features.server_load
+                    && let Some((r, cpu)) = self
+                        .workspace
+                        .active_pane()
+                        .and_then(|id| self.load.get(&id))
+                {
+                    let cpu = cpu.map_or(String::new(), |c| format!("   CPU {c:.0}%"));
+                    right = format!(
+                        "load {:.2}{cpu}   {} {:.0}%   {} {:.0}%   {right}",
+                        r.load,
+                        crate::i18n::tr("memory"),
+                        r.memory,
+                        crate::i18n::tr("disk"),
+                        r.disk
+                    );
+                }
+                (left, right)
             }
             None => (String::new(), String::new()),
         };
@@ -5154,6 +5205,9 @@ impl App {
         }
         if !self.transfers.is_empty() {
             subs.push(iced::time::every(Duration::from_millis(400)).map(|_| Msg::Tick));
+        }
+        if self.settings.config.features.server_load {
+            subs.push(iced::time::every(Duration::from_secs(5)).map(|_| Msg::PollLoad));
         }
         if self.settings.config.terminal.cursor_blink {
             subs.push(iced::time::every(Duration::from_millis(530)).map(|_| Msg::Blink));

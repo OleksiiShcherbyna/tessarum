@@ -86,6 +86,8 @@ enum Cmd {
         Arc<dyn Tunnel>,
         std::sync::mpsc::Sender<Result<u16, String>>,
     ),
+    /// Run one command on a channel of its own and hand back what it printed.
+    Exec(String, std::sync::mpsc::Sender<Result<String, String>>),
     Resize(u16, u16),
     Close,
 }
@@ -141,6 +143,9 @@ impl Io {
                     let _ = reply.send(Err("still signing in".to_string()));
                 }
                 Cmd::RemoveForward(_) => {}
+                Cmd::Exec(_, reply) => {
+                    let _ = reply.send(Err("still signing in".to_string()));
+                }
                 Cmd::AddTunnel(_, reply) => {
                     let _ = reply.send(Err("still signing in".to_string()));
                 }
@@ -478,6 +483,49 @@ async fn add_forward(
     result
 }
 
+/// The most output of a one-off command that is kept.
+const EXEC_LIMIT: usize = 64 * 1024;
+
+/// Starts `command` on a new channel. What it prints is sent to `reply` when it ends, on a task
+/// of its own, so the shell on the main channel is not held up.
+async fn start_exec(
+    session: &client::Handle<Client>,
+    command: String,
+    reply: std::sync::mpsc::Sender<Result<String, String>>,
+) {
+    let mut channel = match session.channel_open_session().await {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = reply.send(Err(e.to_string()));
+            return;
+        }
+    };
+    if let Err(e) = channel.exec(true, command).await {
+        let _ = reply.send(Err(e.to_string()));
+        return;
+    }
+    tokio::spawn(async move {
+        let mut out = Vec::new();
+        let read = async {
+            while let Some(msg) = channel.wait().await {
+                match msg {
+                    ChannelMsg::Data { data } if out.len() < EXEC_LIMIT => {
+                        out.extend_from_slice(&data);
+                    }
+                    ChannelMsg::Eof | ChannelMsg::Close => break,
+                    _ => {}
+                }
+            }
+        };
+        let ended = tokio::time::timeout(Duration::from_secs(15), read).await;
+        let _ = channel.close().await;
+        let _ = reply.send(match ended {
+            Ok(()) => Ok(String::from_utf8_lossy(&out).into_owned()),
+            Err(_) => Err("the command took too long".to_string()),
+        });
+    });
+}
+
 async fn open_sftp(session: &client::Handle<Client>) -> Result<SftpStream, String> {
     let channel = session
         .channel_open_session()
@@ -660,6 +708,7 @@ async fn run(
                 Some(Cmd::Sftp(reply)) => {
                     let _ = reply.send(open_sftp(&session).await);
                 }
+                Some(Cmd::Exec(command, reply)) => start_exec(&session, command, reply).await,
                 Some(Cmd::AddTunnel(tunnel, reply)) => {
                     let _ = reply.send(add_tunnel(&io, &session, tunnel).await);
                 }
@@ -746,6 +795,16 @@ impl SshTransport {
     pub fn sftp_stream(&self) -> Result<SftpStream, String> {
         let (tx, rx) = std::sync::mpsc::channel();
         self.send(Cmd::Sftp(tx)).map_err(|e| e.to_string())?;
+        rx.recv_timeout(Duration::from_secs(20))
+            .map_err(|_| "the server did not answer".to_string())?
+    }
+
+    /// Runs one command on the server, on a channel of its own, and returns what it printed.
+    /// Blocks until it ends (at most about fifteen seconds).
+    pub fn exec(&self, command: &str) -> Result<String, String> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.send(Cmd::Exec(command.to_string(), tx))
+            .map_err(|e| e.to_string())?;
         rx.recv_timeout(Duration::from_secs(20))
             .map_err(|_| "the server did not answer".to_string())?
     }
