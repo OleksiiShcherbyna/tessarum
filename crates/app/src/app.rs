@@ -284,6 +284,8 @@ enum Msg {
     AiBlock(PaneId, bool),
     /// Stop (or start) recording the pane.
     ToggleRecord(PaneId),
+    /// Time to look at the global shortcut.
+    QuakePoll,
     /// Running containers and pods were found.
     Containers(std::collections::BTreeMap<String, term_config::Profile>),
     AskGo,
@@ -770,6 +772,8 @@ struct App {
     progress: HashMap<PaneId, term_core::ProgressReport>,
     /// Panes whose last command failed (shell integration), with its exit code.
     failed: HashMap<PaneId, i32>,
+    /// The shortcut that shows and hides the window from any program.
+    quake: crate::quake::Quake,
     /// Commands that ran, for suggestions while typing.
     history: crate::history::History,
     /// The notice on screen and since when, for hiding it.
@@ -911,6 +915,7 @@ impl App {
             alerts: std::collections::HashSet::new(),
             progress: HashMap::new(),
             failed: HashMap::new(),
+            quake: crate::quake::Quake::new(),
             history: crate::history::History::default(),
             notice_seen: None,
             transfers: std::collections::HashSet::new(),
@@ -2021,6 +2026,34 @@ impl App {
                 return self.start_ai(pane, fix, tail);
             }
             Msg::ToggleRecord(pane) => self.toggle_recording(pane),
+            Msg::QuakePoll => {
+                let wanted = self.settings.config.window.quake_hotkey.clone();
+                if let Err(e) = self.quake.ensure(wanted.as_deref()) {
+                    // Said once: the poll stops asking for a shortcut that cannot be set.
+                    self.settings.config.window.quake_hotkey = None;
+                    self.notice = Some(crate::i18n::trf(
+                        "Cannot set the global shortcut: {}",
+                        &[&e],
+                    ));
+                } else if self.quake.pressed() {
+                    self.quake.shown = !self.quake.shown;
+                    let shown = self.quake.shown;
+                    return window::oldest().then(move |id| {
+                        let Some(id) = id else {
+                            return Task::none();
+                        };
+                        if shown {
+                            Task::batch([
+                                window::set_mode(id, window::Mode::Windowed),
+                                window::minimize(id, false),
+                                window::gain_focus(id),
+                            ])
+                        } else {
+                            window::set_mode(id, window::Mode::Hidden)
+                        }
+                    });
+                }
+            }
             Msg::Containers(found) => self.settings.set_containers(found),
             Msg::AiBlock(pane, fix) => {
                 let Some(tail) = self.last_block_text(pane) else {
@@ -6664,6 +6697,17 @@ impl App {
                 _ => None,
             }),
         ];
+        // The global shortcut is looked at a few times a second, and only when one is set.
+        if self
+            .settings
+            .config
+            .window
+            .quake_hotkey
+            .as_deref()
+            .is_some_and(|k| !k.trim().is_empty())
+        {
+            subs.push(iced::time::every(Duration::from_millis(150)).map(|_| Msg::QuakePoll));
+        }
         // Frames tick only while some pane has output waiting to be drawn; an idle window
         // does no work at all.
         if !self.dirty.is_empty() || self.anim.active() || self.switch_kick {

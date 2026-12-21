@@ -179,6 +179,10 @@ Every shortcut can be changed in Settings, Hotkeys: click one and press the keys
 
 When your shell writes the standard command marks (`ESC ] 133`), Tessarum knows where each command starts, where its output is and how it ended. You can jump between commands (Cmd+Up / Cmd+Down), copy the output of the last command from the palette, and a failed command shows a chip with **Explain** and **Fix** that send the command and its output (the tail) to the model. Open the palette and choose **Set up command blocks** for the few lines to add to bash, zsh or fish; on a server, add them there.
 
+## Quick window shortcut
+
+Add `quake_hotkey = "ctrl+Backquote"` to the `[window]` table of the config (any combination, such as `cmd+shift+KeyT`). Pressed in any program, it hides Tessarum or brings it back. It works on Windows, macOS and X11; Wayland does not allow shortcuts like this. On macOS the first use may ask for permission in System Settings.
+
 ## Mosh
 
 Choose the kind **mosh** for a profile to keep a session alive across Wi-Fi changes, sleep and lost packets. Tessarum signs in over SSH, starts `mosh-server` on the server (it must be installed there) and then talks to it over UDP. The Mosh protocol is implemented inside Tessarum in Rust; no `mosh` program is needed on your machine. Open UDP ports 60000 to 61000 on the server's firewall. Two optional settings: `mosh_server` (the program or its path) and `mosh_locale` (default `en_US.UTF-8`, which must exist on the server).

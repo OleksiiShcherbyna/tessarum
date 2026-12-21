@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Quick window shortcut: set `quake_hotkey = "ctrl+Backquote"` under `[window]` (any combination such as `cmd+shift+KeyT`) and that shortcut, pressed in any program, hides the window or brings it back. Works on Windows, macOS and X11 (Wayland does not allow global shortcuts). Checked on a real X11 window: the first press hides it, the second shows it.
+
 - Mosh, written from the protocol up in pure Rust (new crate `term-mosh`): a `mosh` profile signs in over SSH (keys, agent, password, host key checks as for `ssh`), starts `mosh-server` there and then talks to it over UDP, encrypted with AES-128 OCB. The connection survives Wi-Fi changes, sleep and packet loss. `mosh-server` must be installed on the server. Profile settings: the SSH ones plus `mosh_server` and `mosh_locale`. Checked against a real `mosh-server` 1.4.0: output arrives, typed input comes back, resizes are accepted.
 
 - Docker containers and Kubernetes pods: running containers (`docker ps`) and pods (`kubectl get pods`) are offered as profiles (`docker: web`, `k8s: api-7d9`) that open a shell inside them. The lists are looked up in the background at start (two seconds at most each, so a stopped daemon or an unreachable cluster never holds the window up) and again with "Find containers and pods" in the palette.

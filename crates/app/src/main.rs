@@ -17,6 +17,7 @@ mod palette;
 mod persist;
 mod ports_panel;
 mod profile_form;
+mod quake;
 mod settings_ui;
 mod sftp_panel;
 mod switch;

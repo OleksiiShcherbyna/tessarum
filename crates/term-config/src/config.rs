@@ -294,6 +294,10 @@ pub struct Window {
     /// No longer used: the tabs always share one row with the window buttons. Kept so older
     /// settings files still load.
     pub native_titlebar: bool,
+    /// A shortcut that works from any program and brings the window forward or hides it, such as
+    /// `ctrl+Backquote` or `cmd+shift+KeyT` (key names as in the W3C key code list). Empty: off.
+    /// Needs X11 on Linux; Wayland does not allow global shortcuts.
+    pub quake_hotkey: Option<String>,
 }
 
 impl Default for Window {
@@ -306,6 +310,7 @@ impl Default for Window {
             hide_tab_numbers: false,
             hide_tab_close: false,
             native_titlebar: false,
+            quake_hotkey: None,
         }
     }
 }
