@@ -97,6 +97,8 @@ pub struct Settings {
     agent_profiles: BTreeMap<String, Profile>,
     /// Shells found on this machine (`zsh`, `PowerShell`, `Ubuntu (WSL)`), by name.
     shell_profiles: BTreeMap<String, Profile>,
+    /// Running containers and pods (`docker: web`), by name; filled in the background.
+    container_profiles: BTreeMap<String, Profile>,
 }
 
 impl Default for Settings {
@@ -109,6 +111,7 @@ impl Default for Settings {
             agents: Vec::new(),
             agent_profiles: BTreeMap::new(),
             shell_profiles: BTreeMap::new(),
+            container_profiles: BTreeMap::new(),
         }
     }
 }
@@ -122,6 +125,12 @@ impl Settings {
             .or_else(|| self.ssh_hosts.get(name))
             .or_else(|| self.agent_profiles.get(name))
             .or_else(|| self.shell_profiles.get(name))
+            .or_else(|| self.container_profiles.get(name))
+    }
+
+    /// Replaces the list of running containers and pods.
+    pub fn set_containers(&mut self, found: BTreeMap<String, Profile>) {
+        self.container_profiles = found;
     }
 
     /// Looks for the shells installed on this machine.
@@ -154,6 +163,7 @@ impl Settings {
             .chain(self.shell_profiles.iter().filter(|(n, _)| {
                 !self.config.profiles.contains_key(*n) && !self.ssh_hosts.contains_key(*n)
             }))
+            .chain(self.container_profiles.iter())
     }
 
     /// The scheme called `name`.

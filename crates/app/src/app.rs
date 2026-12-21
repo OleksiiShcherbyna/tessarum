@@ -284,6 +284,8 @@ enum Msg {
     AiBlock(PaneId, bool),
     /// Stop (or start) recording the pane.
     ToggleRecord(PaneId),
+    /// Running containers and pods were found.
+    Containers(std::collections::BTreeMap<String, term_config::Profile>),
     AskGo,
     /// The model answered: pane, a question (else a command), from the screen buttons, the text.
     AskAnswer(PaneId, bool, bool, Result<String, String>),
@@ -949,6 +951,7 @@ impl App {
             Task::batch([
                 iced::system::theme().map(Msg::SystemTheme),
                 title_grip(false),
+                find_containers(),
             ]),
         )
     }
@@ -2005,6 +2008,7 @@ impl App {
                 return self.start_ai(pane, fix, tail);
             }
             Msg::ToggleRecord(pane) => self.toggle_recording(pane),
+            Msg::Containers(found) => self.settings.set_containers(found),
             Msg::AiBlock(pane, fix) => {
                 let Some(tail) = self.last_block_text(pane) else {
                     return self.update(Msg::AiScreen(pane, fix));
@@ -4705,6 +4709,7 @@ impl App {
             Command::NextPrompt => self.jump_prompt(pane, false),
             Command::ShellSetup => self.shell_setup_card(pane),
             Command::Record => self.toggle_recording(pane),
+            Command::Containers => return find_containers(),
             Command::SyncSend | Command::SyncGet => {
                 self.sync_settings(cmd == Command::SyncSend);
                 if cmd == Command::SyncGet {
@@ -6830,6 +6835,18 @@ fn claude_program(agents: &[term_config::Agent]) -> Option<PathBuf> {
     ]
     .iter()
     .find_map(|d| term_config::find_program("claude", Some(d.as_os_str())))
+}
+
+/// Looks for running containers and pods without holding the window up.
+fn find_containers() -> Task<Msg> {
+    Task::perform(
+        async {
+            tokio::task::spawn_blocking(term_config::containers::detect)
+                .await
+                .unwrap_or_default()
+        },
+        Msg::Containers,
+    )
 }
 
 fn expand_home(path: &str) -> PathBuf {

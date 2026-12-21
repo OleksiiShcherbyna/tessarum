@@ -6,6 +6,7 @@
 
 mod agents;
 mod config;
+pub mod containers;
 mod error;
 mod import;
 mod paths;

@@ -94,7 +94,7 @@ All versions are on the [Releases page](https://github.com/OleksiiShcherbyna/tes
   <img src="assets/readme/ports-window.png" width="560" alt="Add port forwarding: local, remote and dynamic">
 </p>
 
-Shells installed on the machine (zsh, fish, PowerShell, Git Bash, each WSL distribution) are listed in the picker without any setup. Open a server from the sidebar or the picker (or just type `user@host`). The **Ports** window adds local, remote and dynamic (SOCKS) forwards in a few clicks. The **SFTP** panel browses, downloads (click a name, choose where), uploads files and whole folders, and shows a soft progress card while they move, red if one fails.
+Shells installed on the machine (zsh, fish, PowerShell, Git Bash, each WSL distribution) and running Docker containers and Kubernetes pods are listed in the picker without any setup. Open a server from the sidebar or the picker (or just type `user@host`). The **Ports** window adds local, remote and dynamic (SOCKS) forwards in a few clicks. The **SFTP** panel browses, downloads (click a name, choose where), uploads files and whole folders, and shows a soft progress card while they move, red if one fails.
 
 <p align="center">
   <img src="assets/readme/transfer-card.png" width="420" alt="The transfer card">

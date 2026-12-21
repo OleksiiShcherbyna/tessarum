@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Docker containers and Kubernetes pods: running containers (`docker ps`) and pods (`kubectl get pods`) are offered as profiles (`docker: web`, `k8s: api-7d9`) that open a shell inside them. The lists are looked up in the background at start (two seconds at most each, so a stopped daemon or an unreachable cluster never holds the window up) and again with "Find containers and pods" in the palette.
+
 - Suggestions while typing: the rest of a command you ran before shows in grey after the cursor, and the Right arrow accepts it. It needs command blocks (the shell must mark its prompts). Commands that look like they hold a secret (password, token, key, a leading space) are never kept; the list lives in a private `history` file next to the config. Setting: Terminal, "Suggest commands while typing".
 
 - Agent forwarding (`ssh -A`), off unless a profile sets `forward_agent = true`: the server can then use your local agent while you are connected. The agent is never forwarded to jump hosts, and a server that opens an agent channel without being asked is refused.

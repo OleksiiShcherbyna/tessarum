@@ -83,6 +83,8 @@ pub enum Command {
     SyncSend,
     /// Bring the settings from the sync folder.
     SyncGet,
+    /// Look again for running containers and pods.
+    Containers,
 }
 
 fn letter(key: &Key) -> Option<String> {
@@ -272,6 +274,7 @@ impl Command {
             Command::Record => "Start or stop recording",
             Command::SyncSend => "Sync: send settings to the folder",
             Command::SyncGet => "Sync: get settings from the folder",
+            Command::Containers => "Find containers and pods",
         }
     }
 
@@ -317,6 +320,7 @@ impl Command {
             ("record", Command::Record),
             ("sync.send", Command::SyncSend),
             ("sync.get", Command::SyncGet),
+            ("containers", Command::Containers),
         ];
         const SELECT: [&str; 9] = [
             "tab.select_1",
