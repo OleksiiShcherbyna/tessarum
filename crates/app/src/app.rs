@@ -1938,6 +1938,20 @@ impl App {
                         })
                 });
                 let from_screen = self.ask_ai.as_ref().is_some_and(|a| a.screen.is_some());
+                if found.is_none()
+                    && chosen == "auto"
+                    && let Some(program) =
+                        term_config::find_program("claude", std::env::var_os("PATH").as_deref())
+                {
+                    // No key, but Claude Code is installed: use its sign-in (a subscription).
+                    if let Some(a) = &mut self.ask_ai {
+                        a.busy = true;
+                    }
+                    return Task::perform(
+                        crate::ai_ask::ask_cli(program, question, prompt),
+                        move |r| Msg::AskAnswer(pane, question, r),
+                    );
+                }
                 let Some((id, key)) = found else {
                     self.ask_ai = None;
                     if self.vault.is_none() && self.vault_exists() && from_screen {
@@ -1956,7 +1970,7 @@ impl App {
                     }
                     self.notice = Some(
                         crate::i18n::tr(
-                            "No API key yet. Add one here (a Claude Code or Codex login does not count: it is not an API key).",
+                            "No API key yet. Add one here, or install Claude Code and sign in: it is then used without a key.",
                         )
                         .to_string(),
                     );

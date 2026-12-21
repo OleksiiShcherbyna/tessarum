@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Explain, Fix and Ask AI work with a Claude subscription: with no API key, the signed-in `claude` program (Claude Code) is used, with its tools switched off and no saved session.
+
 - Explain and Fix are no longer shown twice: they live only in the top row. With a locked vault they ask for the passphrase and go on by themselves; a key set in the environment (such as `ANTHROPIC_API_KEY`) is used too; with no key at all the AI agents page opens with an explanation that a Claude Code or Codex login is not an API key.
 
 - Explain and Fix are in the top row, next to the settings button, for every pane (local ones too), not only in the connection bar of an SSH pane.

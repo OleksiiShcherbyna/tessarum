@@ -70,6 +70,52 @@ fn request(provider: &str, model: &str, question: bool, prompt: &str) -> Option<
     }
 }
 
+/// Asks through the `claude` program (Claude Code) that is already signed in with a subscription,
+/// so no API key is needed. It runs without tools and keeps no session, so the screen text it
+/// receives can only be answered, never acted on.
+pub async fn ask_cli(
+    program: std::path::PathBuf,
+    question: bool,
+    prompt: String,
+) -> Result<String, String> {
+    let system = if question { QUESTION } else { SYSTEM };
+    let input = format!(
+        "{system}\n\nSystem: {}\nRequest: {prompt}",
+        std::env::consts::OS
+    );
+    tokio::task::spawn_blocking(move || {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let mut child = Command::new(program)
+            .args(["-p", "--tools", "", "--no-session-persistence"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin
+                .write_all(input.as_bytes())
+                .map_err(|e| e.to_string())?;
+        }
+        let out = child.wait_with_output().map_err(|e| e.to_string())?;
+        let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if out.status.success() && !text.is_empty() {
+            finish(&text, question)
+        } else {
+            let err = String::from_utf8_lossy(&out.stderr);
+            let err = err.trim();
+            Err(if err.is_empty() {
+                "the claude program gave no answer (is it signed in?)".to_string()
+            } else {
+                err.chars().take(300).collect()
+            })
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Asks `provider` (one of [`PROVIDERS`]) for a command. `key` is the stored API key.
 pub async fn ask(
     provider: &str,
@@ -133,6 +179,11 @@ pub async fn ask(
         _ => json["choices"][0]["message"]["content"].as_str(),
     }
     .ok_or("the answer had no text")?;
+    finish(text, question)
+}
+
+/// The answer as shown: the whole text for a question, else the command alone.
+fn finish(text: &str, question: bool) -> Result<String, String> {
     if question {
         let t = text.trim();
         return if t.is_empty() {

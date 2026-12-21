@@ -330,9 +330,9 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Опишіть, що хочете зробити",
     ),
     (
-        "No API key yet. Add one here (a Claude Code or Codex login does not count: it is not an API key).",
-        "Ключа API пока нет. Добавьте его здесь (вход в Claude Code или Codex не считается: это не ключ API).",
-        "Ключа API поки немає. Додайте його тут (вхід у Claude Code чи Codex не рахується: це не ключ API).",
+        "No API key yet. Add one here, or install Claude Code and sign in: it is then used without a key.",
+        "Ключа API пока нет. Добавьте его здесь или установите Claude Code и войдите: тогда он используется без ключа.",
+        "Ключа API поки немає. Додайте його тут або встановіть Claude Code і увійдіть: тоді він використовується без ключа.",
     ),
     ("Ask AI: {}", "Вопрос ИИ: {}", "Питання до ШІ: {}"),
     (
