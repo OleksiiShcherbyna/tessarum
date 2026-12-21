@@ -1744,7 +1744,7 @@ fn page_for<'a>(
             };
             let mut col = Column::new().spacing(12).push(
                 text(crate::i18n::tr(
-                    "Pick how an agent pays: an API key kept in the vault, or the subscription login the agent itself offers. A key never leaves this computer: on a remote host the agent reaches the provider through a tunnel and sees only a throw-away token.",
+                    "Pick how an agent pays: an API key kept in the vault, or the subscription login the agent itself offers. A key stays on this computer and is given only to agents started here.",
                 ))
                 .size(12)
                 .color(muted(fg)),
@@ -2373,6 +2373,22 @@ mod picture_tests {
     use super::*;
 
     fn render(section: Section, dark: bool) -> iced_test::simulator::Snapshot {
+        render_with(
+            section,
+            dark,
+            &VaultInfo::Missing,
+            Extras::default(),
+            1000.0,
+        )
+    }
+
+    fn render_with(
+        section: Section,
+        dark: bool,
+        vault: &VaultInfo,
+        extras: Extras,
+        height: f32,
+    ) -> iced_test::simulator::Snapshot {
         use std::borrow::Cow;
         let t = if dark {
             crate::tokens::MIDNIGHT
@@ -2382,8 +2398,22 @@ mod picture_tests {
         let mut state = State::new("");
         state.section = section;
         let config = Config::default();
-        let schemes: Vec<String> = ["dark", "light", "nord"].map(String::from).to_vec();
-        let ansi = [t.text_primary; 16];
+        let schemes: Vec<String> = term_config::builtin_schemes()
+            .iter()
+            .map(|s| s.name.clone())
+            .collect();
+        let swatch = |c: term_config::Color| Color {
+            r: f32::from(c.r) / 255.0,
+            g: f32::from(c.g) / 255.0,
+            b: f32::from(c.b) / 255.0,
+            a: 1.0,
+        };
+        let builtin = term_config::builtin_schemes();
+        let sample = builtin
+            .iter()
+            .find(|s| s.name == "dark")
+            .unwrap_or(&builtin[0]);
+        let ansi = sample.ansi.map(swatch);
         let colors = Colors {
             chrome: t.surface_1,
             bg: t.surface_0,
@@ -2397,26 +2427,18 @@ mod picture_tests {
             },
         };
         let extras = Extras {
-            schemes: ["dark", "light", "nord"]
+            schemes: builtin
                 .iter()
-                .map(|n| SchemeSwatch {
-                    name: (*n).into(),
-                    fg: t.text_primary,
-                    bg: t.surface_1,
-                    ansi: [t.accent; 16],
+                .map(|s| SchemeSwatch {
+                    name: s.name.clone(),
+                    fg: swatch(s.foreground),
+                    bg: swatch(s.background),
+                    ansi: s.ansi.map(swatch),
                 })
                 .collect(),
-            ..Extras::default()
+            ..extras
         };
-        let element = view(
-            &state,
-            &config,
-            &schemes,
-            &[],
-            &VaultInfo::Missing,
-            colors,
-            &extras,
-        );
+        let element = view(&state, &config, &schemes, &[], vault, colors, &extras);
         let font = include_bytes!("../assets/fonts/SourceSans3-Variable.ttf").as_slice();
         let symbols = include_bytes!("../assets/fonts/SymbolsNerdFontMono-Regular.ttf").as_slice();
         let settings = iced::Settings {
@@ -2426,7 +2448,7 @@ mod picture_tests {
         };
         let mut ui = iced_test::Simulator::with_size(
             settings,
-            iced::Size::new(1000.0, 760.0),
+            iced::Size::new(1000.0, height),
             element.map(|_| ()),
         );
         let theme = Theme::custom(
@@ -2464,6 +2486,70 @@ mod picture_tests {
                 picture.matches_hash(path).expect("compare"),
                 "{name} changed: delete crates/app/tests/golden/{name}-*.sha256 to accept"
             );
+        }
+    }
+
+    /// The pictures in the README: `GALLERY_OUT=assets/readme cargo test -p tessarum
+    /// pictures_for_the_readme -- --ignored`. Drawn by the real widgets, with sample data.
+    #[test]
+    #[ignore = "writes files; run by hand"]
+    fn pictures_for_the_readme() {
+        let Some(out) = std::env::var_os("GALLERY_OUT") else {
+            return;
+        };
+        let agents = [
+            ("claude", "Claude Code", true, ["anthropic"].as_slice()),
+            ("codex", "Codex", true, ["openai"].as_slice()),
+            ("gemini", "Gemini CLI", true, ["gemini"].as_slice()),
+            (
+                "aider",
+                "Aider",
+                true,
+                ["anthropic", "openai", "gemini"].as_slice(),
+            ),
+            ("goose", "Goose", false, ["anthropic", "openai"].as_slice()),
+        ]
+        .map(|(i, n, f, p)| {
+            (
+                i.to_string(),
+                n.to_string(),
+                f,
+                p.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            )
+        })
+        .to_vec();
+        let vault = VaultInfo::Open(vec![("ai:anthropic".into(), "password".into())]);
+        let extras = Extras {
+            agents,
+            ..Extras::default()
+        };
+        let shots = [
+            (Section::Agents, "ai-agents", vault, extras, 640.0),
+            (
+                Section::ColorScheme,
+                "color-schemes",
+                VaultInfo::Missing,
+                Extras::default(),
+                640.0,
+            ),
+            (
+                Section::Appearance,
+                "appearance",
+                VaultInfo::Missing,
+                Extras::default(),
+                760.0,
+            ),
+        ];
+        for (section, name, vault, extras, height) in shots {
+            let path = std::path::Path::new(&out).join(name);
+            assert!(
+                render_with(section, true, &vault, extras, height)
+                    .matches_image(&path)
+                    .expect("write")
+            );
+            // The renderer adds its name to the file; the README refers to the plain name.
+            let written = path.with_file_name(format!("{name}-tiny-skia.png"));
+            let _ = std::fs::rename(written, path.with_extension("png"));
         }
     }
 

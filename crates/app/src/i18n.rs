@@ -399,9 +399,9 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Програми агентів у PATH не знайдено. Встановіть одну або додайте свою в [agents.<id>] у файлі налаштувань.",
     ),
     (
-        "Pick how an agent pays: an API key kept in the vault, or the subscription login the agent itself offers. A key never leaves this computer: on a remote host the agent reaches the provider through a tunnel and sees only a throw-away token.",
-        "Выберите, чем платит агент: API-ключом из хранилища или входом по подписке, который предлагает сам агент. Ключ не покидает этот компьютер: на удалённом хосте агент ходит к провайдеру через туннель и видит только одноразовый токен.",
-        "Виберіть, чим платить агент: API-ключем зі сховища або входом за підпискою, який пропонує сам агент. Ключ не залишає цей комп'ютер: на віддаленому хості агент ходить до провайдера через тунель і бачить лише одноразовий токен.",
+        "Pick how an agent pays: an API key kept in the vault, or the subscription login the agent itself offers. A key stays on this computer and is given only to agents started here.",
+        "Выберите, чем платит агент: API-ключом из хранилища или входом по подписке, который предлагает сам агент. Ключ остаётся на этом компьютере и выдаётся только агентам, запущенным здесь.",
+        "Виберіть, чим платить агент: API-ключем зі сховища або входом за підпискою, який пропонує сам агент. Ключ залишається на цьому комп'ютері й видається лише агентам, запущеним тут.",
     ),
     (
         "Vault is locked: the agent starts without an API key (a subscription login still works).",

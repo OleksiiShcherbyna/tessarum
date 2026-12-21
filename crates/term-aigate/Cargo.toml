@@ -1,0 +1,23 @@
+[package]
+name = "term-aigate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Tessarum: a gate that lets an agent on a remote host use an API key without ever seeing it"
+
+[lints]
+workspace = true
+
+[dependencies]
+tokio.workspace = true
+zeroize.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+getrandom = "0.4"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "1"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread"] }

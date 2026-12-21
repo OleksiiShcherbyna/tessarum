@@ -1,10 +1,60 @@
-# Tessarum
+<p align="center">
+  <img src="packaging/icon/icon-128.png" width="96" alt="Tessarum">
+</p>
 
-A fast, safe, good-looking terminal written in Rust. Tabs, panes, profiles, SSH, SFTP, serial, an encrypted vault, themes and WASM plugins, with no Electron, no Node.js and no WebView.
+<h1 align="center">Tessarum</h1>
 
-**Status: M1 done, M2 and M3 (settings) in progress.** `term-core` (PTY, emulator, snapshots) and the iced window with input, selection, scrollback and paste protection are in; vttest/vim/htop/tmux checks on a real screen are still to do. Targets: cold start < 150 ms, < 80 MB with one tab, input latency < 16 ms, `cat` of a large file within 20% of the fastest terminals.
+<p align="center">
+  A fast, safe, good-looking terminal written in Rust.<br>
+  Tabs, panes, SSH, SFTP, serial, an encrypted vault, AI agents, themes and WASM plugins.<br>
+  No Electron, no Node.js, no WebView.
+</p>
 
-## Build
+<p align="center">
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/OleksiiShcherbyna/tessarum/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue">
+  <img alt="Windows, Linux, macOS" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey">
+  <img alt="Rust 2024" src="https://img.shields.io/badge/rust-2024-orange">
+</p>
+
+<p align="center">
+  <img src="assets/readme/color-schemes.png" width="860" alt="Color schemes in Tessarum settings">
+</p>
+
+> **Status: early.** The terminal, tabs and panes, SSH, SFTP, telnet, serial, the vault, themes and plugins work. It is built and tested on Linux, and the window is checked by hand on macOS; releases are not published yet. Targets: cold start under 150 ms, under 80 MB with one tab, input latency under 16 ms.
+
+## Highlights
+
+| | |
+|---|---|
+| **Fast and light** | A native GPU window, a Rust terminal engine, no embedded browser. |
+| **Tabs and panes** | Split any way, drag tabs, pin and colour them, restore everything on start, save whole workspaces. |
+| **SSH done properly** | Jump hosts, port forwarding, key and password login from the vault, host key checks, a file panel (SFTP) with download resume, hosts from your OpenSSH config. |
+| **Also** | Telnet, serial ports, Zmodem. |
+| **AI agents** | Command line agents are found on your machine and open in one click, in the folder you are in. API keys live in the vault. |
+| **Encrypted vault** | Passwords and key passphrases sealed with Argon2id and ChaCha20-Poly1305, locked after idle time. |
+| **Looks** | Built-in and imported colour schemes, light and dark following the system, transparency and blur, Powerline and Nerd Font glyphs, English, Russian and Ukrainian. |
+| **Safe by default** | Paste guard, clipboard writes from programs off, no `unsafe` code, sandboxed plugins. |
+
+## Screenshots
+
+<p align="center">
+  <img src="assets/readme/ai-agents.png" width="860" alt="The AI agents page">
+</p>
+
+<p align="center">
+  <img src="assets/readme/appearance.png" width="860" alt="The Appearance page">
+</p>
+
+The pictures are drawn by the real interface code without a display: `GALLERY_OUT=assets/readme cargo test -p tessarum pictures_for_the_readme -- --ignored`.
+
+## Quick start
+
+```sh
+git clone https://github.com/OleksiiShcherbyna/tessarum
+cd tessarum
+cargo run --release
+```
 
 ```sh
 cargo build --release          # target/release/tessarum
@@ -47,17 +97,36 @@ Without a Mac: GitHub → Actions → **macOS app** → Run workflow; the `.dmg`
 
 Tabs and panes are restored on start; run `tessarum --fresh` to ignore the saved session.
 
-## Layout
+## AI agents
 
-Core, modules, plugins on one API (`term-api`): `term-core` (sessions, emulator, local shell) · `term-ui` (widget, keymap, panes) · `term-config` (private files) · `term-api` (transport and module interfaces) · modules to come: `term-ssh`, `term-serial`, `term-sftp`, `term-vault` · `term-plugin` (WASM) · `app`. Dependencies point down only.
+Command line AI agents show up by themselves when their program is on `PATH`: in the profile picker under "AI agents" and in the command palette as "Agent: name". An agent opens in the folder of the current pane, in a tab named and coloured after it. Select text in any pane, then run "Send selection to <agent>" from the palette to paste it into that agent (no Enter, so you can add your question).
 
-## License
+Open **Settings, AI agents** to see what was found and to choose how each agent pays:
 
-MIT
+- **An API key** typed into the page is kept in the vault (entries `ai:<provider>`) and handed to agents that use that provider, as environment variables of the agent's own process. It is never written to the config file or the terminal.
+- **A subscription login** is done by the agent itself the first time you open it; Tessarum does not read or copy its tokens.
+
+Keys are given only to agents started on this computer. On a remote host an agent uses its own login.
+
+```toml
+[agents.<id>]              # change a built-in agent: args, name, colour, environment
+args = ["--resume"]
+
+[agents.mine]              # add your own
+program = "my-agent"
+name = "My agent"
+color = "#6e40c9"
+providers = ["openai"]     # which stored keys it may use: anthropic, openai, gemini
+
+[agents.<id>]
+enabled = false            # hide one
+```
+
+Agents run as ordinary programs with your account's rights; Tessarum adds nothing to what they can do.
 
 ## Settings
 
-On first run Tessarum writes a commented `config.toml` (in the user config folder under `tessarum/`, mode 0600). Edit it while the app runs: changes apply at once, and a broken edit keeps the last good settings and shows the problem with file, line and column. Your own colour schemes go into the `schemes/` folder next to it (`.toml`, Windows Terminal `.json`, iTerm `.itermcolors`). Shortcuts are changed in `[keys]`.
+On first run Tessarum writes a commented `config.toml` (in the user config folder under `tessarum/`, mode 0600). Edit it while the app runs: changes apply at once, and a broken edit keeps the last good settings and shows the problem with file, line and column. Your own colour schemes go into the `schemes/` folder next to it (`.toml`, and the scheme files of other terminals). Shortcuts are changed in `[keys]`.
 
 The Settings tab has pages for the look (colour schemes with a system, dark or light mode, a search and a sample of each), the terminal, the window, hotkeys, profiles (default profile, new and edit forms, hosts from `~/.ssh/config`), the vault, plugins, SSH and the raw file. Highlight rules (`[[highlight]]`: a regular expression, a colour, bold) recolour matching text on screen without touching the text. The button next to `+` opens a profile picker: type to filter, or type `[user@]host[:port]` and press Enter to connect over SSH. Quick commands (`[[quick_commands]]`: a name, a one-line command, Enter or not) are sent to a session from the lightbulb button in the pane bar; profiles can be grouped and coloured. Commands from the palette (and bindable in `[keys]`): maximize a pane, type into all panes of a tab, full screen (F11), save the scrollback to a file. The Workspaces page saves and brings back a set of tabs and splits.
 
@@ -94,6 +163,15 @@ host = "192.168.1.2"
 port = 23            # default
 ```
 
+## Serial ports
+
+```toml
+[profiles.board]
+kind = "serial"
+device = "/dev/ttyUSB0"   # COM3 on Windows, /dev/cu.usbserial-... on macOS
+baud = 115200             # also: data_bits, parity, stop_bits, flow
+```
+
 ## Vault
 
 Settings, Vault creates an encrypted file (`vault.bin` next to the config, mode 0600) for passwords and key passphrases. The key comes from your passphrase with Argon2id; the data is sealed with ChaCha20-Poly1305. There is no recovery if the passphrase is lost. Optionally the passphrase is kept in the system keychain (`use_keychain = true` under `[vault]`); then anyone who can use your account can open the vault. Refer to an entry from a profile:
@@ -104,34 +182,6 @@ kind = "ssh"
 host = "server.example.com"
 vault_password = "work"      # entry name; the password never appears in this file
 ```
-
-## Serial ports
-
-```toml
-[profiles.board]
-kind = "serial"
-device = "/dev/ttyUSB0"   # COM3 on Windows, /dev/cu.usbserial-... on macOS
-baud = 115200             # also: data_bits, parity, stop_bits, flow
-```
-
-## AI agents
-
-Command line agents (Claude Code, Codex, Gemini CLI, opencode, Aider, Goose, Qwen Code, Amp, Cursor Agent, Copilot CLI) show up by themselves when their program is on `PATH`: in the profile picker under "AI agents" and in the command palette as "Agent: name". An agent opens in the folder of the current pane, in a tab named and coloured after it. Select text in any pane, then run "Send selection to <agent>" from the palette to paste it into that agent (no Enter, so you can add your question).
-
-```toml
-[agents.claude]            # change a built-in agent
-args = ["--resume"]
-
-[agents.mine]              # add your own
-program = "my-agent"
-name = "My agent"
-color = "#6e40c9"
-
-[agents.codex]
-enabled = false            # hide one
-```
-
-Agents run as ordinary programs with your account's rights; Tessarum adds no network access and stores no keys. Keep API keys in your shell environment.
 
 ## Command palette and plugins
 
@@ -156,7 +206,11 @@ Plugins run in a sandbox: no files, network or processes, 16 MB of memory, and a
 
 ## Moving from another terminal
 
-`tessarum --import path/to/config.yaml` adds its profiles and shortcuts to your config. Passwords are not copied: put them in the vault (Settings, Vault) and refer to them with `vault_password`.
+`tessarum --import path/to/config.yaml` adds the profiles and shortcuts of another terminal's YAML config to yours. Passwords are not copied: put them in the vault (Settings, Vault) and refer to them with `vault_password`.
+
+## Layout
+
+Core, modules, plugins on one API (`term-api`): `term-core` (sessions, emulator, local shell) · `term-ui` (widget, keymap, panes) · `term-config` (settings and agents) · `term-api` (transport and module interfaces) · `term-ssh`, `term-sftp`, `term-serial`, `term-telnet`, `term-zmodem`, `term-vault`, `term-aigate` · `term-plugin` (WASM) · `app`. Dependencies point down only.
 
 ## Speed
 
@@ -175,6 +229,10 @@ Not measured yet: start to the first frame, window memory, drawing speed, and a 
 ## Releases
 
 On Linux, `cargo xtask deb` writes `dist/tessarum_<version>_<arch>.deb`. The `Release` workflow builds Windows, Linux and macOS (x86_64 and arm64), runs the tests on each, and publishes the files with checksums as a GitHub release. Run it from the Actions tab with a version, or push a tag such as `v0.1.0`. Versions below 1.0 are marked as pre-releases.
+
+## License
+
+MIT
 
 ## Credits
 
