@@ -198,6 +198,7 @@ pub enum Msg {
     Bell(bool),
     FlashTaskbar(bool),
     LongCommandAlert(bool),
+    SuggestCommands(bool),
     Padding(String),
     TabWidth(String),
     ResetSection,
@@ -361,6 +362,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         Msg::Bell(v) => config.terminal.bell = *v,
         Msg::FlashTaskbar(v) => config.terminal.flash_taskbar = *v,
         Msg::LongCommandAlert(v) => config.terminal.long_command_alert = *v,
+        Msg::SuggestCommands(v) => config.terminal.suggest_commands = *v,
         Msg::FontWeight(v) => config.appearance.font_weight = v.clone(),
         Msg::BoldWeight(v) => config.appearance.bold_weight = v.clone(),
         Msg::LinePadding(v) => {
@@ -658,6 +660,11 @@ pub const INDEX: &[(Section, &str, &str)] = &[
         Section::Terminal,
         "Tell me when a long command ends",
         "long_command_alert finished background notify",
+    ),
+    (
+        Section::Terminal,
+        "Suggest commands while typing",
+        "suggest_commands history autocomplete grey",
     ),
     (Section::Vault, "Lock after", "autolock_minutes idle"),
     (
@@ -1670,6 +1677,12 @@ fn page_for<'a>(
                 "Tell me when a long command ends",
                 "A dot on a tab whose command ran for 10 seconds or more and ended while you were in another tab. Needs command blocks to be set up.",
                 toggler(t.long_command_alert).on_toggle(Msg::LongCommandAlert),
+            ),
+            setting(
+                fg,
+                "Suggest commands while typing",
+                "Shows the rest of a command you ran before in grey; the Right arrow accepts it. Needs command blocks to be set up. Commands that look like they hold a secret are never kept.",
+                toggler(t.suggest_commands).on_toggle(Msg::SuggestCommands),
             ),
             group("Mouse and paste"),
             setting(

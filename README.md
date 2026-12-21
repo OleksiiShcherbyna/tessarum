@@ -183,6 +183,10 @@ When your shell writes the standard command marks (`ESC ] 133`), Tessarum knows 
 
 Put `sync_folder = "~/Dropbox/tessarum"` (any folder that a sync service keeps in step) in the config file. **Sync: send settings to the folder** copies the settings, colour schemes and the encrypted vault there; **Sync: get settings from the folder** brings them to another machine. The incoming settings are checked first, your old file is backed up, and a vault that already exists on the machine is not replaced. Tessarum does not talk to any server for this.
 
+## Suggestions while typing
+
+With command blocks set up, Tessarum remembers the commands that worked and shows the rest of the newest matching one in grey after the cursor; press the Right arrow to take it. Commands that look like they carry a secret are never stored, and a command typed with a leading space is not either.
+
 ## Recording a session
 
 Choose **Start or stop recording** in the palette. Tessarum writes everything the program prints to a `.cast` file in the `recordings` folder next to the config (asciicast v2, readable only by you), and a red Recording chip stays on the pane until you press Stop. Keys you type are not recorded, so a password typed at a prompt never lands in the file.

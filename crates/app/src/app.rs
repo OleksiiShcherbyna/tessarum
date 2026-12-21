@@ -382,6 +382,8 @@ struct Pane {
     selection: Option<Selection>,
     /// The mouse was let go after selecting: the AI buttons may appear.
     selection_done: bool,
+    /// The grey rest of a command shown after the cursor.
+    suggestion: Option<String>,
     profile: String,
     /// Module kind the pane was opened with (`local`, `ssh`, ...).
     kind: String,
@@ -766,6 +768,8 @@ struct App {
     progress: HashMap<PaneId, term_core::ProgressReport>,
     /// Panes whose last command failed (shell integration), with its exit code.
     failed: HashMap<PaneId, i32>,
+    /// Commands that ran, for suggestions while typing.
+    history: crate::history::History,
     /// The notice on screen and since when, for hiding it.
     notice_seen: Option<(String, std::time::Instant)>,
     /// Panes with a ZMODEM transfer running, for the progress line.
@@ -897,6 +901,7 @@ impl App {
             alerts: std::collections::HashSet::new(),
             progress: HashMap::new(),
             failed: HashMap::new(),
+            history: crate::history::History::default(),
             notice_seen: None,
             transfers: std::collections::HashSet::new(),
             palette: None,
@@ -918,6 +923,7 @@ impl App {
             notice,
         };
         app.load_recent();
+        app.load_history();
         app.load_plugins();
         // Reading the installed fonts takes a moment; do it now, off the UI thread, so the
         // font picker opens at once.
@@ -1263,6 +1269,7 @@ impl App {
                 snapshot,
                 selection: None,
                 selection_done: false,
+                suggestion: None,
                 profile: profile.to_string(),
                 kind: cfg.kind.clone(),
                 label: cfg
@@ -1428,6 +1435,18 @@ impl App {
         {
             self.highlighter.apply(&mut s);
             p.snapshot = s;
+        }
+        if let Some(p) = self.panes.get_mut(&pane) {
+            p.suggestion =
+                if self.settings.config.terminal.suggest_commands && !p.snapshot.modes.alt_screen {
+                    p.session
+                        .typed_line()
+                        .ok()
+                        .flatten()
+                        .and_then(|typed| self.history.suggest(&typed).map(str::to_string))
+                } else {
+                    None
+                };
         }
         self.dirty.remove(&pane);
         self.answer_prompt(pane);
@@ -1712,6 +1731,17 @@ impl App {
                     _ => {
                         self.failed.remove(&pane);
                     }
+                }
+                // A command that worked is remembered for suggestions.
+                if code == Some(0)
+                    && self.settings.config.terminal.suggest_commands
+                    && let Some(p) = self.panes.get(&pane)
+                    && let Ok(blocks) = p.session.command_blocks()
+                    && let Some(i) = blocks.len().checked_sub(1)
+                    && let Ok(Some(cmd)) = p.session.command_text(i)
+                    && self.history.add(&cmd)
+                {
+                    self.save_history();
                 }
                 // A long command ended in a tab you are not looking at.
                 let visible = self
@@ -4493,6 +4523,13 @@ impl App {
         match m {
             TermMessage::Input(bytes) => {
                 self.failed.remove(&pane);
+                // The Right arrow takes the grey suggestion: its rest is typed.
+                if (bytes == b"\x1b[C" || bytes == b"\x1bOC")
+                    && let Some(rest) = self.panes.get_mut(&pane).and_then(|p| p.suggestion.take())
+                {
+                    self.send(pane, rest.as_bytes());
+                    return Task::none();
+                }
                 if let Some(p) = self.panes.get_mut(&pane) {
                     p.selection = None;
                     if p.snapshot.display_offset > 0 {
@@ -5684,6 +5721,24 @@ impl App {
             .map(|p| p.root().join("recent-profiles"))
     }
 
+    fn history_file(&self) -> Option<PathBuf> {
+        self.paths.as_ref().map(|p| p.root().join("history"))
+    }
+
+    fn load_history(&mut self) {
+        if let Some(f) = self.history_file()
+            && let Ok(Some(t)) = term_config::read_private(&f)
+        {
+            self.history = crate::history::History::from_text(&t);
+        }
+    }
+
+    fn save_history(&self) {
+        if let Some(f) = self.history_file() {
+            let _ = term_config::write_private(&f, &self.history.to_text());
+        }
+    }
+
     fn load_recent(&mut self) {
         if let Some(f) = self.recent_file()
             && let Ok(Some(t)) = term_config::read_private(&f)
@@ -6241,6 +6296,26 @@ impl App {
                     .style(crate::tokens::raised))
                     .x((r.x + r.w - 190.0).max(r.x))
                     .y(r.y + 8.0)
+                    .into(),
+                );
+            }
+            // The rest of a command you ran before, in grey after the cursor.
+            if self.workspace.active_pane() == Some(id)
+                && !self.settings_active
+                && p.snapshot.display_offset == 0
+                && let (Some(rest), Some(cur)) = (&p.suggestion, p.snapshot.cursor)
+            {
+                let (w, h) = (self.metrics.width, self.metrics.height);
+                floating.push(
+                    pin(text(rest.clone())
+                        .font(self.font)
+                        .size(self.settings.config.appearance.font_size + self.zoom)
+                        .color(Color {
+                            a: 0.4,
+                            ..crate::tokens::Tokens::for_background(look.bg).text_primary
+                        }))
+                    .x(r.x + cur.col as f32 * w)
+                    .y(r.y + cur.row as f32 * h)
                     .into(),
                 );
             }
@@ -7280,6 +7355,17 @@ mod tests {
     }
 
     #[test]
+    fn the_right_arrow_takes_the_grey_suggestion() {
+        let (mut app, _) = App::boot();
+        let id = app.workspace.active_pane().expect("pane");
+        app.panes.get_mut(&id).expect("pane").suggestion = Some("tus".into());
+        let _ = app.on_term(id, TermMessage::Input(b"\x1b[C".to_vec()));
+        assert!(app.panes[&id].suggestion.is_none(), "taken");
+        // Without a suggestion the key goes on to the program as it is.
+        let _ = app.on_term(id, TermMessage::Input(b"\x1b[C".to_vec()));
+    }
+
+    #[test]
     fn a_click_outside_closes_the_open_boxes() {
         let (mut app, _) = App::boot();
         app.profile_menu = true;
@@ -7536,6 +7622,7 @@ mod tests {
                 snapshot,
                 selection: None,
                 selection_done: false,
+                suggestion: None,
                 profile: "shell".into(),
                 kind: "local".into(),
                 label: None,

@@ -161,6 +161,7 @@
         "paste_warnings": true,
         "right_click_paste": false,
         "scrollback": 100000,
+        "suggest_commands": true,
         "trim_paste": true,
         "word_separators": " ()[]{}'\"",
         "zmodem": true
@@ -792,6 +793,11 @@
           "format": "uint",
           "default": 100000,
           "minimum": 0
+        },
+        "suggest_commands": {
+          "description": "Show the rest of a command you ran before in grey while you type it; the Right arrow\naccepts it (needs shell integration).",
+          "type": "boolean",
+          "default": true
         },
         "trim_paste": {
           "description": "Remove leading and trailing blank space from pasted text.",

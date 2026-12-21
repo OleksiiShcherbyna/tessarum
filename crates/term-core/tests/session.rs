@@ -465,3 +465,19 @@ fn a_recording_keeps_output_and_stops_cleanly() {
     assert!(text.contains("recorded line"), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_typed_line_is_known_at_the_prompt() {
+    // A prompt, then half a command with the cursor after it.
+    let s = sh("printf '\\033]133;A\\007$ \\033]133;B\\007git sta'");
+    let _ = finish(&s);
+    assert_eq!(s.typed_line().expect("line").as_deref(), Some("git sta"));
+    // Once the command runs there is nothing being typed.
+    let s = sh("printf '\\033]133;A\\007$ \\033]133;B\\007ls\\r\\n\\033]133;C\\007out'");
+    let _ = finish(&s);
+    assert_eq!(s.typed_line().expect("line"), None);
+    // No marks, no line.
+    let s = sh("printf 'plain'");
+    let _ = finish(&s);
+    assert_eq!(s.typed_line().expect("line"), None);
+}

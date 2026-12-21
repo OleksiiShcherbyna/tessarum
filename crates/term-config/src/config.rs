@@ -224,6 +224,9 @@ pub struct Terminal {
     /// Mark a tab with a dot when a command that ran for 10 seconds or more ends while you are in
     /// another tab (needs shell integration).
     pub long_command_alert: bool,
+    /// Show the rest of a command you ran before in grey while you type it; the Right arrow
+    /// accepts it (needs shell integration).
+    pub suggest_commands: bool,
 }
 
 impl Default for Terminal {
@@ -243,6 +246,7 @@ impl Default for Terminal {
             bell: true,
             flash_taskbar: false,
             long_command_alert: true,
+            suggest_commands: true,
         }
     }
 }

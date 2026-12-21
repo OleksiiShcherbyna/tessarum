@@ -7,6 +7,7 @@ mod answer;
 mod app;
 mod fonts;
 mod gallery;
+mod history;
 mod i18n;
 mod icons;
 mod kit;

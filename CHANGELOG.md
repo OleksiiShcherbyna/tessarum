@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Suggestions while typing: the rest of a command you ran before shows in grey after the cursor, and the Right arrow accepts it. It needs command blocks (the shell must mark its prompts). Commands that look like they hold a secret (password, token, key, a leading space) are never kept; the list lives in a private `history` file next to the config. Setting: Terminal, "Suggest commands while typing".
+
 - Agent forwarding (`ssh -A`), off unless a profile sets `forward_agent = true`: the server can then use your local agent while you are connected. The agent is never forwarded to jump hosts, and a server that opens an agent channel without being asked is refused.
 
 - Sync through a folder: set `sync_folder` in the config file to a folder that Dropbox, iCloud Drive, Syncthing or a share keeps in step, then use "Sync: send settings to the folder" and "Sync: get settings from the folder" in the palette. The settings, your colour schemes and the encrypted vault travel; saved tabs and host keys do not. A synced settings file is checked before it replaces yours, the old one is backed up, and a vault already in use is never replaced.

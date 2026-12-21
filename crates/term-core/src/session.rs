@@ -663,6 +663,50 @@ impl Session {
             .collect())
     }
 
+    /// What has been typed at the prompt so far, when the shell marks its prompts and the cursor
+    /// is at the end of the typed text. `None` while a command runs, without shell integration,
+    /// and when the cursor is in the middle of the line (editing, not appending).
+    pub fn typed_line(&self) -> Result<Option<String>> {
+        use alacritty_terminal::index::{Column, Line};
+        let start = {
+            let log = lock(&self.log)?;
+            match log.blocks().last() {
+                Some(b) if b.output.is_none() => b.command,
+                _ => None,
+            }
+        };
+        let Some(start) = start else {
+            return Ok(None);
+        };
+        let term = lock(&self.term)?;
+        let cursor = term.grid().cursor.point;
+        let history = term.history_size() as i64;
+        let first = (start.abs as i64 - history) as i32;
+        let (line, col) = (cursor.line.0, cursor.column.0);
+        if (line, col) < (first, start.col) {
+            return Ok(None);
+        }
+        // Anything to the right of the cursor means the user is editing in the middle.
+        let row = &term.grid()[Line(line)];
+        if (col..term.columns()).any(|c| {
+            let ch = row[Column(c)].c;
+            ch != ' ' && ch != '\0'
+        }) {
+            return Ok(None);
+        }
+        drop(term);
+        if (line, col) == (first, start.col) {
+            return Ok(Some(String::new()));
+        }
+        let end = if col > 0 {
+            (line, col - 1)
+        } else {
+            (line - 1, usize::MAX)
+        };
+        let text = self.text_in_range((first, start.col), end)?;
+        Ok(Some(text.replace('\n', "")))
+    }
+
     /// The text of what was typed for block `index` (as listed by [`Self::command_blocks`]).
     pub fn command_text(&self, index: usize) -> Result<Option<String>> {
         let (start, end) = {
