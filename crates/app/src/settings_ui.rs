@@ -1744,7 +1744,7 @@ fn page_for<'a>(
             };
             let mut col = Column::new().spacing(12).push(
                 text(crate::i18n::tr(
-                    "Pick how an agent pays: an API key kept in the vault, or the subscription login the agent itself offers. A key stays on this computer and is given only to agents started here.",
+                    "Pick how an agent pays: an API key kept in the vault, or the subscription login the agent itself offers. A key stays on this computer: an agent started here gets it in its environment, and an agent started on an SSH server (palette: Agent here) reaches the provider through a tunnel and sees only a throw-away token.",
                 ))
                 .size(12)
                 .color(muted(fg)),

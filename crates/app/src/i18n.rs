@@ -363,6 +363,16 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Імпортовано з .ssh/config",
     ),
     ("AI agents", "ИИ-агенты", "ШІ-агенти"),
+    (
+        "This pane is not an SSH session.",
+        "Эта панель не SSH-сессия.",
+        "Ця панель не SSH-сесія.",
+    ),
+    (
+        "Cannot give the agent a key through the connection: {}",
+        "Не удалось передать агенту ключ через соединение: {}",
+        "Не вдалося передати агентові ключ через з'єднання: {}",
+    ),
     ("Agents", "Агенты", "Агенти"),
     ("API keys", "API-ключи", "API-ключі"),
     ("API key", "API-ключ", "API-ключ"),
@@ -399,9 +409,9 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Програми агентів у PATH не знайдено. Встановіть одну або додайте свою в [agents.<id>] у файлі налаштувань.",
     ),
     (
-        "Pick how an agent pays: an API key kept in the vault, or the subscription login the agent itself offers. A key stays on this computer and is given only to agents started here.",
-        "Выберите, чем платит агент: API-ключом из хранилища или входом по подписке, который предлагает сам агент. Ключ остаётся на этом компьютере и выдаётся только агентам, запущенным здесь.",
-        "Виберіть, чим платить агент: API-ключем зі сховища або входом за підпискою, який пропонує сам агент. Ключ залишається на цьому комп'ютері й видається лише агентам, запущеним тут.",
+        "Pick how an agent pays: an API key kept in the vault, or the subscription login the agent itself offers. A key stays on this computer: an agent started here gets it in its environment, and an agent started on an SSH server (palette: Agent here) reaches the provider through a tunnel and sees only a throw-away token.",
+        "Выберите, чем платит агент: API-ключом из хранилища или входом по подписке, который предлагает сам агент. Ключ остаётся на этом компьютере: агент, запущенный здесь, получает его в окружение, а агент на SSH-сервере (палитра: Agent here) ходит к провайдеру через туннель и видит только одноразовый токен.",
+        "Виберіть, чим платить агент: API-ключем зі сховища або входом за підпискою, який пропонує сам агент. Ключ залишається на цьому комп'ютері: агент, запущений тут, отримує його в оточення, а агент на SSH-сервері (палітра: Agent here) ходить до провайдера через тунель і бачить лише одноразовий токен.",
     ),
     (
         "Vault is locked: the agent starts without an API key (a subscription login still works).",

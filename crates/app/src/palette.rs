@@ -9,6 +9,8 @@ pub enum Action {
     Profile(String),
     /// Paste the selection into this agent pane.
     ToAgent(u64),
+    /// Start this agent (by id) in the active SSH pane.
+    AgentHere(String),
     Plugin {
         plugin: usize,
         command: String,

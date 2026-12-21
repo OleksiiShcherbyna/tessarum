@@ -28,8 +28,6 @@ pub struct Provider {
     pub base_env: &'static str,
     /// Where the real service is.
     pub upstream_host: &'static str,
-    /// Prefix every request path gets on the real service (OpenAI's lives under `/v1`).
-    pub upstream_prefix: &'static str,
     /// Prefix of the address handed to an agent on a remote host (`/v1` for OpenAI clients).
     pub base_path: &'static str,
     /// How the key is presented to the service.
@@ -55,7 +53,6 @@ pub const PROVIDERS: &[Provider] = &[
         key_env: "ANTHROPIC_API_KEY",
         base_env: "ANTHROPIC_BASE_URL",
         upstream_host: "api.anthropic.com",
-        upstream_prefix: "",
         base_path: "",
         header: KeyHeader::XApiKey,
     },
@@ -65,7 +62,6 @@ pub const PROVIDERS: &[Provider] = &[
         key_env: "OPENAI_API_KEY",
         base_env: "OPENAI_BASE_URL",
         upstream_host: "api.openai.com",
-        upstream_prefix: "",
         base_path: "/v1",
         header: KeyHeader::Bearer,
     },
@@ -75,7 +71,6 @@ pub const PROVIDERS: &[Provider] = &[
         key_env: "GEMINI_API_KEY",
         base_env: "GOOGLE_GEMINI_BASE_URL",
         upstream_host: "generativelanguage.googleapis.com",
-        upstream_prefix: "",
         base_path: "",
         header: KeyHeader::XGoogApiKey,
     },
@@ -248,6 +243,35 @@ impl Agent {
     }
 }
 
+/// Quotes a word for a POSIX shell.
+fn shell_quote(word: &str) -> String {
+    let plain = !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./:=@%+,".contains(c));
+    if plain {
+        word.to_string()
+    } else {
+        format!("'{}'", word.replace('\'', "'\\''"))
+    }
+}
+
+/// The line to type into a remote shell to start an agent: `NAME=value ... program args`. It
+/// begins with a space, which shells that ignore such lines keep out of their history. Only
+/// throw-away values belong in `env`.
+pub fn launch_line(program: &str, args: &[String], env: &[(String, String)]) -> String {
+    let mut line = String::from(" ");
+    for (k, v) in env {
+        line.push_str(&format!("{k}={} ", shell_quote(v)));
+    }
+    line.push_str(&shell_quote(program));
+    for a in args {
+        line.push(' ');
+        line.push_str(&shell_quote(a));
+    }
+    line
+}
+
 /// Finds `program` the way a shell would: as given when it has a folder, else on `PATH`.
 pub fn find_program(program: &str, path_var: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
     let p = Path::new(program);
@@ -410,6 +434,19 @@ mod tests {
         assert_eq!(agents[0].args, ["--resume"]);
         assert!(agents[1].installed);
         assert!(!agents[2].installed);
+    }
+
+    #[test]
+    fn the_remote_line_quotes_everything() {
+        assert_eq!(
+            launch_line(
+                "claude",
+                &["--resume".into(), "it's here".into()],
+                &[("ANTHROPIC_BASE_URL".into(), "http://127.0.0.1:4000".into())]
+            ),
+            " ANTHROPIC_BASE_URL=http://127.0.0.1:4000 claude --resume 'it'\\''s here'"
+        );
+        assert_eq!(launch_line("a b", &[], &[]), " 'a b'");
     }
 
     #[test]

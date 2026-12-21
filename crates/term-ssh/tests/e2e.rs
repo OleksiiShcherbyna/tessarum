@@ -175,6 +175,42 @@ impl server::Handler for Echo {
         Ok(())
     }
 
+    async fn tcpip_forward(
+        &mut self,
+        address: &str,
+        port: &mut u32,
+        session: &mut Session,
+    ) -> Result<bool, Self::Error> {
+        let Ok(listener) = tokio::net::TcpListener::bind((address, *port as u16)).await else {
+            return Ok(false);
+        };
+        let Ok(local) = listener.local_addr() else {
+            return Ok(false);
+        };
+        *port = u32::from(local.port());
+        let (handle, address, bound) = (session.handle(), address.to_string(), *port);
+        tokio::spawn(async move {
+            while let Ok((mut tcp, peer)) = listener.accept().await {
+                let Ok(channel) = handle
+                    .channel_open_forwarded_tcpip(
+                        address.clone(),
+                        bound,
+                        peer.ip().to_string(),
+                        u32::from(peer.port()),
+                    )
+                    .await
+                else {
+                    continue;
+                };
+                tokio::spawn(async move {
+                    let mut stream = channel.into_stream();
+                    let _ = tokio::io::copy_bidirectional(&mut tcp, &mut stream).await;
+                });
+            }
+        });
+        Ok(true)
+    }
+
     async fn data(
         &mut self,
         channel: ChannelId,
@@ -722,4 +758,46 @@ fn forwards_can_be_added_listed_and_removed_while_connected() {
     }
     assert!(s.t.forwards().is_empty());
     s.t.close();
+}
+
+/// Answers every connection with `pong` after reading four bytes.
+struct Pong;
+
+impl term_ssh::Tunnel for Pong {
+    fn accept(&self, mut stream: Box<dyn term_ssh::AsyncIo>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        tokio::spawn(async move {
+            let mut got = [0u8; 4];
+            if stream.read_exact(&mut got).await.is_ok() {
+                let _ = stream.write_all(b"pong").await;
+                let _ = stream.shutdown().await;
+            }
+        });
+    }
+}
+
+#[test]
+fn a_reverse_tunnel_brings_connections_to_this_side() {
+    use std::io::{Read, Write};
+    let dir = tempfile::tempdir().expect("dir");
+    let store = HostStore::new(dir.path().join("known_hosts"), None);
+    let port = start_server(host_key());
+    let s =
+        Screen::new(SshTransport::connect(target(port, "ann"), store, 80, 24).expect("connect"));
+    s.wait_for("(yes/no)?");
+    s.type_line("yes");
+    s.wait_for("password:");
+    s.type_line("secret");
+    s.wait_for("welcome");
+
+    let remote_port = s.t.add_tunnel(Arc::new(Pong)).expect("tunnel");
+    assert_ne!(remote_port, 0);
+    // From the server's side, something connects to the port it opened.
+    let mut c = std::net::TcpStream::connect(("127.0.0.1", remote_port)).expect("connect");
+    c.set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("timeout");
+    c.write_all(b"ping").expect("write");
+    let mut got = Vec::new();
+    c.read_to_end(&mut got).expect("read");
+    assert_eq!(got, b"pong");
 }

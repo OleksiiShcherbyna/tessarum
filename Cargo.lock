@@ -5386,6 +5386,7 @@ dependencies = [
  "serde",
  "sys-locale",
  "tempfile",
+ "term-aigate",
  "term-api",
  "term-config",
  "term-core",

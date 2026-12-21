@@ -24,6 +24,20 @@ pub type SftpStream = russh::ChannelStream<client::Msg>;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// A bidirectional byte stream, as handed to a [`Tunnel`].
+pub trait AsyncIo: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send {}
+
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send> AsyncIo for T {}
+
+/// The end of a reverse tunnel on this computer: the server listens on a port of its own and every
+/// connection to it arrives here, through the SSH connection. Nothing listens on this computer.
+pub trait Tunnel: Send + Sync {
+    /// Takes over one connection. Called inside the connection's async runtime, so it may spawn.
+    fn accept(&self, stream: Box<dyn AsyncIo>);
+}
+
+type Tunnels = Mutex<std::collections::BTreeMap<u32, Arc<dyn Tunnel>>>;
+
 /// Where to connect and how.
 #[derive(Debug, Clone)]
 pub struct Target {
@@ -68,6 +82,10 @@ enum Cmd {
     AddForward(Forward, std::sync::mpsc::Sender<Result<(), String>>),
     RemoveForward(usize),
     Sftp(std::sync::mpsc::Sender<Result<SftpStream, String>>),
+    AddTunnel(
+        Arc<dyn Tunnel>,
+        std::sync::mpsc::Sender<Result<u16, String>>,
+    ),
     Resize(u16, u16),
     Close,
 }
@@ -78,6 +96,7 @@ struct Io {
     input: tokio::sync::Mutex<UnboundedReceiver<Cmd>>,
     size: Mutex<(u16, u16)>,
     forwards: Forwards,
+    tunnels: Tunnels,
 }
 
 impl Io {
@@ -122,6 +141,9 @@ impl Io {
                     let _ = reply.send(Err("still signing in".to_string()));
                 }
                 Cmd::RemoveForward(_) => {}
+                Cmd::AddTunnel(_, reply) => {
+                    let _ = reply.send(Err("still signing in".to_string()));
+                }
                 Cmd::Resize(c, r) => {
                     if let Ok(mut s) = self.size.lock() {
                         *s = (c, r);
@@ -142,6 +164,33 @@ struct Client {
 
 impl Handler for Client {
     type Error = russh::Error;
+
+    async fn server_channel_open_forwarded_tcpip(
+        &mut self,
+        channel: russh::Channel<client::Msg>,
+        _connected_address: &str,
+        connected_port: u32,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: russh::client::ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        let tunnel = self
+            .io
+            .tunnels
+            .lock()
+            .ok()
+            .and_then(|t| t.get(&connected_port).cloned());
+        match tunnel {
+            Some(t) => {
+                reply.accept().await;
+                t.accept(Box::new(channel.into_stream()));
+            }
+            // No tunnel of ours on that port: dropping the handle refuses the connection.
+            None => drop(reply),
+        }
+        Ok(())
+    }
 
     async fn check_server_key(
         &mut self,
@@ -524,6 +573,26 @@ fn open_session<'a>(
     })
 }
 
+async fn add_tunnel(
+    io: &Io,
+    session: &client::Handle<Client>,
+    tunnel: Arc<dyn Tunnel>,
+) -> Result<u16, String> {
+    let port = session
+        .tcpip_forward("127.0.0.1", 0)
+        .await
+        .map_err(|e| format!("the server refused the tunnel: {e}"))?;
+    let port16 = u16::try_from(port)
+        .ok()
+        .filter(|p| *p != 0)
+        .ok_or_else(|| "the server did not say which port it listens on".to_string())?;
+    io.tunnels
+        .lock()
+        .map_err(|_| "poisoned lock".to_string())?
+        .insert(port, tunnel);
+    Ok(port16)
+}
+
 async fn run(
     io: Arc<Io>,
     target: Target,
@@ -591,6 +660,9 @@ async fn run(
                 Some(Cmd::Sftp(reply)) => {
                     let _ = reply.send(open_sftp(&session).await);
                 }
+                Some(Cmd::AddTunnel(tunnel, reply)) => {
+                    let _ = reply.send(add_tunnel(&io, &session, tunnel).await);
+                }
                 Some(Cmd::Resize(c, r)) => {
                     channel.window_change(u32::from(c), u32::from(r), 0, 0).await.map_err(|e| e.to_string())?;
                 }
@@ -636,6 +708,7 @@ impl SshTransport {
             input: tokio::sync::Mutex::new(cmd_rx),
             size: Mutex::new((cols, rows)),
             forwards: Arc::default(),
+            tunnels: Mutex::default(),
         });
         let forwards = Arc::clone(&io.forwards);
         let exit = Arc::new(Mutex::new(None));
@@ -674,6 +747,17 @@ impl SshTransport {
         let (tx, rx) = std::sync::mpsc::channel();
         self.send(Cmd::Sftp(tx)).map_err(|e| e.to_string())?;
         rx.recv_timeout(Duration::from_secs(20))
+            .map_err(|_| "the server did not answer".to_string())?
+    }
+
+    /// Asks the server to listen on a port of its own (on its loopback address only) and send
+    /// every connection to `tunnel`. Returns that port. The tunnel lives as long as the
+    /// connection. Blocks until the server answers.
+    pub fn add_tunnel(&self, tunnel: Arc<dyn Tunnel>) -> Result<u16, String> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.send(Cmd::AddTunnel(tunnel, tx))
+            .map_err(|e| e.to_string())?;
+        rx.recv_timeout(Duration::from_secs(15))
             .map_err(|_| "the server did not answer".to_string())?
     }
 

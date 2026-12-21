@@ -106,7 +106,11 @@ Open **Settings, AI agents** to see what was found and to choose how each agent 
 - **An API key** typed into the page is kept in the vault (entries `ai:<provider>`) and handed to agents that use that provider, as environment variables of the agent's own process. It is never written to the config file or the terminal.
 - **A subscription login** is done by the agent itself the first time you open it; Tessarum does not read or copy its tokens.
 
-Keys are given only to agents started on this computer. On a remote host an agent uses its own login.
+### Agents on a server over SSH
+
+In an SSH pane, open the palette and choose **Agent here (this server): name**. The agent starts inside that session, and your API key does **not** go to the server. Instead Tessarum asks the server to open a port on its loopback address and sends everything that arrives there back through the SSH connection to a small gate on your computer. The agent is given a throw-away token and that address; the gate checks the token, adds the real key, and passes the request to the provider over TLS. Nothing listens on your computer, the token stops working when the connection closes, and the key is never written on the server. The agent program itself must be installed on the server. Anyone who can reach the server's loopback port still needs the token.
+
+A subscription login is done by the agent on that server, once per server.
 
 ```toml
 [agents.<id>]              # change a built-in agent: args, name, colour, environment
