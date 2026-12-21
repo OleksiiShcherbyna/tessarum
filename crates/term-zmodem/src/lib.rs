@@ -130,16 +130,7 @@ pub struct Found {
 
 /// Jumps from one first byte to the next (a vectorised search) rather than comparing everywhere.
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
-    let first = *needle.first()?;
-    let mut at = 0;
-    while let Some(rel) = hay[at..].iter().position(|b| *b == first) {
-        let i = at + rel;
-        if hay[i..].starts_with(needle) {
-            return Some(i);
-        }
-        at = i + 1;
-    }
-    None
+    memchr::memmem::find(hay, needle)
 }
 
 /// Live numbers for the screen, shared with the thread that runs the transfer.

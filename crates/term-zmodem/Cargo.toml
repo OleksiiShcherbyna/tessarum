@@ -10,6 +10,7 @@ description = "ZMODEM file transfer inside a terminal connection, for Tessarum"
 workspace = true
 
 [dependencies]
+memchr.workspace = true
 thiserror.workspace = true
 zmodem2 = "0.8"
 

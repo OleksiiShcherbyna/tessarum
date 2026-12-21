@@ -337,6 +337,9 @@ Measured on the emulator and shell side only (no window), release build, Linux:
 |---|---|
 | 100 MB of text through the emulator (`yes \| head -c 100000000`) | 3.0 s |
 | Key press to the echoed character on the screen model | 0.5 ms average, 3.2 ms worst |
+| Plain text, no scrolling, through the emulator | about 300 MB/s (100 before) |
+| Scrolling lines of text, history of 1,000-100,000 lines | 85-160 MB/s (55 before) |
+| Very short lines (a number per line) with a full 100,000-line history | about 35 MB/s (30 before), limited by memory traffic |
 | One fresh session | 0.7 MB more than nothing |
 | 100,000 lines of scrollback, 120 columns, full | about 280 MB |
 

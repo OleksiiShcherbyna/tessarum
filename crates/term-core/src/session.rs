@@ -469,6 +469,7 @@ impl Session {
             .name("tessarum-reader".into())
             .spawn(move || {
                 let mut parser: Processor = Processor::new();
+                let mut fast = crate::fast::Fast::new();
                 let mut buf = vec![0u8; 64 * 1024];
                 let mut detector = zmodem_dir.as_ref().map(|_| Detector::new());
                 let mut trz_detector = zmodem_dir.as_ref().map(|_| term_trzsz::Detector::new());
@@ -496,7 +497,7 @@ impl Session {
                                         if !placed.is_empty()
                                             && let Ok(mut term) = reader_term.lock()
                                         {
-                                            parser.advance(&mut *term, &placed);
+                                            fast.advance(&mut parser, &mut *term, &placed);
                                             drop(term);
                                             let _ = tx.try_send(SessionEvent::Wakeup);
                                         }
@@ -536,7 +537,7 @@ impl Session {
                                 };
                                 if reader_keep.load(std::sync::atomic::Ordering::Relaxed) {
                                     let kept = keeper.filter(&chunk[..shown]);
-                                    parser.advance(&mut *term, &kept);
+                                    fast.advance(&mut parser, &mut *term, &kept);
                                     // The bytes were rewritten, so the marks are placed at the end.
                                     for f in &marks {
                                         note_mark(&term, &reader_log, f.mark, &mut done);
@@ -544,17 +545,17 @@ impl Session {
                                 } else {
                                     let held = keeper.flush();
                                     if !held.is_empty() {
-                                        parser.advance(&mut *term, &held);
+                                        fast.advance(&mut parser, &mut *term, &held);
                                     }
                                     // Feed up to each mark and note where the cursor is then.
                                     let mut from = 0;
                                     for f in &marks {
                                         let to = f.end.min(shown);
-                                        parser.advance(&mut *term, &chunk[from..to]);
+                                        fast.advance(&mut parser, &mut *term, &chunk[from..to]);
                                         from = to;
                                         note_mark(&term, &reader_log, f.mark, &mut done);
                                     }
-                                    parser.advance(&mut *term, &chunk[from..shown]);
+                                    fast.advance(&mut parser, &mut *term, &chunk[from..shown]);
                                 }
                                 drop(term);
                                 for (code, took) in done {

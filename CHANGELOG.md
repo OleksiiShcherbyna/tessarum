@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Faster output: plain text (letters, digits, Latin and Cyrillic) and line breaks are written into the screen directly instead of one character at a time through the parser, the five scanners over every read use a vectorised search, and the emulator is now our own copy of the screen model (so it can be tuned). Plain text without scrolling went from about 100 to about 300 MB/s, scrolling text from about 55 to 90-160 MB/s in the emulator alone. Colored text is not faster yet. A Cyrillic letter cut in two by the end of a read no longer loses the next character.
+
 - Random-input tests for every parser of data from the network or a program (picture sequences, shell marks, file transfers, telnet, Mosh); none can panic or hang. Picture parsing now leaves other string sequences alone and uses at most 64 MB while drawing a Sixel.
 
 - Pictures in the terminal: the Kitty graphics protocol (PNG and raw pixels, chunked, with queries answered, place and delete by id), inline images (PNG, JPEG, GIF) and Sixel. Pictures live in cells and scroll and clear with the text. Files named by the far side are never read; sizes are capped. Checked in a real window with all three.

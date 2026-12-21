@@ -61,7 +61,7 @@ impl Scanner {
         while i < data.len() {
             // In plain text only an ESC matters: jump to it.
             if matches!(self.state, State::Text) {
-                match data[i..].iter().position(|b| *b == 0x1b) {
+                match memchr::memchr(0x1b, &data[i..]) {
                     Some(rel) => {
                         i += rel + 1;
                         self.state = State::Esc;

@@ -1,0 +1,680 @@
+//! A fast road for plain text. Most of what a terminal prints is runs of ordinary letters, and
+//! the emulator's general path pays for the full machinery on each one (width lookup, wrap and
+//! insert checks, character set, a copy of the cursor's style). Here a run is written into the
+//! line of cells in one go, and everything else goes to the usual parser untouched.
+//!
+//! The run is only taken when it is certain to come out exactly as the general path would make
+//! it: the parser is between sequences, no synchronized update is holding output back, no
+//! special character set is active, the text is not being inserted, and the cells to write over
+//! are plain. A test compares the two roads cell by cell on random streams.
+
+use alacritty_terminal::event::EventListener;
+use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::index::Column;
+use alacritty_terminal::term::cell::Flags;
+use alacritty_terminal::term::{Term, TermMode};
+use alacritty_terminal::vte::ansi::{CharsetIndex, Handler, Processor, StandardCharset};
+
+/// Where the parser is in the stream, as far as the fast road needs to know. It errs on the side
+/// of "inside a sequence", where nothing is taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pos {
+    Ground,
+    /// After `ESC`.
+    Esc,
+    /// Inside `ESC [ ...`.
+    Csi,
+    /// Inside an operating system command (ends with BEL or `ESC \`).
+    Osc,
+    /// Inside another string (device control and the like; ends with `ESC \`).
+    Str,
+}
+
+/// Follows the stream and writes plain runs itself.
+#[derive(Debug)]
+pub struct Fast {
+    pos: Pos,
+    /// Continuation bytes still owed to a character the parser has begun.
+    need: u8,
+    /// The start of a character cut off by the end of a read, kept until the rest arrives. The
+    /// parser is never given half a character: it loses a byte after one.
+    carry: Vec<u8>,
+}
+
+impl Default for Fast {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Fast {
+    /// At the start of a stream.
+    pub fn new() -> Self {
+        Self {
+            pos: Pos::Ground,
+            need: 0,
+            carry: Vec::new(),
+        }
+    }
+
+    fn step(&mut self, b: u8) {
+        self.need = match b {
+            0xc0..=0xdf => 1,
+            0xe0..=0xef => 2,
+            0xf0..=0xf7 => 3,
+            0x80..=0xbf => self.need.saturating_sub(1),
+            _ => 0,
+        };
+        self.pos = match (self.pos, b) {
+            (_, 0x18 | 0x1a) => Pos::Ground,
+            (Pos::Ground, 0x1b) => Pos::Esc,
+            (Pos::Ground, _) => Pos::Ground,
+            (Pos::Esc, b'[') => Pos::Csi,
+            (Pos::Esc, b']') => Pos::Osc,
+            (Pos::Esc, b'P' | b'X' | b'^' | b'_') => Pos::Str,
+            (Pos::Esc, 0x1b) => Pos::Esc,
+            // Intermediate bytes and controls keep the escape open; a final byte closes it.
+            (Pos::Esc, 0x00..=0x2f) => Pos::Esc,
+            (Pos::Esc, _) => Pos::Ground,
+            (Pos::Csi, 0x1b) => Pos::Esc,
+            (Pos::Csi, 0x40..=0x7e) => Pos::Ground,
+            (Pos::Csi, _) => Pos::Csi,
+            (Pos::Osc, 0x07) => Pos::Ground,
+            (Pos::Osc, 0x1b) | (Pos::Str, 0x1b) => Pos::Esc,
+            (p @ (Pos::Osc | Pos::Str), _) => p,
+        };
+    }
+
+    /// Feeds `bytes` to the terminal: plain runs directly, the rest through `parser`.
+    pub fn advance<L: EventListener>(
+        &mut self,
+        parser: &mut Processor,
+        term: &mut Term<L>,
+        bytes: &[u8],
+    ) {
+        if self.carry.is_empty() {
+            self.advance_whole(parser, term, bytes);
+        } else {
+            let mut joined = std::mem::take(&mut self.carry);
+            joined.extend_from_slice(bytes);
+            self.advance_whole(parser, term, &joined);
+        }
+    }
+
+    /// Like [`advance`](Self::advance), after the carried bytes are put in front.
+    fn advance_whole<L: EventListener>(
+        &mut self,
+        parser: &mut Processor,
+        term: &mut Term<L>,
+        bytes: &[u8],
+    ) {
+        let tail = cut_off_tail(bytes);
+        let (body, tail) = bytes.split_at(bytes.len() - tail);
+        self.advance_now(parser, term, body);
+        if tail.is_empty() {
+            return;
+        }
+        if self.pos == Pos::Ground {
+            self.carry.extend_from_slice(tail);
+        } else {
+            // Inside a string the bytes are only collected: no need to wait for the rest.
+            self.advance_now(parser, term, tail);
+        }
+    }
+
+    fn advance_now<L: EventListener>(
+        &mut self,
+        parser: &mut Processor,
+        term: &mut Term<L>,
+        bytes: &[u8],
+    ) {
+        let n = bytes.len();
+        let mut i = 0;
+        let mut pending = 0; // bytes[pending..i] wait to go to the parser
+        // Whether a direct write is allowed; only the parser can change it, so it is looked at
+        // again after the parser has been given something.
+        let mut ok: Option<bool> = None;
+        while i < n {
+            if self.pos == Pos::Ground {
+                let end = text_end(bytes, i);
+                let line_end = end < n && matches!(bytes[end], b'\r' | b'\n') && self.need == 0;
+                if (end > i || line_end) && self.need == 0 {
+                    // What came before has to take effect first: it may have changed the
+                    // character set or switched on insert mode.
+                    if pending < i {
+                        parser.advance(term, &bytes[pending..i]);
+                        pending = i;
+                        ok = None;
+                    }
+                    if *ok.get_or_insert_with(|| ready(parser, term)) {
+                        if end > i {
+                            print_run(term, &bytes[i..end]);
+                        }
+                        i = end;
+                        while i < n && matches!(bytes[i], b'\r' | b'\n') {
+                            if bytes[i] == b'\n' {
+                                term.linefeed();
+                            } else {
+                                term.carriage_return();
+                            }
+                            i += 1;
+                        }
+                        pending = i;
+                        continue;
+                    }
+                }
+                i = end;
+                if i < n {
+                    self.step(bytes[i]);
+                    i += 1;
+                }
+            } else {
+                self.step(bytes[i]);
+                i += 1;
+            }
+        }
+        if pending < n {
+            parser.advance(term, &bytes[pending..n]);
+        }
+    }
+}
+
+/// How many bytes at the end of `bytes` are the beginning of a character that is not all there.
+fn cut_off_tail(bytes: &[u8]) -> usize {
+    let n = bytes.len();
+    for back in 1..=3.min(n) {
+        let b = bytes[n - back];
+        let need = match b {
+            0xc0..=0xdf => 1,
+            0xe0..=0xef => 2,
+            0xf0..=0xf7 => 3,
+            0x80..=0xbf => continue,
+            _ => return 0,
+        };
+        return if back <= need { back } else { 0 };
+    }
+    0
+}
+
+/// How many bytes of text are at `bytes[at]`: 1 for a printable ASCII byte, 2 for a two-byte
+/// letter that is one cell wide on its own (Latin and Cyrillic), 0 for anything else.
+fn text_len(bytes: &[u8], at: usize) -> usize {
+    let b = bytes[at];
+    if (0x20..=0x7e).contains(&b) {
+        return 1;
+    }
+    if !(0xc2..=0xd4).contains(&b) {
+        return 0;
+    }
+    let Some(&c) = bytes.get(at + 1) else {
+        return 0;
+    };
+    if c & 0xc0 != 0x80 {
+        return 0;
+    }
+    let cp = (u32::from(b & 0x1f) << 6) | u32::from(c & 0x3f);
+    // U+00A1..U+02FF without the soft hyphen, and Cyrillic without its combining marks. All are
+    // one cell wide and none combines with the letter before it.
+    let ok = (0xa1..=0x2ff).contains(&cp) && cp != 0xad
+        || (0x400..=0x52f).contains(&cp) && !(0x483..=0x489).contains(&cp);
+    if ok { 2 } else { 0 }
+}
+
+/// The end of the run of text that starts at `from`.
+fn text_end(bytes: &[u8], from: usize) -> usize {
+    let mut i = from;
+    while i < bytes.len() {
+        let l = text_len(bytes, i);
+        if l == 0 {
+            break;
+        }
+        i += l;
+    }
+    i
+}
+
+/// May a run be written directly right now?
+fn ready<L: EventListener>(parser: &Processor, term: &Term<L>) -> bool {
+    if parser.sync_bytes_count() != 0 || parser.sync_timeout().sync_timeout().is_some() {
+        return false;
+    }
+    if term.mode().contains(TermMode::INSERT) {
+        return false;
+    }
+    let cs = &term.grid().cursor.charsets;
+    [
+        CharsetIndex::G0,
+        CharsetIndex::G1,
+        CharsetIndex::G2,
+        CharsetIndex::G3,
+    ]
+    .into_iter()
+    .all(|g| cs[g] == StandardCharset::Ascii)
+}
+
+fn decode(run: &[u8], at: usize) -> (char, usize) {
+    let b = run[at];
+    if b < 0x80 {
+        (char::from(b), 1)
+    } else {
+        let cp = (u32::from(b & 0x1f) << 6) | u32::from(run[at + 1] & 0x3f);
+        (char::from_u32(cp).unwrap_or('\u{fffd}'), 2)
+    }
+}
+
+/// Writes a run of text at the cursor: whole stretches of a line at once, and the character at
+/// a line end (where the line wraps) or over an odd cell by the general road.
+fn print_run<L: EventListener>(term: &mut Term<L>, run: &[u8]) {
+    let columns = term.columns();
+    let mut i = 0;
+    while i < run.len() {
+        let grid = term.grid_mut();
+        let plain_style = grid.cursor.template.extra.is_none();
+        if grid.cursor.input_needs_wrap || !plain_style {
+            let (c, len) = decode(run, i);
+            term.input(c);
+            i += len;
+            continue;
+        }
+        let (line, start) = (grid.cursor.point.line, grid.cursor.point.column.0);
+        let (fg, bg, flags) = {
+            let t = &grid.cursor.template;
+            (t.fg, t.bg, t.flags)
+        };
+        let row = &mut grid[line];
+        let mut col = start;
+        while i < run.len() && col < columns {
+            let cell = &mut row[Column(col)];
+            if cell.extra.is_some()
+                || cell
+                    .flags
+                    .intersects(Flags::WIDE_CHAR | Flags::WIDE_CHAR_SPACER)
+            {
+                break;
+            }
+            let (c, len) = decode(run, i);
+            cell.c = c;
+            cell.fg = fg;
+            cell.bg = bg;
+            cell.flags = flags;
+            i += len;
+            col += 1;
+        }
+        if col == start {
+            // The first cell is not plain: the general road deals with this character.
+            let (c, len) = decode(run, i);
+            term.input(c);
+            i += len;
+            continue;
+        }
+        let cursor = &mut term.grid_mut().cursor;
+        if col < columns {
+            cursor.point.column = Column(col);
+        } else {
+            cursor.point.column = Column(columns - 1);
+            cursor.input_needs_wrap = true;
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod tests {
+    use super::*;
+    use alacritty_terminal::event::Event;
+    use alacritty_terminal::grid::Dimensions;
+    use alacritty_terminal::term::Config;
+
+    #[derive(Clone)]
+    struct Null;
+    impl EventListener for Null {
+        fn send_event(&self, _: Event) {}
+    }
+    struct Size(usize, usize);
+    impl Dimensions for Size {
+        fn total_lines(&self) -> usize {
+            self.1
+        }
+        fn screen_lines(&self) -> usize {
+            self.1
+        }
+        fn columns(&self) -> usize {
+            self.0
+        }
+    }
+
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+        fn below(&mut self, n: usize) -> usize {
+            (self.next() % n as u64) as usize
+        }
+    }
+
+    const PARTS: &[&str] = &[
+        "hello world, plain text here ",
+        "The quick brown fox jumps over the lazy dog ",
+        "Привет, мир! Это обычный текст ",
+        "caf\u{e9} na\u{ef}ve \u{fc}ber ",
+        "日本語のテキスト ",
+        "e\u{301}\u{301} combining ",
+        "\r\n",
+        "\r",
+        "\n",
+        "\t",
+        "\x08",
+        "\x1b[31m",
+        "\x1b[1;32m",
+        "\x1b[0m",
+        "\x1b[38;2;10;20;30m",
+        "\x1b[48;5;100m",
+        "\x1b[2K",
+        "\x1b[K",
+        "\x1b[3J",
+        "\x1b[2J",
+        "\x1b[H",
+        "\x1b[5;7H",
+        "\x1b[3A",
+        "\x1b[2B",
+        "\x1b[4C",
+        "\x1b[3D",
+        "\x1b[2L",
+        "\x1b[2M",
+        "\x1b[3@",
+        "\x1b[2P",
+        "\x1b[4h",
+        "\x1b[20h",
+        "\x1b[20l",
+        "\x1b[4l",
+        "\x1b[?7l",
+        "\x1b[?7h",
+        "\x1b[?25l",
+        "\x1b[?1049h",
+        "\x1b[?1049l",
+        "\x1b[3;10r",
+        "\x1b[r",
+        "\x1b(0",
+        "\x1b(B",
+        "\x1b)0",
+        "\x0e",
+        "\x0f",
+        "\x1b7",
+        "\x1b8",
+        "\x1bM",
+        "\x1bD",
+        "\x1bE",
+        "\x1b]0;window title\x07",
+        "\x1b]8;;http://example.org\x1b\\",
+        "\x1b]8;;\x1b\\",
+        "\x1b]52;c;SGVsbG8=\x07",
+        "\x1bPq#0;2;0;0;0~-\x1b\\",
+        "\x1b[?2026h",
+        "\x1b[?2026l",
+        "\x1b[2;4Hxx",
+        "\x1b[1;1H",
+    ];
+
+    fn stream(rng: &mut Rng) -> Vec<u8> {
+        let mut out = Vec::new();
+        for _ in 0..(20 + rng.below(120)) {
+            if rng.below(6) == 0 {
+                // A long run, so lines wrap.
+                let ch = b'a' + rng.below(26) as u8;
+                out.extend(std::iter::repeat_n(ch, 1 + rng.below(300)));
+            } else {
+                out.extend_from_slice(PARTS[rng.below(PARTS.len())].as_bytes());
+            }
+        }
+        out
+    }
+
+    fn dump(term: &Term<Null>) -> String {
+        use alacritty_terminal::index::{Line, Point};
+        let g = term.grid();
+        let mut s = String::new();
+        let top = -(term.history_size() as i32);
+        for line in top..term.screen_lines() as i32 {
+            for col in 0..term.columns() {
+                let c = &g[Point::new(Line(line), Column(col))];
+                s.push_str(&format!(
+                    "{}{:?}{:?}{:?}{:?}|",
+                    c.c,
+                    c.fg,
+                    c.bg,
+                    c.flags,
+                    c.hyperlink().map(|h| h.uri().to_string())
+                ));
+            }
+            s.push('\n');
+        }
+        s.push_str(&format!(
+            "{:?} wrap={} mode={:?}",
+            g.cursor.point,
+            g.cursor.input_needs_wrap,
+            term.mode()
+        ));
+        s
+    }
+
+    fn make(cols: usize, rows: usize) -> Term<Null> {
+        Term::new(Config::default(), &Size(cols, rows), Null)
+    }
+
+    fn differs(cols: usize, rows: usize, data: &[u8], cut: usize) -> bool {
+        // The general road gets the whole stream at once, so how it was cut cannot matter to it;
+        // the fast road gets it in pieces.
+        let (mut slow_t, mut fast_t) = (make(cols, rows), make(cols, rows));
+        let mut slow_p: Processor = Processor::new();
+        let mut fast_p: Processor = Processor::new();
+        let mut fast = Fast::new();
+        slow_p.advance(&mut slow_t, data);
+        let mut at = 0;
+        while at < data.len() {
+            let end = (at + cut).min(data.len());
+            fast.advance(&mut fast_p, &mut fast_t, &data[at..end]);
+            at = end;
+        }
+        dump(&slow_t) != dump(&fast_t)
+    }
+
+    /// Cuts a failing stream down to a short one that still fails.
+    fn shrink(cols: usize, rows: usize, mut data: Vec<u8>, cut: usize) -> Vec<u8> {
+        let mut size = data.len() / 2;
+        while size >= 1 {
+            let mut at = 0;
+            while at < data.len() {
+                let end = (at + size).min(data.len());
+                let mut trial = data.clone();
+                trial.drain(at..end);
+                if differs(cols, rows, &trial, cut) {
+                    data = trial;
+                } else {
+                    at += size;
+                }
+            }
+            size /= 2;
+        }
+        data
+    }
+
+    #[test]
+    fn the_fast_road_makes_the_same_screen_as_the_general_one() {
+        let mut rng = Rng(0x2545_f491_4f6c_dd1d);
+        for round in 0..1500 {
+            let (cols, rows) = (8 + rng.below(70), 3 + rng.below(20));
+            let data = stream(&mut rng);
+            let cut = 1 + rng.below(if round % 2 == 0 { 40 } else { 4000 });
+            if differs(cols, rows, &data, cut) {
+                let small = shrink(cols, rows, data, cut);
+                panic!(
+                    "round {round} ({cols}x{rows}, chunks of {cut}) differs\nstream: {:?}",
+                    String::from_utf8_lossy(&small)
+                );
+            }
+        }
+    }
+
+    fn rate(name: &str, scroll: usize, data: &[u8], total: usize) {
+        if let Ok(only) = std::env::var("ONLY")
+            && !name.contains(&only)
+        {
+            return;
+        }
+        let cfg = Config {
+            scrolling_history: scroll,
+            ..Config::default()
+        };
+        for fast_road in [false, true] {
+            let mut term = Term::new(cfg.clone(), &Size(120, 40), Null);
+            let mut p: Processor = Processor::new();
+            let mut f = Fast::new();
+            let t = std::time::Instant::now();
+            let mut done = 0;
+            while done < total {
+                for c in data.chunks(65536) {
+                    if fast_road {
+                        f.advance(&mut p, &mut term, c);
+                    } else {
+                        p.advance(&mut term, c);
+                    }
+                }
+                done += data.len();
+            }
+            let mbs = done as f64 / 1e6 / t.elapsed().as_secs_f64();
+            println!(
+                "{name:<28} {:<8} {mbs:>6.0} MB/s",
+                if fast_road { "fast" } else { "general" }
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "measurement"]
+    fn speed() {
+        let total = 200_000_000;
+        let line = b"The quick brown fox jumps over the lazy dog 0123456789\r\n";
+        let text: Vec<u8> = line.iter().cycle().take(1 << 20).copied().collect();
+        for h in [1_000usize, 10_000, 30_000, 100_000] {
+            rate(&format!("ascii lines, {h} history"), h, &text, total);
+        }
+        let mut flat = Vec::new();
+        for _ in 0..600 {
+            flat.extend(std::iter::repeat_n(b'x', 119));
+            flat.push(b'\r');
+        }
+        rate("ascii, no scrolling", 0, &flat, total);
+        let short: Vec<u8> = (1..400_000)
+            .flat_map(|n| format!("{n}\r\n").into_bytes())
+            .collect();
+        for h in [1_000usize, 10_000, 30_000, 100_000] {
+            rate(&format!("seq-like, {h} history"), h, &short, total);
+        }
+        let mut colored = Vec::new();
+        for i in 0..20_000u32 {
+            colored.extend(format!("\x1b[3{}mhello world \x1b[0m{}\r\n", i % 8, i).into_bytes());
+        }
+        rate("sgr colors", 100_000, &colored, total);
+        let ru: Vec<u8> = "Привет, мир! Это обычный русский текст для проверки скорости\r\n"
+            .as_bytes()
+            .iter()
+            .cycle()
+            .take(1 << 20)
+            .copied()
+            .collect();
+        rate("cyrillic (may cut chars)", 100_000, &ru, total);
+    }
+
+    #[test]
+    #[ignore = "measurement"]
+    fn scroll_cost() {
+        use alacritty_terminal::index::Line;
+        for history in [0usize, 100_000] {
+            let cfg = Config {
+                scrolling_history: history,
+                ..Config::default()
+            };
+            let mut term = Term::new(cfg, &Size(120, 40), Null);
+            let n = 5_000_000u32;
+            // Fill the history first so the ring is in its steady state.
+            for _ in 0..(history + 100) {
+                term.linefeed();
+            }
+            let t = std::time::Instant::now();
+            for _ in 0..n {
+                term.linefeed();
+            }
+            println!(
+                "history {history:>6}: linefeed {:>5.0} ns",
+                t.elapsed().as_nanos() as f64 / f64::from(n)
+            );
+            let region = Line(0)..Line(40);
+            let t = std::time::Instant::now();
+            for _ in 0..n {
+                term.grid_mut().scroll_up(&region, 1);
+            }
+            println!(
+                "history {history:>6}: Grid::scroll_up {:>5.0} ns",
+                t.elapsed().as_nanos() as f64 / f64::from(n)
+            );
+        }
+    }
+
+    #[test]
+    fn plain_text_does_take_the_fast_road() {
+        let mut t = make(40, 5);
+        let mut p: Processor = Processor::new();
+        let mut f = Fast::new();
+        f.advance(&mut p, &mut t, b"hello fast world\r\nsecond line of text");
+        assert_eq!(t.grid().cursor.point.column.0, 19);
+        let row: String = (0..16)
+            .map(|c| t.grid()[alacritty_terminal::index::Line(0)][Column(c)].c)
+            .collect();
+        assert_eq!(row, "hello fast world");
+    }
+
+    #[test]
+    fn a_character_cut_by_the_end_of_a_read_is_not_damaged() {
+        for (text, cut) in [
+            ("Это обы", 5),
+            ("аб вг", 3),
+            ("日本 語", 4),
+            ("a\u{e9} b", 2),
+        ] {
+            let data = text.as_bytes();
+            let mut t = make(20, 2);
+            let mut p: Processor = Processor::new();
+            let mut f = Fast::new();
+            f.advance(&mut p, &mut t, &data[..cut]);
+            f.advance(&mut p, &mut t, &data[cut..]);
+            let row: String = (0..text.chars().count() + 3)
+                .map(|c| t.grid()[alacritty_terminal::index::Line(0)][Column(c)].c)
+                .collect();
+            let wide = text.contains('日');
+            if !wide {
+                assert_eq!(row.trim_end(), text, "cut at {cut}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_tracker_ignores_text_inside_strings() {
+        let mut t = make(40, 3);
+        let mut p: Processor = Processor::new();
+        let mut f = Fast::new();
+        // A title that is long enough to look like a run must not reach the screen.
+        f.advance(
+            &mut p,
+            &mut t,
+            b"\x1b]0;a long window title that is plain text\x07ok",
+        );
+        let row: String = (0..2)
+            .map(|c| t.grid()[alacritty_terminal::index::Line(0)][Column(c)].c)
+            .collect();
+        assert_eq!(row, "ok");
+    }
+}

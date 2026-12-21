@@ -4,6 +4,7 @@
 //! `alacritty_terminal` emulator and hands out [`Snapshot`]s of the screen to draw.
 
 mod error;
+mod fast;
 mod graphics;
 mod highlight;
 mod keep;

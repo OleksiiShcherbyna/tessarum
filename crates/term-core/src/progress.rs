@@ -88,16 +88,7 @@ impl Scanner {
 /// Where `needle` first appears. Jumps from one ESC to the next (a vectorised byte search)
 /// instead of comparing at every offset: most output has few escapes, and this runs on all of it.
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
-    let first = *needle.first()?;
-    let mut at = 0;
-    while let Some(rel) = hay[at..].iter().position(|b| *b == first) {
-        let i = at + rel;
-        if hay[i..].starts_with(needle) {
-            return Some(i);
-        }
-        at = i + 1;
-    }
-    None
+    memchr::memmem::find(hay, needle)
 }
 
 fn parse(body: &[u8]) -> Option<Progress> {

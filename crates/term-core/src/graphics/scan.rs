@@ -135,7 +135,7 @@ impl Scanner {
         while i < data.len() {
             match self.state {
                 State::Normal => {
-                    let Some(at) = data[i..].iter().position(|b| *b == 0x1b).map(|p| p + i) else {
+                    let Some(at) = memchr::memchr(0x1b, &data[i..]).map(|p| p + i) else {
                         break;
                     };
                     match data.get(at + 1) {
