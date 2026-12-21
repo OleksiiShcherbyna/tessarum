@@ -27,13 +27,14 @@ pub enum Section {
     Hotkeys,
     Profiles,
     Vault,
+    Agents,
     Plugins,
     Ssh,
     ConfigFile,
 }
 
 impl Section {
-    pub const ALL: [Section; 14] = [
+    pub const ALL: [Section; 15] = [
         Section::Application,
         Section::Appearance,
         Section::Terminal,
@@ -45,6 +46,7 @@ impl Section {
         Section::Hotkeys,
         Section::Profiles,
         Section::Vault,
+        Section::Agents,
         Section::Plugins,
         Section::Ssh,
         Section::ConfigFile,
@@ -63,6 +65,7 @@ impl Section {
             Section::Hotkeys => "Hotkeys",
             Section::Profiles => "Profiles",
             Section::Vault => "Vault",
+            Section::Agents => "AI agents",
             Section::Plugins => "Plugins",
             Section::Ssh => "SSH",
             Section::ConfigFile => "Config file",
@@ -83,6 +86,7 @@ impl Section {
             Section::Hotkeys => Icon::Keyboard,
             Section::Profiles => Icon::Profiles,
             Section::Vault => Icon::Key,
+            Section::Agents => Icon::Agent,
             Section::Plugins => Icon::Puzzle,
             Section::Ssh => Icon::Server,
             Section::ConfigFile => Icon::Code,
@@ -126,6 +130,12 @@ pub enum Msg {
     VaultKind(String),
     VaultValue(String),
     VaultAdd,
+    /// Open an agent in a new tab.
+    AgentOpen(String),
+    /// Text typed in a provider's key field.
+    AiKeyInput(String, String),
+    AiKeySave(String),
+    AiKeyRemove(String),
     SchemeLight(String),
     Search(String),
     ProfileFilter(String),
@@ -188,6 +198,8 @@ pub struct State {
     /// Why the raw text was not saved.
     pub raw_error: Option<String>,
     pub vault: VaultForm,
+    /// Keys being typed on the AI agents page, by provider id.
+    pub ai_keys: std::collections::BTreeMap<String, Zeroizing<String>>,
     /// What is typed in the search box.
     pub search: String,
     /// What is typed in the filter on the Profiles page.
@@ -257,6 +269,7 @@ impl State {
             qc_error: None,
             ws_name: String::new(),
             ws_error: None,
+            ai_keys: std::collections::BTreeMap::new(),
             raw: text_editor::Content::with_text(config_text),
             raw_error: None,
             vault: VaultForm {
@@ -690,6 +703,8 @@ pub struct Extras {
     pub workspaces: Vec<String>,
     /// SSH profiles in the settings file.
     pub ssh_profiles: Vec<String>,
+    /// Agents on offer: id, name, found on this machine, provider ids.
+    pub agents: Vec<(String, String, bool, Vec<String>)>,
 }
 
 /// One scheme as the Color scheme page lists it.
@@ -1719,6 +1734,116 @@ fn page_for<'a>(
         )]
         .spacing(12)
         .into(),
+        Section::Agents => {
+            let saved = |id: &str| match vault {
+                VaultInfo::Open(entries) => {
+                    let name = term_config::ai_vault_entry(id);
+                    entries.iter().any(|(n, _)| *n == name)
+                }
+                _ => false,
+            };
+            let mut col = Column::new().spacing(12).push(
+                text(crate::i18n::tr(
+                    "Pick how an agent pays: an API key kept in the vault, or the subscription login the agent itself offers. A key never leaves this computer: on a remote host the agent reaches the provider through a tunnel and sees only a throw-away token.",
+                ))
+                .size(12)
+                .color(muted(fg)),
+            );
+            col = col.push(text(crate::i18n::tr("Agents")).size(15));
+            if extras.agents.is_empty() {
+                col = col.push(
+                    text(crate::i18n::tr(
+                        "No agent programs found on PATH. Install one, or add your own under [agents.<id>] in the config file.",
+                    ))
+                    .size(13),
+                );
+            }
+            for (id, name, installed, providers) in &extras.agents {
+                let uses_key = providers.iter().any(|p| saved(p));
+                let how = if uses_key {
+                    "API key"
+                } else {
+                    "subscription login"
+                };
+                let state_line = if *installed {
+                    crate::i18n::tr(how)
+                } else {
+                    crate::i18n::tr("not found on PATH")
+                };
+                let mut open = button(text(crate::i18n::tr("Open")).size(13));
+                if *installed {
+                    open = open.on_press(Msg::AgentOpen(id.clone()));
+                }
+                col = col.push(
+                    row![
+                        icon(Icon::Agent, 14.0).color(muted(fg)),
+                        text(name.clone()).size(14).width(Fill),
+                        text(state_line).size(12).color(muted(fg)),
+                        open,
+                    ]
+                    .spacing(12)
+                    .align_y(iced::Center),
+                );
+            }
+            col = col.push(text(crate::i18n::tr("API keys")).size(15));
+            match vault {
+                VaultInfo::Missing => {
+                    col = col
+                        .push(text(crate::i18n::tr("Keys are kept in the vault. Create it first.")).size(13))
+                        .push(
+                            button(text(crate::i18n::tr("Open the Vault page")).size(13))
+                                .on_press(Msg::Section(Section::Vault)),
+                        );
+                }
+                VaultInfo::Locked => {
+                    col = col
+                        .push(text(crate::i18n::tr("The vault is locked.")).size(13))
+                        .push(button(text(crate::i18n::tr("Unlock")).size(13)).on_press(Msg::VaultUnlock));
+                }
+                VaultInfo::Open(_) => {
+                    for p in term_config::PROVIDERS {
+                        let has = saved(p.id);
+                        let typed = state
+                            .ai_keys
+                            .get(p.id)
+                            .map(|k| k.as_str())
+                            .unwrap_or_default();
+                        let id = p.id.to_string();
+                        let mut save = button(text(crate::i18n::tr("Save key")).size(13));
+                        if !typed.is_empty() {
+                            save = save.on_press(Msg::AiKeySave(id.clone()));
+                        }
+                        let mut line = row![
+                            text_input(
+                                if has { "key saved; type to replace" } else { "API key" },
+                                typed,
+                            )
+                            .secure(true)
+                            .on_input({
+                                let id = id.clone();
+                                move |t| Msg::AiKeyInput(id.clone(), t)
+                            })
+                            .width(260),
+                            save,
+                        ]
+                        .spacing(8)
+                        .align_y(iced::Center);
+                        if has {
+                            line = line.push(
+                                button(icon(Icon::Trash, 12.0).center())
+                                    .style(button::text)
+                                    .on_press(Msg::AiKeyRemove(id.clone())),
+                            );
+                        }
+                        col = col.push(setting(fg, p.name, p.key_env, line));
+                    }
+                }
+            }
+            if let Some(e) = &state.vault.error {
+                col = col.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
+            }
+            col.into()
+        }
         Section::Plugins => {
             let mut col = Column::new().spacing(8).push(
                 text(crate::i18n::tr(

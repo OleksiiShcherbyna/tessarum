@@ -197,6 +197,14 @@
             "null"
           ],
           "default": null
+        },
+        "providers": {
+          "description": "Providers whose API keys (kept in the vault) the agent may use: `anthropic`, `openai`,\n`gemini`. Empty: the built-in ones.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false

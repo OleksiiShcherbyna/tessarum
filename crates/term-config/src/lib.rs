@@ -14,7 +14,10 @@ mod secure;
 mod settings;
 mod ssh_config;
 
-pub use agents::{Agent, AgentConfig, PROFILE_PREFIX as AGENT_PROFILE_PREFIX, find_program};
+pub use agents::{
+    Agent, AgentConfig, KeyHeader, PROFILE_PREFIX as AGENT_PROFILE_PREFIX, PROVIDERS, Provider,
+    find_program, provider, vault_entry as ai_vault_entry,
+};
 pub use config::{
     Appearance, CONFIG_VERSION, Config, HighlightRule, Issue, PluginRights, Profile, QuickCommand,
     TabPosition, Terminal, VaultSettings, Window, json_schema, parse_hex_color,

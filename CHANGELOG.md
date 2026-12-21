@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Settings page "AI agents": the agents found on this machine with an Open button, and one field per provider (Anthropic, OpenAI, Google) for an API key. Keys are kept in the vault (`ai:<provider>` entries) and given only to the agents that use that provider, as environment variables of the agent's own process. Without a key an agent uses the subscription login it offers itself. `providers = [...]` in `[agents.<id>]` says which keys an agent may use.
 - AI coding agents: Claude Code, Codex, Gemini CLI, opencode, Aider, Goose, Qwen Code, Amp, Cursor Agent and Copilot CLI are offered when their program is on `PATH`, in the profile picker (section "AI agents") and in the command palette ("Agent: ..."). An agent opens in the folder of the pane you are in, in a tab named after it with its own colour. `[agents.<id>]` in `config.toml` adds your own agent, changes arguments, name, colour or environment of a built-in one, or hides it (`enabled = false`). The palette command "Send selection to <agent tab>" pastes the selected text into a running agent and switches to it.
 - Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).

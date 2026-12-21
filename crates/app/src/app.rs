@@ -862,14 +862,6 @@ impl App {
                 toml::Value::Array(cfg.args.iter().map(|a| a.clone().into()).collect()),
             );
         }
-        if !cfg.env.is_empty() {
-            let env: toml::Table = cfg
-                .env
-                .iter()
-                .map(|(k, v)| (k.clone(), v.clone().into()))
-                .collect();
-            settings.insert("env".into(), env.into());
-        }
         if let Some(h) = &cfg.host {
             settings.insert("host".into(), h.clone().into());
         }
@@ -914,6 +906,28 @@ impl App {
         }
         if let Some(b) = cfg.agent {
             settings.insert("agent".into(), b.into());
+        }
+        // An agent gets the API keys kept for its providers, in its own environment only.
+        let mut cfg = cfg;
+        if let Some(agent) = self.agent_of(profile) {
+            let keys = self.agent_keys(&agent.providers);
+            if keys.is_empty() && !agent.providers.is_empty() && self.vault.is_none() {
+                self.notice = Some(
+                    crate::i18n::tr(
+                        "Vault is locked: the agent starts without an API key (a subscription login still works).",
+                    )
+                    .into(),
+                );
+            }
+            cfg.env.extend(keys);
+        }
+        if !cfg.env.is_empty() {
+            let env: toml::Table = cfg
+                .env
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone().into()))
+                .collect();
+            settings.insert("env".into(), env.into());
         }
         let dir = cwd.or_else(|| cfg.cwd.as_deref().map(expand_home));
         if let Some(d) = dir.as_ref().and_then(|d| d.to_str()) {
@@ -1008,6 +1022,22 @@ impl App {
             .and_then(|id| self.panes.get(&id))
             .map(|p| p.profile.clone())
             .unwrap_or_else(|| self.settings.config.default_profile.clone())
+    }
+
+    /// Environment variables carrying the stored API keys of these providers (`ai:<provider>`
+    /// entries of the vault). Empty when the vault is locked or holds no such key.
+    fn agent_keys(&self, providers: &[String]) -> Vec<(String, String)> {
+        let Some(v) = &self.vault else {
+            return Vec::new();
+        };
+        providers
+            .iter()
+            .filter_map(|id| {
+                let p = term_config::provider(id)?;
+                let key = v.get(&term_config::ai_vault_entry(id))?;
+                Some((p.key_env.to_string(), key.to_string()))
+            })
+            .collect()
     }
 
     /// The agent a profile name stands for (`agent:claude`), if it is one.
@@ -1463,6 +1493,9 @@ impl App {
                 self.settings_active = false;
             }
             Msg::Settings(m) => {
+                if let Some(task) = self.on_agent_message(&m) {
+                    return task;
+                }
                 if let Some(task) = self.on_vault_message(&m) {
                     return task;
                 }
@@ -2350,6 +2383,19 @@ impl App {
                 })
                 .collect(),
             ssh_hosts: self.settings.ssh_hosts.keys().cloned().collect(),
+            agents: self
+                .settings
+                .agents
+                .iter()
+                .map(|a| {
+                    (
+                        a.id.clone(),
+                        a.name.clone(),
+                        a.installed,
+                        a.providers.clone(),
+                    )
+                })
+                .collect(),
             ssh_profiles: self
                 .settings
                 .config
@@ -2749,6 +2795,55 @@ impl App {
             ),
             None if self.vault_exists() => settings_ui::VaultInfo::Locked,
             None => settings_ui::VaultInfo::Missing,
+        }
+    }
+
+    /// Handles the AI agents page: opening an agent, saving and removing API keys.
+    fn on_agent_message(&mut self, m: &settings_ui::Msg) -> Option<Task<Msg>> {
+        use settings_ui::Msg as S;
+        match m {
+            S::AgentOpen(id) => {
+                let profile = format!("{}{id}", term_config::AGENT_PROFILE_PREFIX);
+                self.settings_active = false;
+                Some(self.begin(Pending::NewTab(profile, None)))
+            }
+            S::AiKeyInput(provider, text) => {
+                let page = self.settings_page.as_mut()?;
+                page.ai_keys
+                    .insert(provider.clone(), Zeroizing::new(text.clone()));
+                Some(Task::none())
+            }
+            S::AiKeySave(provider) => {
+                self.vault_used = std::time::Instant::now();
+                let page = self.settings_page.as_mut()?;
+                page.vault.error = None;
+                let key = page.ai_keys.remove(provider)?;
+                let key = key.trim();
+                if key.is_empty() {
+                    return Some(Task::none());
+                }
+                if let Some(v) = &mut self.vault
+                    && let Err(e) = v.set(
+                        &term_config::ai_vault_entry(provider),
+                        term_vault::Kind::Password,
+                        key,
+                    )
+                {
+                    page.vault.error = Some(e.to_string());
+                }
+                Some(Task::none())
+            }
+            S::AiKeyRemove(provider) => {
+                self.vault_used = std::time::Instant::now();
+                if let Some(v) = &mut self.vault {
+                    let err = v.remove(&term_config::ai_vault_entry(provider)).err();
+                    if let (Some(e), Some(page)) = (err, self.settings_page.as_mut()) {
+                        page.vault.error = Some(e.to_string());
+                    }
+                }
+                Some(Task::none())
+            }
+            _ => None,
         }
     }
 

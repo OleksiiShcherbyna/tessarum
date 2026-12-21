@@ -15,6 +15,82 @@ use crate::config::Profile;
 /// Prefix of the profile name an agent is opened under (`agent:claude`).
 pub const PROFILE_PREFIX: &str = "agent:";
 
+/// A service that sells model access and is paid for with an API key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Provider {
+    /// Stable id (`anthropic`).
+    pub id: &'static str,
+    /// Shown name.
+    pub name: &'static str,
+    /// Environment variable the agents read the key from.
+    pub key_env: &'static str,
+    /// Environment variable the agents read the server address from.
+    pub base_env: &'static str,
+    /// Where the real service is.
+    pub upstream_host: &'static str,
+    /// Prefix every request path gets on the real service (OpenAI's lives under `/v1`).
+    pub upstream_prefix: &'static str,
+    /// Prefix of the address handed to an agent on a remote host (`/v1` for OpenAI clients).
+    pub base_path: &'static str,
+    /// How the key is presented to the service.
+    pub header: KeyHeader,
+}
+
+/// How a provider wants the key sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyHeader {
+    /// `x-api-key: <key>`.
+    XApiKey,
+    /// `authorization: Bearer <key>`.
+    Bearer,
+    /// `x-goog-api-key: <key>`.
+    XGoogApiKey,
+}
+
+/// The providers Tessarum knows how to pay for.
+pub const PROVIDERS: &[Provider] = &[
+    Provider {
+        id: "anthropic",
+        name: "Anthropic (Claude)",
+        key_env: "ANTHROPIC_API_KEY",
+        base_env: "ANTHROPIC_BASE_URL",
+        upstream_host: "api.anthropic.com",
+        upstream_prefix: "",
+        base_path: "",
+        header: KeyHeader::XApiKey,
+    },
+    Provider {
+        id: "openai",
+        name: "OpenAI (ChatGPT, Codex)",
+        key_env: "OPENAI_API_KEY",
+        base_env: "OPENAI_BASE_URL",
+        upstream_host: "api.openai.com",
+        upstream_prefix: "",
+        base_path: "/v1",
+        header: KeyHeader::Bearer,
+    },
+    Provider {
+        id: "gemini",
+        name: "Google (Gemini)",
+        key_env: "GEMINI_API_KEY",
+        base_env: "GOOGLE_GEMINI_BASE_URL",
+        upstream_host: "generativelanguage.googleapis.com",
+        upstream_prefix: "",
+        base_path: "",
+        header: KeyHeader::XGoogApiKey,
+    },
+];
+
+/// The provider with this id.
+pub fn provider(id: &str) -> Option<&'static Provider> {
+    PROVIDERS.iter().find(|p| p.id == id)
+}
+
+/// Name of the vault entry that holds a provider's key.
+pub fn vault_entry(provider: &str) -> String {
+    format!("ai:{provider}")
+}
+
 /// One `[agents.<id>]` entry. Every field is optional for a built-in agent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -31,6 +107,9 @@ pub struct AgentConfig {
     pub color: Option<String>,
     /// `false` hides the agent.
     pub enabled: bool,
+    /// Providers whose API keys (kept in the vault) the agent may use: `anthropic`, `openai`,
+    /// `gemini`. Empty: the built-in ones.
+    pub providers: Vec<String>,
 }
 
 impl Default for AgentConfig {
@@ -42,6 +121,7 @@ impl Default for AgentConfig {
             env: BTreeMap::new(),
             color: None,
             enabled: true,
+            providers: Vec::new(),
         }
     }
 }
@@ -52,6 +132,7 @@ struct Preset {
     name: &'static str,
     program: &'static str,
     color: &'static str,
+    providers: &'static [&'static str],
 }
 
 const PRESETS: &[Preset] = &[
@@ -60,60 +141,70 @@ const PRESETS: &[Preset] = &[
         name: "Claude Code",
         program: "claude",
         color: "#d97757",
+        providers: &["anthropic"],
     },
     Preset {
         id: "codex",
         name: "Codex",
         program: "codex",
         color: "#10a37f",
+        providers: &["openai"],
     },
     Preset {
         id: "gemini",
         name: "Gemini CLI",
         program: "gemini",
         color: "#4285f4",
+        providers: &["gemini"],
     },
     Preset {
         id: "opencode",
         name: "opencode",
         program: "opencode",
         color: "#8b8b8b",
+        providers: &["anthropic", "openai", "gemini"],
     },
     Preset {
         id: "aider",
         name: "Aider",
         program: "aider",
         color: "#14b8a6",
+        providers: &["anthropic", "openai", "gemini"],
     },
     Preset {
         id: "goose",
         name: "Goose",
         program: "goose",
         color: "#f59e0b",
+        providers: &["anthropic", "openai"],
     },
     Preset {
         id: "qwen",
         name: "Qwen Code",
         program: "qwen",
         color: "#7c3aed",
+        providers: &[],
     },
     Preset {
         id: "amp",
         name: "Amp",
         program: "amp",
         color: "#ef4444",
+        providers: &[],
     },
     Preset {
         id: "cursor-agent",
         name: "Cursor Agent",
         program: "cursor-agent",
         color: "#64748b",
+        providers: &[],
     },
     Preset {
         id: "copilot",
         name: "Copilot CLI",
         program: "copilot",
         color: "#6e40c9",
+        providers: &[],
     },
 ];
 
@@ -134,6 +225,8 @@ pub struct Agent {
     pub color: Option<String>,
     /// The program exists on this machine.
     pub installed: bool,
+    /// Ids of the providers whose keys it can use.
+    pub providers: Vec<String>,
 }
 
 impl Agent {
@@ -223,6 +316,10 @@ pub fn resolve(
                 .and_then(|c| c.name.clone())
                 .unwrap_or_else(|| p.name.to_string()),
             installed,
+            providers: match cfg {
+                Some(c) if !c.providers.is_empty() => c.providers.clone(),
+                _ => p.providers.iter().map(|s| (*s).to_string()).collect(),
+            },
             program,
             args: cfg.map(|c| c.args.clone()).unwrap_or_default(),
             env: cfg.map(|c| c.env.clone()).unwrap_or_default(),
@@ -242,6 +339,7 @@ pub fn resolve(
             id: id.clone(),
             name: c.name.clone().unwrap_or_else(|| id.clone()),
             installed: find_program(&program, path_var).is_some(),
+            providers: c.providers.clone(),
             program,
             args: c.args.clone(),
             env: c.env.clone(),

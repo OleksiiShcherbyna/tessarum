@@ -540,6 +540,14 @@ impl Config {
                     format!("`{c}` is not a colour like #d97757"),
                 );
             }
+            for pr in &a.providers {
+                if crate::agents::provider(pr).is_none() {
+                    bad(
+                        &format!("agents.{id}.providers"),
+                        format!("no provider `{pr}`; use anthropic, openai or gemini"),
+                    );
+                }
+            }
             if a.program.as_deref().is_some_and(|p| p.trim().is_empty()) {
                 bad(&format!("agents.{id}.program"), "is empty".into());
             }

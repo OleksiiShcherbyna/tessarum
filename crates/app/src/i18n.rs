@@ -363,6 +363,51 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Імпортовано з .ssh/config",
     ),
     ("AI agents", "ИИ-агенты", "ШІ-агенти"),
+    ("Agents", "Агенты", "Агенти"),
+    ("API keys", "API-ключи", "API-ключі"),
+    ("API key", "API-ключ", "API-ключ"),
+    ("Save key", "Сохранить ключ", "Зберегти ключ"),
+    (
+        "subscription login",
+        "вход по подписке",
+        "вхід за підпискою",
+    ),
+    (
+        "not found on PATH",
+        "не найден в PATH",
+        "не знайдено в PATH",
+    ),
+    (
+        "Open the Vault page",
+        "Открыть страницу хранилища",
+        "Відкрити сторінку сховища",
+    ),
+    (
+        "Keys are kept in the vault. Create it first.",
+        "Ключи хранятся в хранилище. Сначала создайте его.",
+        "Ключі зберігаються в сховищі. Спочатку створіть його.",
+    ),
+    (
+        "The vault is locked.",
+        "Хранилище закрыто.",
+        "Сховище закрите.",
+    ),
+    ("Unlock", "Открыть", "Відкрити"),
+    (
+        "No agent programs found on PATH. Install one, or add your own under [agents.<id>] in the config file.",
+        "Программы агентов в PATH не найдены. Установите одну или добавьте свою в [agents.<id>] в файле настроек.",
+        "Програми агентів у PATH не знайдено. Встановіть одну або додайте свою в [agents.<id>] у файлі налаштувань.",
+    ),
+    (
+        "Pick how an agent pays: an API key kept in the vault, or the subscription login the agent itself offers. A key never leaves this computer: on a remote host the agent reaches the provider through a tunnel and sees only a throw-away token.",
+        "Выберите, чем платит агент: API-ключом из хранилища или входом по подписке, который предлагает сам агент. Ключ не покидает этот компьютер: на удалённом хосте агент ходит к провайдеру через туннель и видит только одноразовый токен.",
+        "Виберіть, чим платить агент: API-ключем зі сховища або входом за підпискою, який пропонує сам агент. Ключ не залишає цей комп'ютер: на віддаленому хості агент ходить до провайдера через тунель і бачить лише одноразовий токен.",
+    ),
+    (
+        "Vault is locked: the agent starts without an API key (a subscription login still works).",
+        "Хранилище закрыто: агент запущен без API-ключа (вход по подписке работает).",
+        "Сховище закрите: агента запущено без API-ключа (вхід за підпискою працює).",
+    ),
     (
         "Select some text first.",
         "Сначала выделите текст.",
