@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Settings redesigned: one shared set of controls (`kit.rs`) for buttons (main, quiet, bare, danger), text fields, drop-down lists and their menus, switches, cards, thin lines and status badges, all coloured from the design tokens in both themes. Every setting is a rounded card with roomy padding; pages have a larger title over a line; the sidebar is grouped (General, Connections, Tools, Advanced) with a tinted pill for the open page and a line between it and the page. The Hotkeys table has a header, row lines and a chip for changed shortcuts; the AI agents page shows each agent as a card with a status badge; the vault, profiles, quick commands, highlight and workspace lists sit in the same cards.
 - A picture of the whole window (tabs, two panes, coloured output) is drawn by a test from scripted screens, for the README.
 - Agents on a server over SSH: the palette command "Agent here (this server)" starts an agent in the SSH pane. A stored API key stays on this computer: the server opens a loopback port (a reverse tunnel through the connection), the agent gets a throw-away token and that address, and the gate in `term-aigate` adds the real key and passes requests to the provider over TLS. `term-ssh` gained `SshTransport::add_tunnel` with a test against a real server connection.
 - README rewritten: a centred title, badges, highlights, pictures of the interface (drawn by the real widgets without a display, `assets/readme`), a quick start, and the agents section; the stale status line is fixed.

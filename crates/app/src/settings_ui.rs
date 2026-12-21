@@ -3,15 +3,14 @@
 //! The model is plain data: [`change`] edits a [`Config`] for one message, so the rules (limits,
 //! steps) are tested without a window. [`view`] draws it.
 
-use iced::widget::{
-    Column, button, column, container, pick_list, row, text, text_editor, text_input,
-};
+use iced::widget::{Column, column, container, row, text, text_editor};
 use iced::{Background, Border, Color, Element, Fill, Font, Length, Theme};
 use term_config::{Config, TabPosition};
 use term_ui::Command;
 use zeroize::Zeroizing;
 
 use crate::icons::{Icon, icon};
+use crate::kit::{self, button, pick_list, text_input};
 
 /// A sidebar section.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,22 +33,38 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 15] = [
-        Section::Application,
-        Section::Appearance,
-        Section::Terminal,
-        Section::ColorScheme,
-        Section::Highlight,
-        Section::QuickCommands,
-        Section::Workspaces,
-        Section::Window,
-        Section::Hotkeys,
-        Section::Profiles,
-        Section::Vault,
-        Section::Agents,
-        Section::Plugins,
-        Section::Ssh,
-        Section::ConfigFile,
+    /// The sections as the sidebar groups them.
+    pub const GROUPS: [(&'static str, &'static [Section]); 4] = [
+        (
+            "General",
+            &[
+                Section::Application,
+                Section::Appearance,
+                Section::Terminal,
+                Section::ColorScheme,
+                Section::Window,
+                Section::Hotkeys,
+            ],
+        ),
+        (
+            "Connections",
+            &[
+                Section::Profiles,
+                Section::Ssh,
+                Section::Vault,
+                Section::Agents,
+            ],
+        ),
+        (
+            "Tools",
+            &[
+                Section::Highlight,
+                Section::QuickCommands,
+                Section::Workspaces,
+                Section::Plugins,
+            ],
+        ),
+        ("Advanced", &[Section::ConfigFile]),
     ];
 
     pub fn title(self) -> &'static str {
@@ -93,9 +108,6 @@ impl Section {
         }
     }
 }
-
-/// The accent of the selected sidebar item and of primary buttons.
-pub const ACCENT: Color = Color::from_rgb(0.231, 0.263, 0.804);
 
 /// What the user can do on the page.
 #[derive(Debug, Clone)]
@@ -152,7 +164,6 @@ pub enum Msg {
     Opacity(f32),
     Blur(bool),
     /// Does nothing; lets a row react to the pointer.
-    Noop,
     ProfileDelete,
     ProfileCancel,
     HighlightPattern(String),
@@ -326,7 +337,6 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         | Msg::ProfileSave
         | Msg::ProfileAgent(_)
         | Msg::ProfileTab(_)
-        | Msg::Noop
         | Msg::ProfileDelete
         | Msg::ProfileCancel
         | Msg::HighlightPattern(_)
@@ -586,78 +596,79 @@ fn autolock_label(minutes: u32) -> String {
     }
 }
 
-/// A switch whose off state stays readable: a dark track with an accent knob, the way the
-/// reference draws it. On, the track takes the accent and the knob goes white.
+/// A switch: a quiet track with a grey knob when off, the accent with a white knob when on.
 fn toggler<'a>(is_checked: bool) -> iced::widget::Toggler<'a, Msg> {
     iced::widget::toggler(is_checked).style(|theme: &Theme, status| {
         use iced::widget::toggler::Status;
-        let p = theme.palette();
+        let t = kit::tk(theme);
         let on = matches!(
             status,
             Status::Active { is_toggled: true }
                 | Status::Hovered { is_toggled: true }
                 | Status::Disabled { is_toggled: true }
         );
+        let hovered = matches!(status, Status::Hovered { .. });
         iced::widget::toggler::Style {
             background: Background::Color(if on {
-                p.primary
+                if hovered { t.accent_hover } else { t.accent }
             } else {
-                Color {
-                    a: 0.35,
-                    ..Color::BLACK
-                }
+                t.surface_4
             }),
-            background_border_width: 0.0,
-            background_border_color: Color::TRANSPARENT,
-            foreground: Background::Color(if on { Color::WHITE } else { p.primary }),
+            background_border_width: 1.0,
+            background_border_color: if on {
+                Color::TRANSPARENT
+            } else {
+                t.border_strong
+            },
+            foreground: Background::Color(if on { Color::WHITE } else { t.text_muted }),
             foreground_border_width: 0.0,
             foreground_border_color: Color::TRANSPARENT,
             text_color: None,
             border_radius: None,
-            padding_ratio: 0.1,
+            padding_ratio: 0.14,
         }
     })
 }
 
-/// A heading that groups the settings under it, like the reference's section titles.
+/// A small heading that groups the settings under it.
 fn group<'a>(title: &'static str) -> Element<'a, Msg> {
-    container(text(crate::i18n::tr(title)).size(20))
-        .padding(iced::Padding::ZERO.top(18))
-        .into()
+    container(
+        text(crate::i18n::tr(title).to_uppercase())
+            .size(12)
+            .color(Color {
+                a: 0.62,
+                ..Color::WHITE
+            })
+            .style(|theme: &Theme| iced::widget::text::Style {
+                color: Some(kit::tk(theme).text_muted),
+            }),
+    )
+    .padding(iced::Padding::ZERO.top(20).bottom(2).left(4))
+    .into()
 }
 
+/// One setting as a card: title and hint on the left, the control on the right.
 fn setting<'a>(
     fg: Color,
     title: &'a str,
     hint: &'a str,
     control: impl Into<Element<'a, Msg>>,
 ) -> Element<'a, Msg> {
-    // Flat rows on the page, like the reference: title and hint on the left, the control on the
-    // right, space between rows instead of boxes.
-    // The whole row lights up softly under the pointer, so it is clear what a control belongs to.
-    button(
-        row![
-            column![text(title).size(15), text(hint).size(12).color(muted(fg))]
-                .spacing(3)
-                .width(Fill),
-            container(control.into()).align_right(Length::Shrink),
-        ]
-        .spacing(24)
-        .align_y(iced::Center),
+    let mut label = Column::new()
+        .spacing(4)
+        .width(Fill)
+        .push(text(title).size(15));
+    if !hint.is_empty() {
+        label = label.push(text(hint).size(12).color(muted(fg)));
+    }
+    container(
+        row![label, container(control.into()).align_right(Length::Shrink)]
+            .spacing(24)
+            .align_y(iced::Center),
     )
-    .padding([12, 12])
+    .padding([14, 18])
     .width(Fill)
-    .style(move |_: &Theme, status| button::Style {
-        background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-            .then_some(Background::Color(Color { a: 0.05, ..fg })),
-        text_color: fg,
-        border: Border {
-            radius: crate::tokens::radius::MD.into(),
-            ..Border::default()
-        },
-        ..button::Style::default()
-    })
-    .on_press(Msg::Noop)
+    .style(kit::card)
     .into()
 }
 
@@ -665,14 +676,14 @@ fn stepper<'a>(label: String, down: Msg, up: Msg) -> Element<'a, Msg> {
     row![
         button(icon(Icon::Minus, 12.0).center())
             .width(30)
-            .style(button::secondary)
+            .style(kit::secondary)
             .on_press(down),
         container(text(label).size(14).center())
             .width(56)
             .center_x(56),
         button(icon(Icon::Plus, 12.0).center())
             .width(30)
-            .style(button::secondary)
+            .style(kit::secondary)
             .on_press(up),
     ]
     .spacing(6)
@@ -828,51 +839,78 @@ pub fn view<'a>(
         fg,
         preview,
     } = colors;
-    let mut nav = Column::new().spacing(2).padding([20, 10]).width(222);
+    let mut nav = Column::new().spacing(2).padding([20, 12]).width(236);
     nav = nav.push(
         text_input(crate::i18n::tr("Search settings"), &state.search)
             .on_input(Msg::Search)
-            .size(13)
-            .padding([6, 10]),
+            .size(13),
     );
-    nav = nav.push(container(text("")).height(8));
-    for s in Section::ALL {
-        let selected = s == state.section;
+    for (title, members) in Section::GROUPS {
         nav = nav.push(
-            button(
-                row![
-                    icon(s.icon(), 14.0).width(20).center(),
-                    text(s.title()).size(14)
-                ]
-                .spacing(12)
-                .align_y(iced::Center),
-            )
-            .width(Fill)
-            .padding([9, 14])
-            .on_press(Msg::Section(s))
-            .style(move |_: &Theme, status| button::Style {
-                background: if selected {
-                    Some(Background::Color(ACCENT))
-                } else if matches!(status, button::Status::Hovered) {
-                    Some(Background::Color(Color { a: 0.07, ..fg }))
-                } else {
-                    None
+            container(text(crate::i18n::tr(title).to_uppercase()).size(11).style(
+                |theme: &Theme| iced::widget::text::Style {
+                    color: Some(kit::tk(theme).text_muted),
                 },
-                text_color: if selected { Color::WHITE } else { muted(fg) },
-                border: Border {
-                    radius: 6.0.into(),
-                    ..Border::default()
-                },
-                ..button::Style::default()
-            }),
+            ))
+            .padding(iced::Padding::ZERO.top(16).bottom(4).left(10)),
         );
+        for s in members {
+            let selected = *s == state.section;
+            nav = nav.push(
+                iced::widget::button(
+                    row![
+                        icon(s.icon(), 14.0).width(20).center(),
+                        text(s.title()).size(14)
+                    ]
+                    .spacing(12)
+                    .align_y(iced::Center),
+                )
+                .width(Fill)
+                .padding([8, 12])
+                .on_press(Msg::Section(*s))
+                .style(move |theme: &Theme, status| {
+                    let t = kit::tk(theme);
+                    iced::widget::button::Style {
+                        background: if selected {
+                            Some(Background::Color(t.accent_subtle))
+                        } else if matches!(
+                            status,
+                            iced::widget::button::Status::Hovered
+                                | iced::widget::button::Status::Pressed
+                        ) {
+                            Some(Background::Color(t.surface_2))
+                        } else {
+                            None
+                        },
+                        text_color: if selected {
+                            t.accent
+                        } else if matches!(status, iced::widget::button::Status::Hovered) {
+                            t.text_primary
+                        } else {
+                            t.text_secondary
+                        },
+                        border: Border {
+                            radius: crate::tokens::radius::MD.into(),
+                            ..Border::default()
+                        },
+                        ..iced::widget::button::Style::default()
+                    }
+                }),
+            );
+        }
     }
-    let sidebar = container(nav)
-        .height(Fill)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(chrome)),
-            ..container::Style::default()
-        });
+    let sidebar = container(
+        iced::widget::scrollable(nav).direction(iced::widget::scrollable::Direction::Vertical(
+            iced::widget::scrollable::Scrollbar::new()
+                .width(0)
+                .scroller_width(0),
+        )),
+    )
+    .height(Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(chrome)),
+        ..container::Style::default()
+    });
     let found = search(&state.search);
     let page: Element<'a, Msg> = if state.search.trim().is_empty() {
         page_for(state, config, schemes, vault, fg, preview, extras)
@@ -898,29 +936,33 @@ pub fn view<'a>(
                 )
                 .width(Fill)
                 .padding([8, 12])
-                .style(button::secondary)
+                .style(kit::secondary)
                 .on_press(Msg::Open(section)),
             );
         }
         col.into()
     };
-    let mut content = Column::new().spacing(12).padding([24, 36]).push(
-        row![
-            text(state.section.title()).size(26).width(Fill),
-            if matches!(
-                state.section,
-                Section::Appearance | Section::Terminal | Section::Window
-            ) {
-                Element::from(
-                    button(text(crate::i18n::tr("Reset to defaults")).size(13))
-                        .style(button::secondary)
-                        .on_press(Msg::ResetSection),
-                )
-            } else {
-                Element::from(container(text("")))
-            },
+    let mut content = Column::new().spacing(14).padding([32, 44]).push(
+        column![
+            row![
+                text(state.section.title()).size(28).width(Fill),
+                if matches!(
+                    state.section,
+                    Section::Appearance | Section::Terminal | Section::Window
+                ) {
+                    Element::from(
+                        button(text(crate::i18n::tr("Reset to defaults")).size(13))
+                            .style(kit::secondary)
+                            .on_press(Msg::ResetSection),
+                    )
+                } else {
+                    Element::from(container(text("")))
+                },
+            ]
+            .align_y(iced::Center),
+            container(kit::hline()).padding(iced::Padding::ZERO.top(14)),
         ]
-        .align_y(iced::Center),
+        .spacing(0),
     );
     if !problems.is_empty() && state.section != Section::ConfigFile {
         content = content.push(
@@ -935,14 +977,18 @@ pub fn view<'a>(
     } else {
         crate::tokens::vscroll(content).width(Fill).into()
     };
-    container(row![sidebar, container(body).width(Fill).height(Fill)])
-        .width(Fill)
-        .height(Fill)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(bg)),
-            ..container::Style::default()
-        })
-        .into()
+    container(row![
+        sidebar,
+        kit::vline(),
+        container(body).width(Fill).height(Fill)
+    ])
+    .width(Fill)
+    .height(Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(bg)),
+        ..container::Style::default()
+    })
+    .into()
 }
 
 /// The controls of the page `state.section` is on.
@@ -972,9 +1018,9 @@ fn profile_editor<'a>(
             .padding([5, 14])
             .style(move |theme: &Theme, status| {
                 if on {
-                    button::primary(theme, status)
+                    kit::primary(theme, status)
                 } else {
-                    button::secondary(theme, status)
+                    kit::secondary(theme, status)
                 }
             })
             .on_press(Msg::ProfileTab(advanced))
@@ -1058,14 +1104,14 @@ fn profile_editor<'a>(
     let mut buttons = row![
         button(text(crate::i18n::tr("Save")).size(14)).on_press(Msg::ProfileSave),
         button(text(crate::i18n::tr("Cancel")).size(14))
-            .style(button::secondary)
+            .style(kit::secondary)
             .on_press(Msg::ProfileCancel),
     ]
     .spacing(8);
     if form.original.is_some() {
         buttons = buttons.push(
             button(text(crate::i18n::tr("Delete")).size(14))
-                .style(button::danger)
+                .style(kit::danger)
                 .on_press(Msg::ProfileDelete),
         );
     }
@@ -1334,9 +1380,9 @@ fn page_for<'a>(
                 button(text(crate::i18n::tr(label)).size(13))
                     .padding([8, 16])
                     .style(if mode == value {
-                        button::primary
+                        kit::primary
                     } else {
-                        button::secondary
+                        kit::secondary
                     })
                     .on_press(Msg::ThemeMode(value.into()))
                     .into()
@@ -1346,9 +1392,9 @@ fn page_for<'a>(
                 button(text(crate::i18n::tr(label)).size(13))
                     .padding([8, 16])
                     .style(if light_tab == light {
-                        button::primary
+                        kit::primary
                     } else {
-                        button::secondary
+                        kit::secondary
                     })
                     .on_press(Msg::SchemeTab(light))
                     .into()
@@ -1424,7 +1470,7 @@ fn page_for<'a>(
                         .width(Fill)
                         .padding(12)
                         .style(move |theme: &Theme, status| {
-                            let mut st = button::secondary(theme, status);
+                            let mut st = kit::secondary(theme, status);
                             st.background = Some(Background::Color(Color { a: 0.06, ..fg }));
                             st.text_color = fg;
                             st.border = Border {
@@ -1497,7 +1543,7 @@ fn page_for<'a>(
                             .color(muted(fg)),
                         button(icon(Icon::Trash, 12.0).center())
                             .padding([4, 8])
-                            .style(button::secondary)
+                            .style(kit::secondary)
                             .on_press(Msg::HighlightRemove(i)),
                     ]
                     .spacing(12)
@@ -1552,14 +1598,7 @@ fn page_for<'a>(
                     "Text matching a regular expression is drawn in the colour you choose. The first rule that matches wins. Only the picture changes: copying and search see the original text.",
                     text(""),
                 ),
-                container(rules).padding(16).width(Fill).style(move |_| container::Style {
-                    background: Some(Background::Color(Color { a: 0.06, ..fg })),
-                    border: Border {
-                        radius: crate::tokens::radius::MD.into(),
-                        ..Border::default()
-                    },
-                    ..container::Style::default()
-                }),
+                container(rules).padding(16).width(Fill).style(kit::card),
                 form,
             ]
             .spacing(14)
@@ -1581,7 +1620,7 @@ fn page_for<'a>(
                             .color(muted(fg)),
                         button(icon(Icon::Trash, 12.0).center())
                             .padding([4, 8])
-                            .style(button::secondary)
+                            .style(kit::secondary)
                             .on_press(Msg::QcRemove(i)),
                     ]
                     .spacing(12)
@@ -1620,14 +1659,7 @@ fn page_for<'a>(
                     "Commands you send to a session from the lightbulb button in the pane bar. They are typed for you, as if from the keyboard.",
                     text(""),
                 ),
-                container(rules).padding(16).width(Fill).style(move |_| container::Style {
-                    background: Some(Background::Color(Color { a: 0.06, ..fg })),
-                    border: Border {
-                        radius: crate::tokens::radius::MD.into(),
-                        ..Border::default()
-                    },
-                    ..container::Style::default()
-                }),
+                container(rules).padding(16).width(Fill).style(kit::card),
                 form,
             ]
             .spacing(14)
@@ -1644,7 +1676,7 @@ fn page_for<'a>(
                             .on_press(Msg::WsOpen(name.clone())),
                         button(icon(Icon::Trash, 12.0).center())
                             .padding([4, 8])
-                            .style(button::secondary)
+                            .style(kit::secondary)
                             .on_press(Msg::WsDelete(name.clone())),
                     ]
                     .spacing(10)
@@ -1680,14 +1712,7 @@ fn page_for<'a>(
                     "Save the tabs and splits you have open (with their profiles and folders) and bring them back later. Opening one replaces the tabs you have now.",
                     text(""),
                 ),
-                container(list).padding(16).width(Fill).style(move |_| container::Style {
-                    background: Some(Background::Color(Color { a: 0.06, ..fg })),
-                    border: Border {
-                        radius: crate::tokens::radius::MD.into(),
-                        ..Border::default()
-                    },
-                    ..container::Style::default()
-                }),
+                container(list).padding(16).width(Fill).style(kit::card),
                 form,
             ]
             .spacing(14)
@@ -1742,63 +1767,79 @@ fn page_for<'a>(
                 }
                 _ => false,
             };
-            let mut col = Column::new().spacing(12).push(
-                text(crate::i18n::tr(
-                    "Pick how an agent pays: an API key kept in the vault, or the subscription login the agent itself offers. A key stays on this computer: an agent started here gets it in its environment, and an agent started on an SSH server (palette: Agent here) reaches the provider through a tunnel and sees only a throw-away token.",
-                ))
-                .size(12)
-                .color(muted(fg)),
+            let mut col = Column::new().spacing(10).push(
+                container(
+                    text(crate::i18n::tr(
+                        "Pick how an agent pays: an API key kept in the vault, or the subscription login the agent itself offers. A key stays on this computer: an agent started here gets it in its environment, and an agent started on an SSH server (palette: Agent here) reaches the provider through a tunnel and sees only a throw-away token.",
+                    ))
+                    .size(13)
+                    .color(muted(fg)),
+                )
+                .padding([12, 16])
+                .width(Fill)
+                .style(kit::card_raised),
             );
-            col = col.push(text(crate::i18n::tr("Agents")).size(15));
+            col = col.push(group("Agents"));
             if extras.agents.is_empty() {
                 col = col.push(
                     text(crate::i18n::tr(
                         "No agent programs found on PATH. Install one, or add your own under [agents.<id>] in the config file.",
                     ))
-                    .size(13),
+                    .size(13)
+                    .color(muted(fg)),
                 );
             }
             for (id, name, installed, providers) in &extras.agents {
                 let uses_key = providers.iter().any(|p| saved(p));
-                let how = if uses_key {
-                    "API key"
+                let (how, tone) = if !*installed {
+                    ("not found on PATH", kit::Tone::Warn)
+                } else if uses_key {
+                    ("API key", kit::Tone::Good)
                 } else {
-                    "subscription login"
+                    ("subscription login", kit::Tone::Info)
                 };
-                let state_line = if *installed {
-                    crate::i18n::tr(how)
-                } else {
-                    crate::i18n::tr("not found on PATH")
-                };
-                let mut open = button(text(crate::i18n::tr("Open")).size(13));
+                let mut open = button(text(crate::i18n::tr("Open")).size(13)).style(kit::secondary);
                 if *installed {
                     open = open.on_press(Msg::AgentOpen(id.clone()));
                 }
                 col = col.push(
-                    row![
-                        icon(Icon::Agent, 14.0).color(muted(fg)),
-                        text(name.clone()).size(14).width(Fill),
-                        text(state_line).size(12).color(muted(fg)),
-                        open,
-                    ]
-                    .spacing(12)
-                    .align_y(iced::Center),
+                    container(
+                        row![
+                            icon(Icon::Agent, 15.0).color(muted(fg)).width(22),
+                            text(name.clone()).size(15).width(Fill),
+                            kit::badge(crate::i18n::tr(how).to_string(), tone),
+                            open,
+                        ]
+                        .spacing(14)
+                        .align_y(iced::Center),
+                    )
+                    .padding([10, 18])
+                    .width(Fill)
+                    .style(kit::card),
                 );
             }
-            col = col.push(text(crate::i18n::tr("API keys")).size(15));
+            col = col.push(group("API keys"));
             match vault {
                 VaultInfo::Missing => {
-                    col = col
-                        .push(text(crate::i18n::tr("Keys are kept in the vault. Create it first.")).size(13))
-                        .push(
+                    col = col.push(
+                        setting(
+                            fg,
+                            crate::i18n::tr("Keys are kept in the vault. Create it first."),
+                            "",
                             button(text(crate::i18n::tr("Open the Vault page")).size(13))
                                 .on_press(Msg::Section(Section::Vault)),
-                        );
+                        ),
+                    );
                 }
                 VaultInfo::Locked => {
-                    col = col
-                        .push(text(crate::i18n::tr("The vault is locked.")).size(13))
-                        .push(button(text(crate::i18n::tr("Unlock")).size(13)).on_press(Msg::VaultUnlock));
+                    col = col.push(
+                        setting(
+                            fg,
+                            crate::i18n::tr("The vault is locked."),
+                            "",
+                            button(text(crate::i18n::tr("Unlock")).size(13)).on_press(Msg::VaultUnlock),
+                        ),
+                    );
                 }
                 VaultInfo::Open(_) => {
                     for p in term_config::PROVIDERS {
@@ -1813,7 +1854,16 @@ fn page_for<'a>(
                         if !typed.is_empty() {
                             save = save.on_press(Msg::AiKeySave(id.clone()));
                         }
-                        let mut line = row![
+                        let remove: Element<'_, Msg> = if has {
+                            button(icon(Icon::Trash, 13.0).center())
+                                .style(kit::danger)
+                                .padding([8, 11])
+                                .on_press(Msg::AiKeyRemove(id.clone()))
+                                .into()
+                        } else {
+                            container(text("")).width(36).into()
+                        };
+                        let line = row![
                             text_input(
                                 if has { "key saved; type to replace" } else { "API key" },
                                 typed,
@@ -1823,18 +1873,12 @@ fn page_for<'a>(
                                 let id = id.clone();
                                 move |t| Msg::AiKeyInput(id.clone(), t)
                             })
-                            .width(260),
+                            .width(250),
                             save,
+                            remove,
                         ]
                         .spacing(8)
                         .align_y(iced::Center);
-                        if has {
-                            line = line.push(
-                                button(icon(Icon::Trash, 12.0).center())
-                                    .style(button::text)
-                                    .on_press(Msg::AiKeyRemove(id.clone())),
-                            );
-                        }
                         col = col.push(setting(fg, p.name, p.key_env, line));
                     }
                 }
@@ -1891,28 +1935,49 @@ fn page_for<'a>(
             col.into()
         }
         Section::Hotkeys => {
-            let mut col = Column::new().spacing(6).push(
+            let mut col = Column::new().spacing(12).push(
                 text("Change a shortcut in the [keys] table of the config file, e.g. \"split.columns\" = \"ctrl+shift+d\". Use \"none\" to turn one off.")
                     .size(12)
                     .color(muted(fg)),
             );
+            let mut table = Column::new().push(
+                container(
+                    row![
+                        text(crate::i18n::tr("Command")).size(11).width(Fill),
+                        text(crate::i18n::tr("Id")).size(11).width(220),
+                        text(crate::i18n::tr("Shortcut")).size(11).width(150),
+                    ]
+                    .spacing(12),
+                )
+                .padding([10, 18])
+                .style(|theme: &Theme| iced::widget::container::Style {
+                    text_color: Some(kit::tk(theme).text_muted),
+                    ..iced::widget::container::Style::default()
+                }),
+            );
             for (id, cmd) in Command::all() {
-                let shown = config
-                    .keys
-                    .get(id)
-                    .map_or("default".to_string(), Clone::clone);
-                col = col.push(
+                let custom = config.keys.get(id).cloned();
+                let shortcut: Element<'a, Msg> = match custom {
+                    Some(k) => container(text(k).font(Font::MONOSPACE).size(12))
+                        .padding([2, 8])
+                        .style(kit::card_raised)
+                        .into(),
+                    None => text(crate::i18n::tr("default")).size(13).color(muted(fg)).into(),
+                };
+                table = table.push(kit::hline()).push(
                     container(
                         row![
-                            text(cmd.title()).size(13).width(Fill),
+                            text(cmd.title()).size(14).width(Fill),
                             text(id).font(Font::MONOSPACE).size(12).color(muted(fg)).width(220),
-                            text(shown).size(13).width(150),
+                            container(shortcut).width(150),
                         ]
-                        .spacing(12),
+                        .spacing(12)
+                        .align_y(iced::Center),
                     )
-                    .padding([6, 12]),
+                    .padding([9, 18]),
                 );
             }
+            col = col.push(container(table).width(Fill).style(kit::card));
             col.into()
         }
         Section::Profiles => {
@@ -1926,17 +1991,7 @@ fn page_for<'a>(
                     || detail.to_lowercase().contains(&query)
             };
             let badge = |kind: &str| -> Element<'a, Msg> {
-                container(text(kind.to_uppercase()).size(11))
-                    .padding([2, 8])
-                    .style(move |_| container::Style {
-                        background: Some(Background::Color(Color { a: 0.12, ..fg })),
-                        border: Border {
-                            radius: crate::tokens::radius::SM.into(),
-                            ..Border::default()
-                        },
-                        ..container::Style::default()
-                    })
-                    .into()
+                kit::badge(kind.to_uppercase(), kit::Tone::Quiet)
             };
             let group_title = |title: String| -> Element<'a, Msg> {
                 row![icon(Icon::Folder, 14.0).color(muted(fg)), text(title).size(15)]
@@ -1960,7 +2015,7 @@ fn page_for<'a>(
                     button(r)
                         .width(Fill)
                         .padding([6, 8])
-                        .style(button::text)
+                        .style(kit::ghost)
                         .on_press(Msg::ProfileEdit(name))
                         .into()
                 } else {
@@ -2048,19 +2103,12 @@ fn page_for<'a>(
                 }
             }
             column![
-                top,
+                container(top).padding([12, 18]).width(Fill).style(kit::card),
                 bar,
                 container(list)
                     .padding(16)
                     .width(Fill)
-                    .style(move |_| container::Style {
-                        background: Some(Background::Color(Color { a: 0.06, ..fg })),
-                        border: Border {
-                            radius: crate::tokens::radius::MD.into(),
-                            ..Border::default()
-                        },
-                        ..container::Style::default()
-                    }),
+                    .style(kit::card),
                 text(crate::i18n::tr("Click a profile to edit it. Hosts from your SSH config are read-only here."))
                     .size(12)
                     .color(muted(fg)),
@@ -2096,46 +2144,47 @@ fn page_for<'a>(
                     "Saves the passphrase at your next unlock, so later unlocks need no typing. Anyone who can use your account can then open the vault.",
                     toggler(config.vault.use_keychain).on_toggle(Msg::VaultKeychain),
                 ));
+            let mut body = Column::new().spacing(12);
             match vault {
                 VaultInfo::Missing => {
-                    col = col
+                    body = body
                         .push(text("There is no vault yet. Choose a passphrase; it cannot be recovered if you forget it.").size(13))
                         .push(secret("Passphrase", &f.first, Msg::VaultFirst))
                         .push(secret("Repeat the passphrase", &f.second, Msg::VaultSecond))
                         .push(button(text("Create the vault").size(14)).on_press(Msg::VaultCreate));
                 }
                 VaultInfo::Locked => {
-                    col = col
+                    body = body
                         .push(text("The vault is locked.").size(13))
                         .push(button(text("Unlock").size(14)).on_press(Msg::VaultUnlock));
                 }
                 VaultInfo::Open(entries) => {
-                    col = col.push(
+                    body = body.push(
                         row![
                             text("The vault is open.").size(13).width(Fill),
                             button(text("Lock").size(13))
-                                .style(button::secondary)
+                                .style(kit::secondary)
                                 .on_press(Msg::VaultLock),
                         ]
                         .align_y(iced::Center),
                     );
                     if entries.is_empty() {
-                        col = col.push(text("No entries yet.").size(13).color(muted(fg)));
+                        body = body.push(text("No entries yet.").size(13).color(muted(fg)));
                     }
                     for (name, kind) in entries {
-                        col = col.push(
+                        body = body.push(
                             row![
                                 text(name.clone()).size(14).width(Fill),
                                 text(kind.clone()).size(12).color(muted(fg)),
                                 button(icon(Icon::Trash, 12.0).center())
-                                    .style(button::text)
+                                    .style(kit::ghost)
                                     .on_press(Msg::VaultDelete(name.clone())),
                             ]
                             .spacing(10)
                             .align_y(iced::Center),
                         );
                     }
-                    col = col
+                    body = body
                         .push(text("Add an entry").size(15))
                         .push(
                             row![
@@ -2168,12 +2217,13 @@ fn page_for<'a>(
                         .push(
                             row![
                                 button(text("Export").size(14)).on_press(Msg::VaultExport),
-                                button(text("Import").size(14)).style(button::secondary).on_press(Msg::VaultImport),
+                                button(text("Import").size(14)).style(kit::secondary).on_press(Msg::VaultImport),
                             ]
                             .spacing(8),
                         );
                 }
             }
+            col = col.push(container(body).padding(18).width(Fill).style(kit::card));
             if let Some(i) = &f.info {
                 col = col.push(
                     text(i.as_str())
@@ -2216,14 +2266,14 @@ fn page_for<'a>(
                         .on_press(Msg::SaveRaw),
                     button(text(crate::i18n::tr("Reload from disk")).size(14))
                         .on_press(Msg::ReloadRaw)
-                        .style(button::secondary),
+                        .style(kit::secondary),
                     container(text("")).width(Fill),
                     button(text(crate::i18n::tr("Show defaults")).size(14))
                         .on_press(Msg::ShowDefaults)
-                        .style(button::secondary),
+                        .style(kit::secondary),
                     button(text(crate::i18n::tr("Show config file")).size(14))
                         .on_press(Msg::RevealConfig)
-                        .style(button::secondary),
+                        .style(kit::secondary),
                 ]
                 .spacing(8),
             )
@@ -2553,6 +2603,27 @@ mod picture_tests {
         }
     }
 
+    /// One page in the light theme, to check the shared styles hold there too.
+    #[test]
+    #[ignore = "writes files; run by hand"]
+    fn picture_of_a_light_page() {
+        let Some(out) = std::env::var_os("GALLERY_OUT") else {
+            return;
+        };
+        let path = std::path::Path::new(&out).join("settings-light");
+        assert!(
+            render_with(
+                Section::Appearance,
+                false,
+                &VaultInfo::Missing,
+                Extras::default(),
+                760.0
+            )
+            .matches_image(path)
+            .expect("write")
+        );
+    }
+
     #[test]
     #[ignore = "writes files; run by hand"]
     fn pictures_of_the_settings() {
@@ -2566,6 +2637,12 @@ mod picture_tests {
             (Section::Profiles, "settings-profiles"),
             (Section::ColorScheme, "settings-colorscheme"),
             (Section::Highlight, "settings-highlight"),
+            (Section::Application, "settings-application"),
+            (Section::Hotkeys, "settings-hotkeys"),
+            (Section::QuickCommands, "settings-quick"),
+            (Section::Vault, "settings-vault"),
+            (Section::Ssh, "settings-ssh"),
+            (Section::Plugins, "settings-plugins"),
         ] {
             let path = std::path::Path::new(&out).join(name);
             assert!(render(section, true).matches_image(path).expect("write"));

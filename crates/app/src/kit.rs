@@ -1,0 +1,295 @@
+//! The look of the settings controls in one place: buttons, inputs, lists, cards and lines.
+//!
+//! Every style reads its colours from the design tokens of the theme in use, so a control looks
+//! the same on every page, in the dark and the light theme.
+
+use std::borrow::Borrow;
+
+use iced::widget::{Button, PickList, TextInput, container};
+use iced::widget::{
+    button as iced_button, pick_list as iced_pick_list, text_input as iced_text_input,
+};
+use iced::{Background, Border, Color, Element, Fill, Shadow, Theme, Vector};
+
+use crate::tokens::{Tokens, radius};
+
+/// The tokens of the theme being drawn.
+pub fn tk(theme: &Theme) -> Tokens {
+    Tokens::for_background(theme.palette().background)
+}
+
+fn fade(c: Color, a: f32) -> Color {
+    Color { a, ..c }
+}
+
+/// A button. Primary unless a style says otherwise.
+pub fn button<'a, M: Clone + 'a>(content: impl Into<Element<'a, M>>) -> Button<'a, M> {
+    iced_button(content).padding([8, 16]).style(primary)
+}
+
+/// The main action of a page or form: filled with the accent.
+pub fn primary(theme: &Theme, status: iced_button::Status) -> iced_button::Style {
+    let t = tk(theme);
+    let (bg, text) = match status {
+        iced_button::Status::Active => (t.accent, t.text_on_accent),
+        iced_button::Status::Hovered => (t.accent_hover, t.text_on_accent),
+        iced_button::Status::Pressed => (t.accent_pressed, t.text_on_accent),
+        iced_button::Status::Disabled => (t.accent_subtle, t.text_disabled),
+    };
+    iced_button::Style {
+        background: Some(Background::Color(bg)),
+        text_color: text,
+        border: Border {
+            radius: radius::MD.into(),
+            ..Border::default()
+        },
+        ..iced_button::Style::default()
+    }
+}
+
+/// An ordinary action: a quiet raised button with a thin line.
+pub fn secondary(theme: &Theme, status: iced_button::Status) -> iced_button::Style {
+    let t = tk(theme);
+    let (bg, line, text) = match status {
+        iced_button::Status::Active => (t.surface_3, t.border_default, t.text_primary),
+        iced_button::Status::Hovered => (t.surface_4, t.border_strong, t.text_primary),
+        iced_button::Status::Pressed => (t.surface_4, t.border_strong, t.text_primary),
+        iced_button::Status::Disabled => (t.surface_2, t.border_subtle, t.text_disabled),
+    };
+    iced_button::Style {
+        background: Some(Background::Color(bg)),
+        text_color: text,
+        border: Border {
+            color: line,
+            width: 1.0,
+            radius: radius::MD.into(),
+        },
+        ..iced_button::Style::default()
+    }
+}
+
+/// A button with no box until the pointer is on it: icons and small actions.
+pub fn ghost(theme: &Theme, status: iced_button::Status) -> iced_button::Style {
+    let t = tk(theme);
+    let (bg, text) = match status {
+        iced_button::Status::Active => (None, t.text_secondary),
+        iced_button::Status::Hovered => (Some(t.surface_3), t.text_primary),
+        iced_button::Status::Pressed => (Some(t.surface_4), t.text_primary),
+        iced_button::Status::Disabled => (None, t.text_disabled),
+    };
+    iced_button::Style {
+        background: bg.map(Background::Color),
+        text_color: text,
+        border: Border {
+            radius: radius::MD.into(),
+            ..Border::default()
+        },
+        ..iced_button::Style::default()
+    }
+}
+
+/// A destructive action: red text on a faint red.
+pub fn danger(theme: &Theme, status: iced_button::Status) -> iced_button::Style {
+    let t = tk(theme);
+    let a = match status {
+        iced_button::Status::Active => 0.12,
+        iced_button::Status::Hovered | iced_button::Status::Pressed => 0.22,
+        iced_button::Status::Disabled => 0.05,
+    };
+    iced_button::Style {
+        background: Some(Background::Color(fade(t.danger, a))),
+        text_color: if matches!(status, iced_button::Status::Disabled) {
+            t.text_disabled
+        } else {
+            t.danger
+        },
+        border: Border {
+            color: fade(t.danger, 0.35),
+            width: 1.0,
+            radius: radius::MD.into(),
+        },
+        ..iced_button::Style::default()
+    }
+}
+
+/// A text field.
+pub fn text_input<'a, M: Clone + 'a>(placeholder: &str, value: &str) -> TextInput<'a, M> {
+    iced_text_input(placeholder, value)
+        .padding([8, 12])
+        .size(14)
+        .style(input)
+}
+
+/// The style of a text field: a sunken box whose line turns to the accent when it has focus.
+pub fn input(theme: &Theme, status: iced_text_input::Status) -> iced_text_input::Style {
+    let t = tk(theme);
+    let line = match status {
+        iced_text_input::Status::Active => t.border_default,
+        iced_text_input::Status::Hovered => t.border_strong,
+        iced_text_input::Status::Focused { .. } => t.accent,
+        iced_text_input::Status::Disabled => t.border_subtle,
+    };
+    iced_text_input::Style {
+        background: Background::Color(t.surface_2),
+        border: Border {
+            color: line,
+            width: 1.0,
+            radius: radius::MD.into(),
+        },
+        icon: t.text_muted,
+        placeholder: t.text_muted,
+        value: if matches!(status, iced_text_input::Status::Disabled) {
+            t.text_disabled
+        } else {
+            t.text_primary
+        },
+        selection: t.selection,
+    }
+}
+
+/// A drop-down list, drawn like a text field with a menu in the same style.
+pub fn pick_list<'a, T, L, V, M>(
+    options: L,
+    selected: Option<V>,
+    on_selected: impl Fn(T) -> M + 'a,
+) -> PickList<'a, T, L, V, M>
+where
+    T: ToString + PartialEq + Clone + 'a,
+    L: Borrow<[T]> + 'a,
+    V: Borrow<T> + 'a,
+    M: Clone,
+{
+    iced_pick_list(options, selected, on_selected)
+        .padding([8, 12])
+        .text_size(14)
+        .style(list)
+        .menu_style(menu)
+}
+
+fn list(theme: &Theme, status: iced_pick_list::Status) -> iced_pick_list::Style {
+    let t = tk(theme);
+    let line = match status {
+        iced_pick_list::Status::Active => t.border_default,
+        iced_pick_list::Status::Hovered => t.border_strong,
+        iced_pick_list::Status::Opened { .. } => t.accent,
+    };
+    iced_pick_list::Style {
+        text_color: t.text_primary,
+        placeholder_color: t.text_muted,
+        handle_color: t.text_secondary,
+        background: Background::Color(t.surface_2),
+        border: Border {
+            color: line,
+            width: 1.0,
+            radius: radius::MD.into(),
+        },
+    }
+}
+
+fn menu(theme: &Theme) -> iced::overlay::menu::Style {
+    let t = tk(theme);
+    iced::overlay::menu::Style {
+        background: Background::Color(t.surface_2),
+        border: Border {
+            color: t.border_strong,
+            width: 1.0,
+            radius: radius::MD.into(),
+        },
+        text_color: t.text_primary,
+        selected_text_color: t.text_primary,
+        selected_background: Background::Color(t.accent_subtle),
+        shadow: Shadow {
+            color: Color::from_rgba(0.0, 0.0, 0.0, 0.35),
+            offset: Vector::new(0.0, 6.0),
+            blur_radius: 18.0,
+        },
+    }
+}
+
+/// A raised row or panel of the page.
+pub fn card(theme: &Theme) -> container::Style {
+    let t = tk(theme);
+    container::Style {
+        background: Some(Background::Color(t.surface_1)),
+        border: Border {
+            color: t.border_default,
+            width: 1.0,
+            radius: radius::LG.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// The same panel, a step lighter, for a card inside a card or something that is chosen.
+pub fn card_raised(theme: &Theme) -> container::Style {
+    let t = tk(theme);
+    container::Style {
+        background: Some(Background::Color(t.surface_2)),
+        border: Border {
+            color: t.border_default,
+            width: 1.0,
+            radius: radius::LG.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+fn line(theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(tk(theme).border_default)),
+        ..container::Style::default()
+    }
+}
+
+/// A thin horizontal line across the width.
+pub fn hline<'a, M: 'a>() -> Element<'a, M> {
+    container(iced::widget::Space::new())
+        .width(Fill)
+        .height(1)
+        .style(line)
+        .into()
+}
+
+/// A thin vertical line down the height.
+pub fn vline<'a, M: 'a>() -> Element<'a, M> {
+    container(iced::widget::Space::new())
+        .width(1)
+        .height(Fill)
+        .style(line)
+        .into()
+}
+
+/// A small badge: a short word on a tinted pill. `tone` picks the colour.
+pub fn badge<'a, M: 'a>(label: String, tone: Tone) -> Element<'a, M> {
+    container(iced::widget::text(label).size(11))
+        .padding([2, 8])
+        .style(move |theme: &Theme| {
+            let t = tk(theme);
+            let c = match tone {
+                Tone::Good => t.success,
+                Tone::Warn => t.warning,
+                Tone::Info => t.accent,
+                Tone::Quiet => t.text_muted,
+            };
+            container::Style {
+                background: Some(Background::Color(fade(c, 0.14))),
+                text_color: Some(c),
+                border: Border {
+                    color: fade(c, 0.35),
+                    width: 1.0,
+                    radius: 99.0.into(),
+                },
+                ..container::Style::default()
+            }
+        })
+        .into()
+}
+
+/// The colour of a [`badge`].
+#[derive(Debug, Clone, Copy)]
+pub enum Tone {
+    Good,
+    Warn,
+    Info,
+    Quiet,
+}

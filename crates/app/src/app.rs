@@ -1812,7 +1812,6 @@ impl App {
                 }
                 return;
             }
-            S::Noop => return,
             S::ProfileTab(advanced) => {
                 if let Some(f) = &mut page.profile_form {
                     f.advanced = *advanced;

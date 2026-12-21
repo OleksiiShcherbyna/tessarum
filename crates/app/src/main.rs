@@ -6,6 +6,7 @@ mod app;
 mod gallery;
 mod i18n;
 mod icons;
+mod kit;
 mod palette;
 mod persist;
 mod ports_panel;
