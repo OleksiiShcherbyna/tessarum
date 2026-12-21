@@ -1,8 +1,10 @@
 #![cfg_attr(not(unix), allow(unused))]
 //! Build helpers (run on a Mac): `cargo xtask deb` builds a Debian package on Linux; `cargo xtask mac` builds Tessarum.app and a .dmg;
+//! `cargo xtask throughput` measures how fast the terminal it runs in takes big output;
 //! `cargo xtask install-mac` pulls the latest source, builds, and replaces /Applications/Tessarum.app.
 
 mod deb;
+mod throughput;
 
 use std::error::Error;
 use std::fs;
@@ -22,7 +24,8 @@ fn main() {
         ["mac"] => mac(),
         ["install-mac"] => install_mac(),
         ["deb"] => deb::command(),
-        _ => Err("usage: cargo xtask mac | install-mac | deb".into()),
+        ["throughput"] => throughput::command(),
+        _ => Err("usage: cargo xtask mac | install-mac | deb | throughput".into()),
     };
     if let Err(e) = result {
         eprintln!("error: {e}");

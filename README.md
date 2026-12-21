@@ -344,6 +344,8 @@ Measured on the emulator and shell side only (no window), release build, Linux:
 | 100,000 lines of scrollback, 120 columns, short lines (a number each) | about 30 MB (280 before) |
 | The same, every line filling the width | about 280 MB: lines keep only the cells that hold something |
 
+To compare terminals, run `cargo xtask throughput` inside each one: it prints five 64 MB streams (plain text, colours, true colour, Unicode, `seq`) and reports MB/s for each, the median of three runs.
+
 Also measured in a real window on a virtual screen: the window shows 0.5 s after the start, the first shell starts 0.23 s after the start, and drawing one frame of the grid takes 0.07 ms of our own code. Not measured: a comparison with other terminals, and drawing on a real graphics card. A full 100,000 line history is memory hungry; lower `scrollback` in Settings to trade history for memory.
 
 ## Releases
