@@ -491,3 +491,50 @@ mod tests {
         assert!(Crypto::new(&[0; 16]).open(&sealed).is_none());
     }
 }
+
+#[cfg(test)]
+mod soup {
+    use super::*;
+
+    /// A small deterministic random generator.
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+        fn below(&mut self, n: usize) -> usize {
+            (self.next() % n as u64) as usize
+        }
+    }
+
+    const SPICE: &[u8] = b"\xff\xfa\xfb\xfc\xfd\xfe\x00\x01\x18\x1f\x1b[;0123456789\r\n";
+
+    fn soup(rng: &mut Rng, len: usize) -> Vec<u8> {
+        (0..len)
+            .map(|_| {
+                if rng.below(2) == 0 {
+                    SPICE[rng.below(SPICE.len())]
+                } else {
+                    rng.next() as u8
+                }
+            })
+            .collect()
+    }
+    #[test]
+    fn nothing_the_network_sends_can_panic_the_decoders() {
+        let mut rng = Rng(0x5555_aaaa_1357_9bdf);
+        let crypto = Crypto::new(&[7u8; 16]);
+        let mut re = Reassembler::default();
+        for _ in 0..3000 {
+            let n = 1 + rng.below(1500);
+            let data = soup(&mut rng, n);
+            let _ = Instruction::decode(&data);
+            let _ = host_message(&data);
+            let _ = crypto.open(&data);
+            let _ = re.push(&data);
+        }
+    }
+}

@@ -374,3 +374,100 @@ pub(crate) fn decode_any(bytes: &[u8]) -> Option<Image> {
         rgba: img.into_raw(),
     })
 }
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod soup {
+    use super::*;
+
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+        fn below(&mut self, n: usize) -> usize {
+            (self.next() % n as u64) as usize
+        }
+    }
+
+    fn pick(rng: &mut Rng, alphabet: &[u8], len: usize) -> Vec<u8> {
+        (0..len)
+            .map(|_| {
+                if rng.below(4) == 0 {
+                    rng.next() as u8
+                } else {
+                    alphabet[rng.below(alphabet.len())]
+                }
+            })
+            .collect()
+    }
+
+    fn screen() -> Screen {
+        Screen {
+            cols: 100,
+            rows: 30,
+            col: 7,
+            cell: (9, 18),
+        }
+    }
+
+    #[test]
+    fn no_picture_data_can_panic_the_decoders_or_grow_memory_without_bound() {
+        let mut rng = Rng(0xdead_beef_cafe_f00d);
+        let reg = Arc::new(Mutex::new(Registry::default()));
+        let mut handler = Handler::new(Arc::clone(&reg));
+        let sixel_alphabet = b"#;!\"-$~?@AZ[]^_`abcxyz{|}0123456789";
+        let kitty_alphabet = b"a=Tqtpd,fsvicrmoqz;0123456789AQ+/=";
+        let inline_alphabet = b"1337;File=inline=1;width=px%auto:QUJDREVGR0hJSktM+/=";
+        for _ in 0..4000 {
+            let n = 1 + rng.below(600);
+            let gfx = match rng.below(3) {
+                0 => Gfx {
+                    kind: GfxKind::Sixel,
+                    body: pick(&mut rng, sixel_alphabet, n),
+                },
+                1 => {
+                    let mut body = b"G".to_vec();
+                    body.extend(pick(&mut rng, kitty_alphabet, n));
+                    Gfx {
+                        kind: GfxKind::Apc,
+                        body,
+                    }
+                }
+                _ => {
+                    let mut body = b"1337;File=inline=1;width=3;height=2:".to_vec();
+                    body.extend(pick(&mut rng, inline_alphabet, n));
+                    Gfx {
+                        kind: GfxKind::Osc,
+                        body,
+                    }
+                }
+            };
+            let out = handler.handle(&gfx, screen());
+            if let Some((_, cols, rows)) = out.show {
+                assert!(usize::from(cols) <= 100 && usize::from(rows) <= 30);
+            }
+        }
+        let held: usize = reg
+            .lock()
+            .expect("lock")
+            .placements
+            .values()
+            .map(|p| p.image.rgba.len())
+            .sum();
+        assert!(held <= MAX_BYTES + MAX_PIXELS as usize * 4);
+    }
+
+    #[test]
+    fn a_placement_always_fits_its_blank_cells_in_the_screen() {
+        for (cols, rows) in [(1, 1), (100, 30), (65535, 65535), (3, 65535)] {
+            let (c, r) = fit(cols, rows, 93, 29);
+            assert!(c >= 1 && r >= 1 && usize::from(c) <= 93 && usize::from(r) <= 29);
+            let bytes = blank_cells(1, c, r, (0, 7), 30, true);
+            assert!(bytes.len() < 93 * 29 * 64);
+        }
+    }
+}

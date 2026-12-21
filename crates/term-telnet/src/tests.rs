@@ -160,3 +160,51 @@ fn settings_are_checked() {
         assert!(target_from(&req(bad)).is_err(), "{bad}");
     }
 }
+
+mod soup {
+    use super::super::Filter;
+
+    /// A small deterministic random generator.
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+        fn below(&mut self, n: usize) -> usize {
+            (self.next() % n as u64) as usize
+        }
+    }
+
+    const SPICE: &[u8] = b"\xff\xfa\xfb\xfc\xfd\xfe\x00\x01\x18\x1f\x1b[;0123456789\r\n";
+
+    fn soup(rng: &mut Rng, len: usize) -> Vec<u8> {
+        (0..len)
+            .map(|_| {
+                if rng.below(2) == 0 {
+                    SPICE[rng.below(SPICE.len())]
+                } else {
+                    rng.next() as u8
+                }
+            })
+            .collect()
+    }
+    #[test]
+    fn the_filter_survives_byte_soup_split_anywhere() {
+        let mut rng = Rng(0x0bad_cafe_dead_beef);
+        let mut f = Filter::new(80, 24);
+        for _ in 0..300 {
+            let data = soup(&mut rng, 4096);
+            let mut at = 0;
+            while at < data.len() {
+                let end = (at + 1 + rng.below(97)).min(data.len());
+                let (mut out, mut reply) = (Vec::new(), Vec::new());
+                f.feed(&data[at..end], &mut out, &mut reply);
+                assert!(out.len() <= end - at + 8);
+                at = end;
+            }
+        }
+    }
+}

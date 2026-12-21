@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Random-input tests for every parser of data from the network or a program (picture sequences, shell marks, file transfers, telnet, Mosh); none can panic or hang. Picture parsing now leaves other string sequences alone and uses at most 64 MB while drawing a Sixel.
+
 - Pictures in the terminal: the Kitty graphics protocol (PNG and raw pixels, chunked, with queries answered, place and delete by id), inline images (PNG, JPEG, GIF) and Sixel. Pictures live in cells and scroll and clear with the text. Files named by the far side are never read; sizes are capped. Checked in a real window with all three.
 - More windows: `Ctrl+Shift+O` (`Cmd+N`) and Open in new window in the tab menu start another window with its own tabs. It leaves the saved session, the global shortcut and the agent connection to the first window.
 - Settings open with `Ctrl+Shift+,` on Linux and Windows (listed in the shortcuts table).
