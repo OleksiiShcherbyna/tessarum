@@ -15,6 +15,8 @@ pub enum Action {
     SampleServers,
     AskAi,
     AskAiQuestion,
+    AiExplain,
+    AiFix,
     Plugin {
         plugin: usize,
         command: String,

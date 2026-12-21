@@ -275,6 +275,8 @@ enum Msg {
     Settings(settings_ui::Msg),
     RenameInput(String),
     AskInput(String),
+    /// Ask the model about what is on the screen of a pane: explain it (false) or fix it (true).
+    AiScreen(PaneId, bool),
     AskGo,
     AskAnswer(PaneId, bool, Result<String, String>),
     CloseAnswer,
@@ -476,6 +478,8 @@ struct AskAi {
     busy: bool,
     /// A question to answer in words, not a command to type.
     question: bool,
+    /// The text of the screen, sent along (explain and fix).
+    screen: Option<String>,
 }
 
 struct Rename {
@@ -1851,6 +1855,42 @@ impl App {
                     a.text = t;
                 }
             }
+            Msg::AiScreen(pane, fix) => {
+                let Some(p) = self.panes.get(&pane) else {
+                    return Task::none();
+                };
+                // The last lines of the screen, capped: this is what leaves the computer.
+                let lines: Vec<String> = p.snapshot.text().lines().map(str::to_string).collect();
+                let tail = lines[lines.len().saturating_sub(80)..].join("\n");
+                let tail: String = tail
+                    .chars()
+                    .rev()
+                    .take(6000)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect();
+                let (text, label) = if fix {
+                    (
+                        "The screen shows a problem. Give one command that fixes it or finds its cause.",
+                        "fix",
+                    )
+                } else {
+                    (
+                        "Explain what is on this screen: what happened, whether anything is wrong, and what to do next.",
+                        "explain",
+                    )
+                };
+                tracing::debug!(label, "asking the model about the screen");
+                self.ask_ai = Some(AskAi {
+                    pane,
+                    text: text.to_string(),
+                    busy: false,
+                    question: !fix,
+                    screen: Some(tail),
+                });
+                return self.update(Msg::AskGo);
+            }
             Msg::AskGo => {
                 let Some(a) = &mut self.ask_ai else {
                     return Task::none();
@@ -1858,7 +1898,13 @@ impl App {
                 if a.busy || a.text.trim().is_empty() {
                     return Task::none();
                 }
-                let (pane, prompt, question) = (a.pane, a.text.trim().to_string(), a.question);
+                let (pane, question) = (a.pane, a.question);
+                let prompt = match &a.screen {
+                    Some(screen) => {
+                        format!("{}\n\nTerminal screen:\n{screen}", a.text.trim())
+                    }
+                    None => a.text.trim().to_string(),
+                };
                 let chosen = self.settings.config.ask_ai.provider.clone();
                 let model = self.settings.config.ask_ai.model.clone();
                 // The provider named in the settings, or else the first one with a key.
@@ -3258,6 +3304,16 @@ impl App {
             action: palette::Action::AskAi,
         });
         items.push(palette::Item {
+            title: "AI: explain what is on the screen".into(),
+            hint: "ai.explain".into(),
+            action: palette::Action::AiExplain,
+        });
+        items.push(palette::Item {
+            title: "AI: fix the problem on the screen".into(),
+            hint: "ai.fix".into(),
+            action: palette::Action::AiFix,
+        });
+        items.push(palette::Item {
             title: "Ask AI a question".into(),
             hint: "ai.question".into(),
             action: palette::Action::AskAiQuestion,
@@ -3305,6 +3361,14 @@ impl App {
             }
             palette::Action::AskAi => self.open_ask(false),
             palette::Action::AskAiQuestion => self.open_ask(true),
+            palette::Action::AiExplain => match self.workspace.active_pane() {
+                Some(pane) => self.update(Msg::AiScreen(pane, false)),
+                None => Task::none(),
+            },
+            palette::Action::AiFix => match self.workspace.active_pane() {
+                Some(pane) => self.update(Msg::AiScreen(pane, true)),
+                None => Task::none(),
+            },
             palette::Action::SampleServers => {
                 self.add_sample_servers();
                 Task::none()
@@ -3324,6 +3388,7 @@ impl App {
                 text: String::new(),
                 busy: false,
                 question,
+                screen: None,
             });
             return iced::widget::operation::focus(iced::widget::Id::new("ask-ai"));
         }
@@ -5579,6 +5644,32 @@ impl App {
                 .on_press(Msg::PortsToggle(id)),
             );
         }
+        r = r.push(
+            button(
+                row![
+                    icon(Icon::Agent, 11.0),
+                    text(crate::i18n::tr("Explain")).size(12)
+                ]
+                .spacing(6)
+                .align_y(iced::Center),
+            )
+            .padding([3, 8])
+            .style(flat(fg))
+            .on_press(Msg::AiScreen(id, false)),
+        );
+        r = r.push(
+            button(
+                row![
+                    icon(Icon::Agent, 11.0),
+                    text(crate::i18n::tr("Fix")).size(12)
+                ]
+                .spacing(6)
+                .align_y(iced::Center),
+            )
+            .padding([3, 8])
+            .style(flat(fg))
+            .on_press(Msg::AiScreen(id, true)),
+        );
         let pinned = self
             .workspace
             .tabs()
@@ -5643,6 +5734,44 @@ impl App {
             } else {
                 r
             };
+            // The shell did not know the command: offer the model, which can turn what was
+            // typed (a sentence, any language) into a command.
+            if self.workspace.active_pane() == Some(id)
+                && self.ask_ai.is_none()
+                && self.ai_answer.is_none()
+                && !self.settings_active
+                && p.snapshot
+                    .text()
+                    .lines()
+                    .rev()
+                    .filter(|l| !l.trim().is_empty())
+                    .take(4)
+                    .any(|l| l.contains("command not found") || l.contains("not recognized as"))
+            {
+                floating.push(
+                    pin(container(
+                        row![
+                            icon(Icon::Agent, 12.0),
+                            text(crate::i18n::tr("Not a command. Ask AI what you meant?")).size(12),
+                            button(text(crate::i18n::tr("Fix")).size(12))
+                                .padding([3, 10])
+                                .style(crate::kit::secondary)
+                                .on_press(Msg::AiScreen(id, true)),
+                            button(text(crate::i18n::tr("Explain")).size(12))
+                                .padding([3, 10])
+                                .style(crate::kit::ghost)
+                                .on_press(Msg::AiScreen(id, false)),
+                        ]
+                        .spacing(10)
+                        .align_y(iced::Center),
+                    )
+                    .padding([6, 12])
+                    .style(crate::tokens::raised))
+                    .x((r.x + r.w - 440.0).max(r.x))
+                    .y((r.y + r.h - 52.0).max(r.y))
+                    .into(),
+                );
+            }
             if self.quick_menu == Some(id) {
                 let mut menu = Column::new().spacing(2);
                 for (i, q) in self.settings.config.quick_commands.iter().enumerate() {

@@ -4,6 +4,7 @@
 mod ai_ask;
 mod anim;
 mod app;
+mod fonts;
 mod gallery;
 mod i18n;
 mod icons;

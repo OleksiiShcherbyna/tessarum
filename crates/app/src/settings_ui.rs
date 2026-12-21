@@ -556,6 +556,11 @@ pub const INDEX: &[(Section, &str, &str)] = &[
         "light dark system scheme_light",
     ),
     (Section::Appearance, "Font", "font_family typeface"),
+    (
+        Section::Appearance,
+        "Other font",
+        "font_family name ubuntu arial",
+    ),
     (Section::Appearance, "Font size", "font_size zoom"),
     (
         Section::Appearance,
@@ -831,6 +836,19 @@ const CATALOG: [(&str, &str, &str); 26] = [
 
 fn toggler(is_checked: bool) -> crate::switch::Switch {
     crate::switch::switch(is_checked)
+}
+
+/// The logo's image handle, made once: a new handle on every redraw makes the picture load
+/// again and blink.
+fn logo_handle() -> iced::widget::image::Handle {
+    static HANDLE: std::sync::OnceLock<iced::widget::image::Handle> = std::sync::OnceLock::new();
+    HANDLE
+        .get_or_init(|| {
+            iced::widget::image::Handle::from_bytes(
+                include_bytes!("../../../packaging/icon/icon-128.png").as_slice(),
+            )
+        })
+        .clone()
 }
 
 /// A small heading that groups the settings under it.
@@ -1365,9 +1383,7 @@ fn page_for<'a>(
                 .on_press(Msg::OpenUrl(url.to_string()))
             };
             let about = column![
-                iced::widget::image(iced::widget::image::Handle::from_bytes(
-                    include_bytes!("../../../packaging/icon/icon-128.png").as_slice()
-                ))
+                iced::widget::image(logo_handle())
                 .width(72)
                 .height(72),
                 text("Tessarum").size(34),
@@ -1463,7 +1479,30 @@ fn page_for<'a>(
             setting(
                 fg,
                 "Font",
-                "Empty means the system monospace font.",
+                "Pick an installed font, or type any name below. Empty means the system monospace font.",
+                pick_list(
+                    std::iter::once(crate::i18n::tr("System default").to_string())
+                        .chain(crate::fonts::installed().iter().cloned())
+                        .collect::<Vec<_>>(),
+                    Some(if a.font_family.is_empty() {
+                        crate::i18n::tr("System default").to_string()
+                    } else {
+                        a.font_family.clone()
+                    }),
+                    |f: String| {
+                        Msg::FontFamily(if f == crate::i18n::tr("System default") {
+                            String::new()
+                        } else {
+                            f
+                        })
+                    },
+                )
+                .width(220),
+            ),
+            setting(
+                fg,
+                "Other font",
+                "The name of any installed font.",
                 text_input("system default", &a.font_family)
                     .on_input(Msg::FontFamily)
                     .width(220),

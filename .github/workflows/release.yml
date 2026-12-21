@@ -71,7 +71,6 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "push" ]; then tag="${GITHUB_REF_NAME}"; else tag="v${{ github.event.inputs.version }}"; fi
           v="${tag#v}"
-          flag="--prerelease"
-          case "$v" in [1-9]*) flag="" ;; esac
+          flag="--latest"
           notes=$(awk '/^## /{n++} n==2{exit} n==1{print}' CHANGELOG.md | tail -n +2)
           gh release create "$tag" files/* --title "Tessarum $v" --notes "${notes:-See CHANGELOG.md}" --target "$GITHUB_SHA" $flag

@@ -6160,6 +6160,7 @@ name = "tessarum"
 version = "0.1.2"
 dependencies = [
  "dirs",
+ "fontdb",
  "iced",
  "iced_test",
  "objc2 0.5.3",
