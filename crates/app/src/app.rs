@@ -373,6 +373,8 @@ struct Pane {
     session: Arc<Session>,
     snapshot: Snapshot,
     selection: Option<Selection>,
+    /// The mouse was let go after selecting: the AI buttons may appear.
+    selection_done: bool,
     profile: String,
     /// Module kind the pane was opened with (`local`, `ssh`, ...).
     kind: String,
@@ -1220,6 +1222,7 @@ impl App {
                 session: Arc::new(session),
                 snapshot,
                 selection: None,
+                selection_done: false,
                 profile: profile.to_string(),
                 kind: cfg.kind.clone(),
                 label: cfg
@@ -4271,9 +4274,14 @@ impl App {
             TermMessage::Select(sel) => {
                 if let Some(p) = self.panes.get_mut(&pane) {
                     p.selection = sel;
+                    // Still being dragged (or gone): no buttons yet.
+                    p.selection_done = false;
                 }
             }
             TermMessage::SelectionDone => {
+                if let Some(p) = self.panes.get_mut(&pane) {
+                    p.selection_done = true;
+                }
                 if self.settings.config.terminal.copy_on_select {
                     return self.copy_selection(pane);
                 }
@@ -5820,26 +5828,28 @@ impl App {
             // suggest a fix, so a confusing piece of output is one gesture away from an answer.
             let selected = p
                 .selection
-                .is_some_and(|sel| !sel.is_empty() && !self.settings_active);
+                .is_some_and(|sel| !sel.is_empty() && !self.settings_active)
+                && p.selection_done;
             if self.workspace.active_pane() == Some(id)
                 && selected
                 && self.ask_ai.is_none()
                 && self.ai_answer.is_none()
             {
-                // Above the first selected row when there is room, else below the last one, so it
-                // does not cover what is selected.
+                // Right by the end of the selection: below its last cell, or above its first one
+                // when there is no room below; sideways it follows the end of the text.
                 let offset = p.snapshot.display_offset as i32;
-                let (from, to) = p.selection.map_or((0, 0), |sel| {
-                    let (a, b) = sel.ordered();
-                    (a.0 + offset, b.0 + offset)
-                });
-                let h = self.metrics.height;
-                let above = r.y + from as f32 * h - 42.0;
-                let y = if above >= r.y {
-                    above
+                let (first, last) = p.selection.map_or(((0, 0), (0, 0)), |sel| sel.ordered());
+                let (w, h) = (self.metrics.width, self.metrics.height);
+                let below = r.y + (last.0 + offset + 1) as f32 * h + 10.0;
+                let above = r.y + (first.0 + offset) as f32 * h - 42.0;
+                let y = if below + 42.0 <= r.y + r.h {
+                    below
                 } else {
-                    (r.y + (to + 1) as f32 * h + 6.0).min(r.y + r.h - 42.0)
+                    above.max(r.y)
                 };
+                let x = (r.x + last.1 as f32 * w - 20.0)
+                    .min(r.x + r.w - 190.0)
+                    .max(r.x);
                 let one = |label: &'static str, fix: bool| {
                     button(
                         row![
@@ -5860,7 +5870,7 @@ impl App {
                             .style(crate::answer::glass_panel),
                     )
                     .on_press(Msg::Noop))
-                    .x((r.x + r.w - 190.0).max(r.x))
+                    .x(x)
                     .y(y)
                     .into(),
                 );
@@ -6870,6 +6880,23 @@ mod tests {
     /// A local profile in tmux mode shows tmux's pane as a tab, and what is typed reaches it.
     /// The tmux server lives in a folder of its own, so the person's tmux is left alone.
     #[test]
+    fn the_ai_buttons_wait_until_the_mouse_is_let_go() {
+        let (mut app, _) = App::boot();
+        let id = app.workspace.active_pane().expect("pane");
+        let sel = Selection {
+            anchor: (0, 0),
+            head: (0, 5),
+            mode: term_ui::selection::Mode::Simple,
+        };
+        let _ = app.on_term(id, TermMessage::Select(Some(sel)));
+        assert!(!app.panes[&id].selection_done, "still dragging");
+        let _ = app.on_term(id, TermMessage::SelectionDone);
+        assert!(app.panes[&id].selection_done);
+        let _ = app.on_term(id, TermMessage::Select(Some(sel)));
+        assert!(!app.panes[&id].selection_done, "a new drag starts again");
+    }
+
+    #[test]
     fn a_click_outside_closes_the_open_boxes() {
         let (mut app, _) = App::boot();
         app.profile_menu = true;
@@ -7124,6 +7151,7 @@ mod tests {
                 session: Arc::new(session),
                 snapshot,
                 selection: None,
+                selection_done: false,
                 profile: "shell".into(),
                 kind: "local".into(),
                 label: None,
@@ -7215,6 +7243,7 @@ test result: \x1b[32mok\x1b[0m. 6 passed; 0 failed\n\
                 head: (3, 20),
                 mode: term_ui::selection::Mode::Simple,
             });
+            p.selection_done = true;
         }
         let font = include_bytes!("../assets/fonts/SourceSans3-Variable.ttf").as_slice();
         let symbols = include_bytes!("../assets/fonts/SymbolsNerdFontMono-Regular.ttf").as_slice();
