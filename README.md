@@ -21,20 +21,48 @@
   <img src="assets/readme/window.png" width="860" alt="The Tessarum window: tabs and two panes">
 </p>
 
-> **Status: early.** The terminal, tabs and panes, SSH, SFTP, telnet, serial, the vault, themes and plugins work. It is built and tested on Linux, and the window is checked by hand on macOS; releases are not published yet. Targets: cold start under 150 ms, under 80 MB with one tab, input latency under 16 ms.
+<p align="center">
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/latest"><b>Download</b></a> ·
+  <a href="#why-tessarum">Why Tessarum</a> ·
+  <a href="#quick-start">Build</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
+
+## Download
+
+Every release has a build for each system, with a `SHA256SUMS.txt` to check them.
+
+| System | File |
+|---|---|
+| **Windows** (x86_64) | `Tessarum-<version>-windows-x86_64.zip` |
+| **Linux** (x86_64) | `Tessarum-<version>-linux-x86_64.tar.gz` or `tessarum_<version>_amd64.deb` |
+| **macOS** (Apple silicon) | `Tessarum-<version>-macos-arm64.dmg` (not notarized: first start, right click, Open) |
+
+All versions are on the [Releases page](https://github.com/OleksiiShcherbyna/tessarum/releases); what changed in each is in the [changelog](CHANGELOG.md).
+
+> **Status: early (0.1.x).** The terminal, tabs and panes, SSH, SFTP, telnet, serial, the vault, themes and plugins work. It is built and tested on Linux, Windows and macOS in CI, and the window is checked by hand on a Mac. Targets: cold start under 150 ms, under 80 MB with one tab, input latency under 16 ms.
+
+## Why Tessarum
+
+- **Light and fast.** One native program with a GPU window and a terminal engine in Rust. No Electron, no Node.js, no embedded browser: it starts quickly and keeps memory low.
+- **Your connections, organised.** Groups of servers with SSH, telnet and serial connections inside them, a sidebar that slides in from the edge, a profile picker where you can also just type `user@host`, and your OpenSSH hosts picked up by themselves.
+- **Work that survives a bad network.** Every SSH tab can run inside tmux or screen on the server and reconnect on its own, so a long task keeps going when the Wi-Fi drops.
+- **SSH with everything in reach.** Jump hosts, local, remote and dynamic (SOCKS) port forwarding from a small window, a file panel with downloads, uploads of files and whole folders, and a progress card while they move.
+- **AI where you work.** Coding agents open in one click in the folder you are in, on your machine or on a server, with your key never leaving your computer. Ask AI turns a few words into a command typed at your prompt, or answers a question, with Anthropic, OpenAI or OpenRouter (which has free models).
+- **Secure by default.** An encrypted vault, paste guard, program clipboard writes off, host key checks, plugins in a sandbox, and no `unsafe` code in the application.
+- **Yours to shape.** 40+ colour schemes, light and dark that follow the system, every surface and menu coloured from the scheme, transparency and blur, thin line icons, smooth animations, English, Russian and Ukrainian, and shortcuts you record by pressing them.
+- **Plain files.** One commented `config.toml` with a JSON schema; edit it while the app runs and changes apply at once.
 
 ## Highlights
 
 | | |
 |---|---|
-| **Fast and light** | A native GPU window, a Rust terminal engine, no embedded browser. |
-| **Tabs and panes** | Tabs sit in the title bar on one row with the window buttons and can still be dragged. Split any way, pin and colour tabs, restore everything on start, save whole workspaces. |
-| **SSH done properly** | Jump hosts, port forwarding, key and password login from the vault, host key checks, a file panel (SFTP) with download resume, hosts from your OpenSSH config. |
-| **Also** | Telnet, serial ports, Zmodem. |
-| **AI agents** | Command line agents are found on your machine and open in one click, in the folder you are in. API keys live in the vault. |
-| **Encrypted vault** | Passwords and key passphrases sealed with Argon2id and ChaCha20-Poly1305, locked after idle time. |
-| **Looks** | Built-in and imported colour schemes, light and dark following the system, transparency and blur, Powerline and Nerd Font glyphs, English, Russian and Ukrainian. |
-| **Safe by default** | Paste guard, clipboard writes from programs off, no `unsafe` code, sandboxed plugins. |
+| **Tabs and panes** | Tabs share one row with the window buttons and can be dragged. Split any way, pin and colour tabs, restore everything on start, save whole workspaces. |
+| **SSH** | Jump hosts, port forwarding (local, remote, dynamic), key and password login from the vault, host key checks, SFTP panel, hosts from your OpenSSH config, auto-reconnect with tmux. |
+| **Also** | Telnet, serial ports, Zmodem and trz/tsz transfers, tmux control mode, server load in the status bar. |
+| **AI** | Agents in named tabs, agents on a server through a tunnel, Ask AI for a command or a question, MCP so agents can use your terminal. |
+| **Vault** | Passwords and key passphrases sealed with Argon2id and ChaCha20-Poly1305, locked after idle time. |
+| **Looks** | Colour schemes with previews, themes that derive every colour from the scheme, a flat icon, switches and menus that glide. |
 
 ## Screenshots
 
@@ -73,7 +101,7 @@ On a Mac with Rust and the Xcode command line tools:
 cargo xtask mac                # dist/Tessarum.app and dist/Tessarum-<version>-macos-<arch>.dmg
 ```
 
-The window targets Windows, Linux and macOS on x86_64 and arm64: GitHub → Actions → **Build GUI** builds all six.
+The release workflow builds Windows and Linux (x86_64) and macOS (Apple silicon); other targets build from source with `cargo build --release`.
 
 Update and install in one line (clone into `~/Downloads/tessarum` once):
 
@@ -158,7 +186,7 @@ Editors can validate and complete `config.toml` with `schema/tessarum.schema.jso
 
 Hosts in your `~/.ssh/config` are offered too, as `name (.ssh/config)`.
 
-The first connection shows the server's fingerprint and asks; a changed key is refused. Passwords and passphrases are typed into the terminal and never stored. The SFTP button above an SSH pane opens a file panel: browse, download, drop files to upload, make folders, delete. A Ports panel is next. The vault locks itself after 15 idle minutes (`[vault] autolock_minutes`).
+The first connection shows the server's fingerprint and asks; a changed key is refused. Passwords and passphrases are typed into the terminal and never stored. The SFTP button above an SSH pane opens a file panel: browse, download, drop files to upload, make folders, delete. The Ports button opens a window to add local, remote and dynamic forwards. The vault locks itself after 15 idle minutes (`[vault] autolock_minutes`).
 
 ## Telnet
 

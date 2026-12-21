@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 (2026-12-21)
 
+- README rewritten: downloads for every system, why Tessarum, highlights.
 - The ports window is drawn over the terminal text, solid (it was still being drawn under it), and a click anywhere outside closes it. The same click-outside closing works for the new-tab menu, the tab menu, the rename box, the Ask AI box and its answer, and the command palette.
 - The pin icon, in the pane bar and on tabs, stands upright.
 - The app icon is flat: one solid colour for the body, the chevron and the cursor, with no glow, gradient or edge sheen.
