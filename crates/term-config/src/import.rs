@@ -54,6 +54,7 @@ fn blank() -> Profile {
         port: None,
         identity: Vec::new(),
         agent: None,
+        identity_agent: None,
         forwards: Vec::new(),
         device: None,
         baud: None,

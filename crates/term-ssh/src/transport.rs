@@ -51,6 +51,8 @@ pub struct Target {
     pub identities: Vec<PathBuf>,
     /// Ask the running SSH agent first.
     pub use_agent: bool,
+    /// Socket (Unix) or pipe (Windows) of the agent to ask instead of the default one.
+    pub identity_agent: Option<PathBuf>,
     /// Local ports to forward once connected.
     pub forwards: Vec<Forward>,
     /// A password to use without asking (from the vault).
@@ -262,32 +264,94 @@ async fn rsa_hash(session: &client::Handle<Client>) -> Option<russh::keys::HashA
         .flatten()
 }
 
+/// Signs in with the first key that `agent` offers and the server accepts.
+macro_rules! sign_in_with_agent {
+    ($io:expr, $session:expr, $user:expr, $agent:expr) => {{
+        let mut agent = $agent;
+        let Ok(identities) = agent.request_identities().await else {
+            return false;
+        };
+        let hash = rsa_hash($session).await;
+        for id in identities {
+            if let russh::keys::agent::AgentIdentity::PublicKey { key, .. } = id
+                && let Ok(res) = $session
+                    .authenticate_publickey_with($user, key, hash, &mut agent)
+                    .await
+                && res.success()
+            {
+                $io.note("Signed in with a key from the SSH agent.");
+                return true;
+            }
+        }
+        false
+    }};
+}
+
+/// Asks an SSH agent for keys: the one named in the profile, else `SSH_AUTH_SOCK`.
 #[cfg(unix)]
-async fn try_agent(io: &Io, session: &mut client::Handle<Client>, user: &str) -> bool {
-    use russh::keys::agent::{AgentIdentity, client::AgentClient};
-    let Ok(mut agent) = AgentClient::connect_env().await else {
+async fn try_agent(
+    io: &Io,
+    session: &mut client::Handle<Client>,
+    user: &str,
+    socket: Option<&std::path::Path>,
+) -> bool {
+    use russh::keys::agent::client::AgentClient;
+    let connected = match socket {
+        Some(path) => AgentClient::connect_uds(path).await,
+        None => AgentClient::connect_env().await,
+    };
+    let Ok(agent) = connected else {
         return false;
     };
-    let Ok(identities) = agent.request_identities().await else {
-        return false;
-    };
-    let hash = rsa_hash(session).await;
-    for id in identities {
-        if let AgentIdentity::PublicKey { key, .. } = id
-            && let Ok(res) = session
-                .authenticate_publickey_with(user, key, hash, &mut agent)
-                .await
-            && res.success()
-        {
-            io.note("Signed in with a key from the SSH agent.");
+    sign_in_with_agent!(io, session, user, agent)
+}
+
+/// Asks an SSH agent for keys: the pipe named in the profile, else the Windows OpenSSH agent,
+/// then Pageant.
+#[cfg(windows)]
+async fn try_agent(
+    io: &Io,
+    session: &mut client::Handle<Client>,
+    user: &str,
+    pipe: Option<&std::path::Path>,
+) -> bool {
+    use russh::keys::agent::client::AgentClient;
+    let pipe = pipe.map_or_else(
+        || std::ffi::OsString::from(r"\\.\pipe\openssh-ssh-agent"),
+        |p| p.as_os_str().to_os_string(),
+    );
+    if let Ok(agent) = AgentClient::connect_named_pipe(&pipe).await {
+        // An agent that is there but has no key falls through to Pageant.
+        if try_agent_keys(io, session, user, agent).await {
             return true;
         }
     }
-    false
+    let Ok(agent) = AgentClient::connect_pageant().await else {
+        return false;
+    };
+    sign_in_with_agent!(io, session, user, agent)
 }
 
-#[cfg(not(unix))]
-async fn try_agent(_: &Io, _: &mut client::Handle<Client>, _: &str) -> bool {
+/// The key loop for the Windows pipe agent, as a function so that `try_agent` can go on after it.
+#[cfg(windows)]
+async fn try_agent_keys(
+    io: &Io,
+    session: &mut client::Handle<Client>,
+    user: &str,
+    agent: russh::keys::agent::client::AgentClient<
+        tokio::net::windows::named_pipe::NamedPipeClient,
+    >,
+) -> bool {
+    sign_in_with_agent!(io, session, user, agent)
+}
+
+#[cfg(not(any(unix, windows)))]
+async fn try_agent(
+    _: &Io,
+    _: &mut client::Handle<Client>,
+    _: &str,
+    _: Option<&std::path::Path>,
+) -> bool {
     false
 }
 
@@ -755,7 +819,14 @@ fn open_session<'a>(
             .map_err(|e| format!("Cannot connect to {}:{}: {e}", target.host, target.port))?;
             (session, Vec::new())
         };
-        let mut signed_in = (target.use_agent && try_agent(io, &mut session, &target.user).await)
+        let mut signed_in = (target.use_agent
+            && try_agent(
+                io,
+                &mut session,
+                &target.user,
+                target.identity_agent.as_deref(),
+            )
+            .await)
             || try_key_files(io, &mut session, target).await;
         if !signed_in {
             // Ask the server what it takes, so that we do not ask for a password it will not accept.

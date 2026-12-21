@@ -68,6 +68,10 @@ pub fn target_from(req: &OpenRequest) -> Result<Target> {
         Some(toml::Value::Boolean(b)) => *b,
         Some(_) => return Err(setting("agent", "expected true or false")),
     };
+    let identity_agent = req
+        .str("identity_agent")?
+        .filter(|a| !a.trim().is_empty())
+        .map(|a| expand(a.trim()));
     let forwards = match req.settings.get("forwards") {
         None => Vec::new(),
         Some(toml::Value::Array(a)) => a
@@ -87,6 +91,7 @@ pub fn target_from(req: &OpenRequest) -> Result<Target> {
             &user,
             &identities,
             use_agent,
+            identity_agent.as_ref(),
         )?)),
         _ => None,
     };
@@ -96,6 +101,7 @@ pub fn target_from(req: &OpenRequest) -> Result<Target> {
         user,
         identities,
         use_agent,
+        identity_agent,
         forwards,
         jump,
         command: req
@@ -114,6 +120,7 @@ fn jump_target(
     default_user: &str,
     identities: &[PathBuf],
     use_agent: bool,
+    identity_agent: Option<&PathBuf>,
 ) -> Result<Target> {
     let (user, rest) = text.split_once('@').unwrap_or((default_user, text));
     let (host, port) = match rest.rsplit_once(':') {
@@ -135,6 +142,7 @@ fn jump_target(
         user: user.to_string(),
         identities: identities.to_vec(),
         use_agent,
+        identity_agent: identity_agent.cloned(),
         forwards: Vec::new(),
         password: None,
         key_passphrase: None,
@@ -191,6 +199,21 @@ mod tests {
             rows: 24,
             secrets: Default::default(),
         }
+    }
+
+    #[test]
+    fn an_identity_agent_path_is_read_and_passed_to_the_jump_host() {
+        let t = target_from(&req(
+            "host = \"h\"\nuser = \"u\"\nidentity_agent = \"/run/agent.sock\"\njump = \"j\"",
+        ))
+        .expect("target");
+        assert_eq!(
+            t.identity_agent.as_deref(),
+            Some(std::path::Path::new("/run/agent.sock"))
+        );
+        assert_eq!(t.jump.expect("jump").identity_agent, t.identity_agent);
+        let none = target_from(&req("host = \"h\"\nuser = \"u\"")).expect("target");
+        assert!(none.identity_agent.is_none());
     }
 
     #[test]

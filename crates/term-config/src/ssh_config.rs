@@ -19,6 +19,7 @@ struct Options {
     user: Option<String>,
     port: Option<u16>,
     identity: Vec<String>,
+    identity_agent: Option<String>,
     jump: Option<String>,
     multi_jump: bool,
 }
@@ -33,6 +34,9 @@ impl Options {
                 self.port = value.parse().ok().filter(|p| *p > 0);
             }
             "identityfile" => self.identity.push(value.to_string()),
+            "identityagent" if self.identity_agent.is_none() => {
+                self.identity_agent = Some(value.to_string());
+            }
             "proxyjump" if self.jump.is_none() && !self.multi_jump => {
                 if value.eq_ignore_ascii_case("none") {
                     // Explicitly no jump.
@@ -102,6 +106,7 @@ pub fn parse(text: &str) -> BTreeMap<String, Profile> {
             defaults.user = defaults.user.or_else(|| o.user.clone());
             defaults.port = defaults.port.or(o.port);
             defaults.jump = defaults.jump.or_else(|| o.jump.clone());
+            defaults.identity_agent = defaults.identity_agent.or_else(|| o.identity_agent.clone());
         }
     }
     // A ProxyJump that names another host of the file means that host's address, user and port.
@@ -134,6 +139,16 @@ pub fn parse(text: &str) -> BTreeMap<String, Profile> {
             } else {
                 o.identity.clone()
             };
+            // `IdentityAgent none` turns the agent off; `SSH_AUTH_SOCK` is the default anyway.
+            match o
+                .identity_agent
+                .clone()
+                .or_else(|| defaults.identity_agent.clone())
+            {
+                Some(a) if a.eq_ignore_ascii_case("none") => p.agent = Some(false),
+                Some(a) if a == "SSH_AUTH_SOCK" || a == "$SSH_AUTH_SOCK" => {}
+                other => p.identity_agent = other,
+            }
             p.jump = o
                 .jump
                 .clone()
@@ -225,5 +240,19 @@ Host *
         let p = parse("Host a\n  HostName x\nMatch all\n  User nobody\n\n=\nHost\n");
         assert_eq!(p["a (.ssh/config)"].user, None);
         assert!(parse("").is_empty());
+    }
+
+    #[test]
+    fn an_identity_agent_is_kept_and_none_turns_the_agent_off() {
+        let text = "Host a\n  IdentityAgent ~/agent.sock\nHost b\n  IdentityAgent none\nHost c\n  IdentityAgent SSH_AUTH_SOCK\nHost d\n";
+        let hosts = parse(text);
+        assert_eq!(
+            hosts[&format!("a{SUFFIX}")].identity_agent.as_deref(),
+            Some("~/agent.sock")
+        );
+        assert_eq!(hosts[&format!("b{SUFFIX}")].agent, Some(false));
+        assert_eq!(hosts[&format!("b{SUFFIX}")].identity_agent, None);
+        assert_eq!(hosts[&format!("c{SUFFIX}")].identity_agent, None);
+        assert_eq!(hosts[&format!("d{SUFFIX}")].identity_agent, None);
     }
 }

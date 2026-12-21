@@ -113,6 +113,7 @@
           "group": null,
           "host": null,
           "identity": [],
+          "identity_agent": null,
           "jump": null,
           "kind": "local",
           "parity": null,
@@ -552,6 +553,14 @@
           "items": {
             "type": "string"
           }
+        },
+        "identity_agent": {
+          "description": "Socket or pipe of an SSH agent to use instead of the default one, such as the one of a\npassword manager (`ssh` profiles). Empty: `SSH_AUTH_SOCK`, or the Windows agent and Pageant.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         },
         "jump": {
           "description": "Server to go through first, `[user@]host[:port]` (`ssh` profiles).",

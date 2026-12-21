@@ -1130,6 +1130,9 @@ impl App {
         if let Some(b) = cfg.agent {
             settings.insert("agent".into(), b.into());
         }
+        if let Some(a) = cfg.identity_agent.clone().filter(|a| !a.trim().is_empty()) {
+            settings.insert("identity_agent".into(), a.into());
+        }
         // An agent gets the API keys kept for its providers, in its own environment only.
         let mut cfg = cfg;
         if let Some(agent) = self.agent_of(profile) {
