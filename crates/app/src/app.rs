@@ -5110,7 +5110,27 @@ impl App {
                 .on_press(Msg::DragWindow)
                 .on_enter(Msg::TitleGrip(true))
                 .on_exit(Msg::TitleGrip(false));
-            container(r.push(drag).push(container(gear).padding([0, 8])))
+            // The AI buttons sit at the top for every pane, local or remote: they read the
+            // last lines of the pane you are in.
+            let mut ai = Row::new().spacing(2).align_y(iced::Center);
+            if let Some(pane) = self.workspace.active_pane() {
+                for (label, fix) in [("Explain", false), ("Fix", true)] {
+                    ai = ai.push(
+                        button(
+                            row![
+                                icon(Icon::Agent, 11.0),
+                                text(crate::i18n::tr(label)).size(12)
+                            ]
+                            .spacing(6)
+                            .align_y(iced::Center),
+                        )
+                        .padding([4, 8])
+                        .style(flat(fg))
+                        .on_press(Msg::AiScreen(pane, fix)),
+                    );
+                }
+            }
+            container(r.push(drag).push(ai).push(container(gear).padding([0, 8])))
                 .width(Fill)
                 .height(TAB_BAR)
                 .style(move |_| container::Style {

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Explain and Fix are in the top row, next to the settings button, for every pane (local ones too), not only in the connection bar of an SSH pane.
 - Review pass: shortcuts with the plus key are written and read correctly (`ctrl+plus`), the built-in shortcut table and the installed fonts are worked out once instead of on every redraw, the not-a-command hint reads only the last rows of the screen, and every public item and test module has a doc comment.
 - README redesigned with new pictures (ports window, transfer card, hotkeys, application page and the rest redrawn).
 - AI on the screen: an Explain and a Fix button in the connection bar and palette commands send the last lines of the screen to the model, which explains what happened or gives one command that fixes it. When the shell says a command was not found, a small hint offers the same, so a sentence typed by mistake (in any language) can become a command. Only these lines leave the computer, and only when you press the button.
