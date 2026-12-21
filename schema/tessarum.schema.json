@@ -4,6 +4,14 @@
   "description": "The whole settings file.",
   "type": "object",
   "properties": {
+    "agents": {
+      "description": "AI coding agents (`[agents.<id>]`): add your own, change or hide a built-in one.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/AgentConfig"
+      },
+      "default": {}
+    },
     "appearance": {
       "description": "Look and fonts.",
       "$ref": "#/$defs/Appearance",
@@ -141,6 +149,58 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "AgentConfig": {
+      "description": "One `[agents.<id>]` entry. Every field is optional for a built-in agent.",
+      "type": "object",
+      "properties": {
+        "args": {
+          "description": "Arguments. Empty: the built-in ones.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "color": {
+          "description": "Colour of the tab as `#rrggbb`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "enabled": {
+          "description": "`false` hides the agent.",
+          "type": "boolean",
+          "default": true
+        },
+        "env": {
+          "description": "Extra environment variables (never put API keys here; use the vault or your shell).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "name": {
+          "description": "Name shown in menus and on the tab. Empty: the built-in name, or the id.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "program": {
+          "description": "Program to run. Empty: the built-in one.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
     "Appearance": {
       "description": "Look and fonts.",
       "type": "object",

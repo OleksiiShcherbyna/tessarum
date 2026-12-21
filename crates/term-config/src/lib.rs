@@ -4,6 +4,7 @@
 //! Config, vault and session files hold private data, so they are created with mode 0600 and
 //! refused when they are readable or writable by anyone else.
 
+mod agents;
 mod config;
 mod error;
 mod import;
@@ -13,6 +14,7 @@ mod secure;
 mod settings;
 mod ssh_config;
 
+pub use agents::{Agent, AgentConfig, PROFILE_PREFIX as AGENT_PROFILE_PREFIX, find_program};
 pub use config::{
     Appearance, CONFIG_VERSION, Config, HighlightRule, Issue, PluginRights, Profile, QuickCommand,
     TabPosition, Terminal, VaultSettings, Window, json_schema, parse_hex_color,

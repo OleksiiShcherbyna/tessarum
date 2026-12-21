@@ -42,12 +42,14 @@ pub enum Icon {
     Bulb,
     Layout,
     Sidebar,
+    Agent,
 }
 
 impl Icon {
     /// The character in the symbols font.
     pub const fn glyph(self) -> char {
         match self {
+            Icon::Agent => '\u{f0e7}',
             Icon::Gear => '\u{f013}',
             Icon::Pin => '\u{f08d}',
             Icon::Plus => '\u{f067}',

@@ -114,6 +114,25 @@ device = "/dev/ttyUSB0"   # COM3 on Windows, /dev/cu.usbserial-... on macOS
 baud = 115200             # also: data_bits, parity, stop_bits, flow
 ```
 
+## AI agents
+
+Command line agents (Claude Code, Codex, Gemini CLI, opencode, Aider, Goose, Qwen Code, Amp, Cursor Agent, Copilot CLI) show up by themselves when their program is on `PATH`: in the profile picker under "AI agents" and in the command palette as "Agent: name". An agent opens in the folder of the current pane, in a tab named and coloured after it. Select text in any pane, then run "Send selection to <agent>" from the palette to paste it into that agent (no Enter, so you can add your question).
+
+```toml
+[agents.claude]            # change a built-in agent
+args = ["--resume"]
+
+[agents.mine]              # add your own
+program = "my-agent"
+name = "My agent"
+color = "#6e40c9"
+
+[agents.codex]
+enabled = false            # hide one
+```
+
+Agents run as ordinary programs with your account's rights; Tessarum adds no network access and stores no keys. Keep API keys in your shell environment.
+
 ## Command palette and plugins
 
 `Cmd+Shift+P` (`Ctrl+Shift+P`) lists every command, profile and plugin command; type a few letters to narrow it.

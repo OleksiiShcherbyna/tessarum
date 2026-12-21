@@ -290,6 +290,8 @@ pub struct Config {
     pub highlight: Vec<HighlightRule>,
     /// Commands you can send to a session from the pane bar (`[[quick_commands]]`).
     pub quick_commands: Vec<QuickCommand>,
+    /// AI coding agents (`[agents.<id>]`): add your own, change or hide a built-in one.
+    pub agents: BTreeMap<String, crate::agents::AgentConfig>,
 }
 
 /// A command typed into the session for you.
@@ -433,6 +435,7 @@ impl Default for Config {
             vault: VaultSettings::default(),
             highlight: Vec::new(),
             quick_commands: Vec::new(),
+            agents: BTreeMap::new(),
         }
     }
 }
@@ -526,6 +529,19 @@ impl Config {
                     &format!("profiles.{name}.color"),
                     format!("`{c}` is not a colour like #0275d8"),
                 );
+            }
+        }
+        for (id, a) in &self.agents {
+            if let Some(c) = &a.color
+                && parse_hex_color(c).is_none()
+            {
+                bad(
+                    &format!("agents.{id}.color"),
+                    format!("`{c}` is not a colour like #d97757"),
+                );
+            }
+            if a.program.as_deref().is_some_and(|p| p.trim().is_empty()) {
+                bad(&format!("agents.{id}.program"), "is empty".into());
             }
         }
         for (i, q) in self.quick_commands.iter().enumerate() {

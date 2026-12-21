@@ -645,7 +645,11 @@ impl App {
                 l.settings.ssh_hosts = term_config::read_ssh_hosts();
                 (l.settings, l.problems)
             }
-            None => (Settings::default(), Vec::new()),
+            None => {
+                let mut s = Settings::default();
+                s.refresh_agents();
+                (s, Vec::new())
+            }
         };
         crate::i18n::set(crate::i18n::resolve(&settings.config.appearance.language));
         let font = font_for(&settings.config.appearance.font_family);
@@ -1006,11 +1010,24 @@ impl App {
             .unwrap_or_else(|| self.settings.config.default_profile.clone())
     }
 
+    /// The agent a profile name stands for (`agent:claude`), if it is one.
+    fn agent_of(&self, profile: &str) -> Option<&term_config::Agent> {
+        let id = profile.strip_prefix(term_config::AGENT_PROFILE_PREFIX)?;
+        self.settings.agents.iter().find(|a| a.id == id)
+    }
+
     fn new_tab(&mut self, profile: &str, cwd: Option<PathBuf>) {
+        let agent_name = self.agent_of(profile).map(|a| a.name.clone());
+        // An agent works in the folder you are in now, unless told otherwise.
+        let cwd = cwd.or_else(|| agent_name.as_ref().and_then(|_| self.active_cwd()));
         let (tab, pane) = self.workspace.open_tab(profile);
         let colour = self.settings.profile(profile).and_then(|p| p.color.clone());
         if let Some(i) = self.workspace.tabs().iter().position(|t| t.id == tab) {
             self.workspace.set_tab_color(i, colour);
+            // The tab keeps the agent's name; the program's own titles do not replace it.
+            if agent_name.is_some() {
+                self.workspace.rename_tab(i, agent_name);
+            }
         }
         if let Err(e) = self.spawn_pane(pane, profile, cwd) {
             self.notice = Some(crate::i18n::trf(
@@ -2373,10 +2390,25 @@ impl App {
             });
         }
         for (name, p) in self.settings.all_profiles() {
+            if let Some(a) = self.agent_of(name) {
+                items.push(palette::Item {
+                    title: format!("Agent: {}", a.name),
+                    hint: format!("agent.{}", a.id),
+                    action: palette::Action::Profile(name.clone()),
+                });
+                continue;
+            }
             items.push(palette::Item {
                 title: format!("New tab: {name}"),
                 hint: p.kind.clone(),
                 action: palette::Action::Profile(name.clone()),
+            });
+        }
+        for (tab, label) in self.agent_tabs() {
+            items.push(palette::Item {
+                title: format!("Send selection to {label}"),
+                hint: "agent.send".into(),
+                action: palette::Action::ToAgent(tab),
             });
         }
         for (i, plugin) in self.plugins.iter().enumerate() {
@@ -2410,10 +2442,60 @@ impl App {
                 None => Task::none(),
             },
             palette::Action::Profile(name) => self.begin(Pending::NewTab(name, None)),
+            palette::Action::ToAgent(agent) => {
+                self.send_to_agent(agent);
+                Task::none()
+            }
             palette::Action::Plugin { plugin, command } => {
                 self.run_plugin(plugin, &command);
                 Task::none()
             }
+        }
+    }
+
+    /// Open agent tabs as (pane, tab name), in tab order.
+    fn agent_tabs(&self) -> Vec<(PaneId, String)> {
+        self.workspace
+            .tabs()
+            .iter()
+            .flat_map(|t| {
+                t.root.panes().into_iter().filter_map(move |id| {
+                    let p = self.panes.get(&id)?;
+                    self.agent_of(&p.profile)?;
+                    Some((id, t.shown_title().to_string()))
+                })
+            })
+            .collect()
+    }
+
+    /// Pastes what is selected in the active pane into the agent's pane (without Enter, so you
+    /// can add your question) and switches to the agent's tab.
+    fn send_to_agent(&mut self, agent: PaneId) {
+        let text = self
+            .workspace
+            .active_pane()
+            .and_then(|id| self.panes.get(&id))
+            .and_then(|p| {
+                let (a, b) = p.selection?.ordered();
+                p.session.text_in_range(a, b).ok()
+            })
+            .filter(|t| !t.trim().is_empty());
+        let Some(text) = text else {
+            self.notice = Some(crate::i18n::tr("Select some text first.").into());
+            return;
+        };
+        if !self.panes.contains_key(&agent) {
+            return;
+        }
+        self.paste(agent, &text);
+        if let Some(i) = self
+            .workspace
+            .tabs()
+            .iter()
+            .position(|t| t.root.panes().contains(&agent))
+        {
+            self.settings_active = false;
+            self.workspace.activate(i);
         }
     }
 
@@ -4048,9 +4130,15 @@ impl App {
             all.iter().filter(|(n, _, _)| own(n)).collect();
         mine.sort_by_key(|(n, _, _)| group_of(n));
         out.extend(mine.into_iter().map(|(n, _, _)| n.clone()));
+        let is_agent = |n: &String| n.starts_with(term_config::AGENT_PROFILE_PREFIX);
         out.extend(
             all.iter()
-                .filter(|(n, _, _)| !own(n))
+                .filter(|(n, _, _)| is_agent(n))
+                .map(|(n, _, _)| n.clone()),
+        );
+        out.extend(
+            all.iter()
+                .filter(|(n, _, _)| !own(n) && !is_agent(n))
                 .map(|(n, _, _)| n.clone()),
         );
         out
@@ -4067,7 +4155,13 @@ impl App {
         let row_for =
             |name: String, detail: String, kind: String, recent: bool| -> Element<'_, Msg> {
                 let selected = chosen.as_deref() == Some(name.as_str()) && !recent;
-                let glyph = if recent {
+                let is_agent = name.starts_with(term_config::AGENT_PROFILE_PREFIX);
+                let shown = self
+                    .agent_of(&name)
+                    .map_or_else(|| name.clone(), |a| a.name.clone());
+                let glyph = if is_agent {
+                    Icon::Agent
+                } else if recent {
                     Icon::Refresh
                 } else if kind == "ssh" {
                     Icon::Server
@@ -4077,7 +4171,7 @@ impl App {
                 button(
                     row![
                         icon(glyph, 14.0).color(MUTED),
-                        text(name.clone()).size(14),
+                        text(shown).size(14),
                         text(detail).size(12).color(MUTED),
                     ]
                     .spacing(12)
@@ -4156,9 +4250,17 @@ impl App {
                 .unwrap_or_default();
             by_group.entry(group).or_default().push(entry.clone());
         }
+        let agents: Vec<_> = all
+            .iter()
+            .filter(|(n, _, _)| n.starts_with(term_config::AGENT_PROFILE_PREFIX))
+            .cloned()
+            .collect();
         let imported: Vec<_> = all
             .iter()
-            .filter(|(n, _, _)| !self.settings.config.profiles.contains_key(n))
+            .filter(|(n, _, _)| {
+                !self.settings.config.profiles.contains_key(n)
+                    && !n.starts_with(term_config::AGENT_PROFILE_PREFIX)
+            })
             .cloned()
             .collect();
         for (group, entries) in by_group {
@@ -4170,6 +4272,12 @@ impl App {
                     .into()
             });
             for (n, d, k) in entries {
+                list = list.push(row_for(n, d, k, false));
+            }
+        }
+        if !agents.is_empty() {
+            list = list.push(heading("AI agents"));
+            for (n, d, k) in agents {
                 list = list.push(row_for(n, d, k, false));
             }
         }

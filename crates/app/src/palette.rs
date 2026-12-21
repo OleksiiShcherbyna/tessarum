@@ -7,7 +7,12 @@ use term_ui::Command;
 pub enum Action {
     Builtin(Command),
     Profile(String),
-    Plugin { plugin: usize, command: String },
+    /// Paste the selection into this agent pane.
+    ToAgent(u64),
+    Plugin {
+        plugin: usize,
+        command: String,
+    },
 }
 
 /// One line in the palette.

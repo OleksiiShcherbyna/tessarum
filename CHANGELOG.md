@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- AI coding agents: Claude Code, Codex, Gemini CLI, opencode, Aider, Goose, Qwen Code, Amp, Cursor Agent and Copilot CLI are offered when their program is on `PATH`, in the profile picker (section "AI agents") and in the command palette ("Agent: ..."). An agent opens in the folder of the pane you are in, in a tab named after it with its own colour. `[agents.<id>]` in `config.toml` adds your own agent, changes arguments, name, colour or environment of a built-in one, or hides it (`enabled = false`). The palette command "Send selection to <agent tab>" pastes the selected text into a running agent and switches to it.
 - Hotkeys page lists each command with its name, id and your override.
 - Settings pages Plugins (installed plugins, what each asks for and is allowed) and SSH (profiles and hosts from the OpenSSH config).
 - Tabs show a grab hand (a closed one while held), as the reference does for its drag handle. Confirmed by the user: with the system title bar the tabs drag; the reference app only lets the tab number be dragged on macOS because the rest of its strip is a window drag region.

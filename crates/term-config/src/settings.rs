@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 
+use crate::agents::Agent;
 use crate::config::{Config, Profile};
 use crate::error::{Error, Result};
 use crate::paths::Paths;
@@ -64,6 +65,16 @@ kind = "local"
 # autolock_minutes = 15      # 0 keeps the vault open until you lock it
 # use_keychain = false       # keep the passphrase in the system keychain (no typing to unlock)
 
+# AI coding agents found on PATH (claude, codex, gemini, aider, ...) are offered in the new-tab
+# menu and the command palette. Add your own, change one, or hide one:
+# [agents.claude]
+# args = ["--resume"]
+# [agents.mine]
+# program = "my-agent"
+# name = "My agent"
+# [agents.codex]
+# enabled = false
+
 # [keys]
 # "split.columns" = "ctrl+shift+d"
 "#;
@@ -80,6 +91,10 @@ pub struct Settings {
     pub ssh_hosts: BTreeMap<String, Profile>,
     /// The system is in light mode (set by the app, never written to the file).
     pub system_light: bool,
+    /// AI agents on offer, found on this machine (set by the app, never written to the file).
+    pub agents: Vec<Agent>,
+    /// The profile of each agent in `agents`, by profile name (`agent:claude`).
+    agent_profiles: BTreeMap<String, Profile>,
 }
 
 impl Default for Settings {
@@ -89,6 +104,8 @@ impl Default for Settings {
             schemes: builtin_schemes(),
             ssh_hosts: BTreeMap::new(),
             system_light: false,
+            agents: Vec::new(),
+            agent_profiles: BTreeMap::new(),
         }
     }
 }
@@ -100,15 +117,31 @@ impl Settings {
             .profiles
             .get(name)
             .or_else(|| self.ssh_hosts.get(name))
+            .or_else(|| self.agent_profiles.get(name))
+    }
+
+    /// Looks the agents up again (a program may have been installed since the last time).
+    pub fn refresh_agents(&mut self) {
+        let path = std::env::var_os("PATH");
+        self.agents = crate::agents::resolve(&self.config.agents, path.as_deref());
+        self.agent_profiles = self
+            .agents
+            .iter()
+            .map(|a| (a.profile_name(), a.profile()))
+            .collect();
     }
 
     /// Every profile to offer: your own, then the hosts from `~/.ssh/config` whose names are free.
     pub fn all_profiles(&self) -> impl Iterator<Item = (&String, &Profile)> {
-        self.config.profiles.iter().chain(
-            self.ssh_hosts
-                .iter()
-                .filter(|(n, _)| !self.config.profiles.contains_key(*n)),
-        )
+        self.config
+            .profiles
+            .iter()
+            .chain(
+                self.ssh_hosts
+                    .iter()
+                    .filter(|(n, _)| !self.config.profiles.contains_key(*n)),
+            )
+            .chain(self.agent_profiles.iter())
     }
 
     /// The scheme called `name`.
@@ -219,15 +252,15 @@ pub fn load(paths: &Paths, previous: Option<&Settings>) -> Loaded {
             fallback()
         }
     };
-    Loaded {
-        settings: Settings {
-            config,
-            schemes,
-            ssh_hosts: previous.map(|p| p.ssh_hosts.clone()).unwrap_or_default(),
-            system_light: previous.is_some_and(|p| p.system_light),
-        },
-        problems,
-    }
+    let mut settings = Settings {
+        config,
+        schemes,
+        ssh_hosts: previous.map(|p| p.ssh_hosts.clone()).unwrap_or_default(),
+        system_light: previous.is_some_and(|p| p.system_light),
+        ..Settings::default()
+    };
+    settings.refresh_agents();
+    Loaded { settings, problems }
 }
 
 /// Keeps a file watcher alive; dropping it stops watching.
@@ -296,7 +329,7 @@ mod tests {
         let paths = Paths::at(dir.path().join("tw"));
         let loaded = load(&paths, None);
         assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
-        assert_eq!(loaded.settings, Settings::default());
+        assert_eq!(loaded.settings.config, Config::default());
         let written = read_private(&paths.config())
             .expect("read")
             .expect("exists");
