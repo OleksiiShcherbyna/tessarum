@@ -62,6 +62,9 @@ impl<T: Default> Row<T> {
             return;
         }
 
+        // The new cells are untouched ones; the old ones, whatever they hold, now count as used,
+        // so "every cell after `occ` is equal" stays true.
+        self.occ = self.occ.max(self.inner.len());
         self.inner.resize_with(columns, T::default);
     }
 
@@ -114,6 +117,36 @@ impl<T: Default> Row<T> {
         }
 
         self.occ = 0;
+    }
+}
+
+impl<T: GridCell + Clone + Default> Row<T> {
+    /// `top` has just left the screen for the history and `bottom` has opened at the bottom.
+    /// `top` gives its cells to `bottom` and keeps a copy of the part that holds something, if it
+    /// has no more than a part. A row with a full line is left alone, and `bottom` gets full
+    /// size either way.
+    #[inline]
+    pub fn swap_in_compact(top: &mut Row<T>, bottom: &mut Row<T>, columns: usize) {
+        let len = top.inner.len();
+        // Every cell after `occ` equals the last one; the last one must be untouched.
+        let hi = top.occ.min(len);
+        if len != columns || (hi < len && !top.inner[len - 1].is_blank()) || hi == len {
+            // Nothing to save (or not sure): both rows stay as they are, bottom at full size.
+            if bottom.inner.len() < columns {
+                bottom.grow(columns);
+            }
+            return;
+        }
+        let used = top.inner[..hi]
+            .iter()
+            .rposition(|c| !c.is_blank())
+            .map_or(0, |i| i + 1);
+        std::mem::swap(&mut top.inner, &mut bottom.inner);
+        std::mem::swap(&mut top.occ, &mut bottom.occ);
+        // `bottom` now has the full buffer with the old cells; `top` has the small old buffer.
+        top.inner.clear();
+        top.inner.extend_from_slice(&bottom.inner[..used]);
+        top.occ = used;
     }
 }
 
@@ -197,19 +230,27 @@ impl<'a, T> IntoIterator for &'a mut Row<T> {
     }
 }
 
-impl<T> Index<Column> for Row<T> {
+impl<T: GridCell> Index<Column> for Row<T> {
     type Output = T;
 
     #[inline]
     fn index(&self, index: Column) -> &T {
-        &self.inner[index.0]
+        // A row of the history stores only its cells up to the last one with something in it.
+        match self.inner.get(index.0) {
+            Some(cell) => cell,
+            None => T::blank(),
+        }
     }
 }
 
-impl<T> IndexMut<Column> for Row<T> {
+impl<T: GridCell> IndexMut<Column> for Row<T> {
     #[inline]
     fn index_mut(&mut self, index: Column) -> &mut T {
         self.occ = max(self.occ, *index + 1);
+        if index.0 >= self.inner.len() {
+            // A line of the history that stores fewer cells: the cell is made real.
+            self.inner.resize_with(index.0 + 1, T::default);
+        }
         &mut self.inner[index.0]
     }
 }

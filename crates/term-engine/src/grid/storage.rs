@@ -142,6 +142,54 @@ impl<T> Storage<T> {
         self.len += additional_rows;
     }
 
+    /// Like [`initialize`](Self::initialize), for rows that are about to go to the history: the
+    /// new rows own no cells until something is put in them.
+    #[inline]
+    pub fn initialize_hollow(&mut self, additional_rows: usize)
+    where
+        T: Default,
+    {
+        if self.len + additional_rows > self.inner.len() {
+            self.rezero();
+
+            let realloc_size = self.inner.len() + max(additional_rows, MAX_CACHE_SIZE);
+            self.inner.resize_with(realloc_size, Row::default);
+        }
+
+        self.len += additional_rows;
+    }
+
+    /// Cells held by the rows in use.
+    pub fn stored_cells(&self) -> usize {
+        (0..self.len)
+            .map(|i| self.inner[(self.zero + i) % self.inner.len()].len())
+            .sum()
+    }
+
+    /// Gives every row, spare ones included, `columns` cells again.
+    pub fn expand_all(&mut self, columns: usize)
+    where
+        T: Default,
+    {
+        for row in &mut self.inner {
+            row.grow(columns);
+        }
+    }
+
+    /// Two different rows at once.
+    #[inline]
+    pub fn pair_mut(&mut self, a: Line, b: Line) -> (&mut Row<T>, &mut Row<T>) {
+        let (a, b) = (self.compute_index(a), self.compute_index(b));
+        assert_ne!(a, b);
+        if a < b {
+            let (l, r) = self.inner.split_at_mut(b);
+            (&mut l[a], &mut r[0])
+        } else {
+            let (l, r) = self.inner.split_at_mut(a);
+            (&mut r[0], &mut l[b])
+        }
+    }
+
     #[inline]
     pub fn len(&self) -> usize {
         self.len
@@ -287,6 +335,14 @@ mod tests {
 
         fn reset(&mut self, template: &Self) {
             *self = *template;
+        }
+
+        fn blank() -> &'static Self {
+            &' '
+        }
+
+        fn is_blank(&self) -> bool {
+            *self == ' '
         }
 
         fn flags(&self) -> &Flags {

@@ -339,9 +339,10 @@ Measured on the emulator and shell side only (no window), release build, Linux:
 | Key press to the echoed character on the screen model | 0.5 ms average, 3.2 ms worst |
 | Plain text, no scrolling, through the emulator | about 300 MB/s (100 before) |
 | Scrolling lines of text, history of 1,000-100,000 lines | 85-160 MB/s (55 before) |
-| Very short lines (a number per line) with a full 100,000-line history | about 35 MB/s (30 before), limited by memory traffic |
+| Very short lines (a number per line) with a full 100,000-line history | about 80 MB/s (30 before) |
 | One fresh session | 0.7 MB more than nothing |
-| 100,000 lines of scrollback, 120 columns, full | about 280 MB |
+| 100,000 lines of scrollback, 120 columns, short lines (a number each) | about 30 MB (280 before) |
+| The same, every line filling the width | about 280 MB: lines keep only the cells that hold something |
 
 Also measured in a real window on a virtual screen: the window shows 0.5 s after the start, the first shell starts 0.23 s after the start, and drawing one frame of the grid takes 0.07 ms of our own code. Not measured: a comparison with other terminals, and drawing on a real graphics card. A full 100,000 line history is memory hungry; lower `scrollback` in Settings to trade history for memory.
 

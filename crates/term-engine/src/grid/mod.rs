@@ -10,6 +10,8 @@ use crate::index::{Column, Line, Point};
 use crate::term::cell::{Flags, ResetDiscriminant};
 use crate::vte::ansi::{CharsetIndex, StandardCharset};
 
+#[cfg(test)]
+mod compact_tests;
 pub mod resize;
 mod row;
 mod storage;
@@ -19,7 +21,7 @@ mod tests;
 pub use self::row::Row;
 use self::storage::Storage;
 
-pub trait GridCell: Sized {
+pub trait GridCell: Sized + Clone + Default + 'static {
     /// Check if the cell contains any content.
     fn is_empty(&self) -> bool;
 
@@ -28,6 +30,12 @@ pub trait GridCell: Sized {
 
     fn flags(&self) -> &Flags;
     fn flags_mut(&mut self) -> &mut Flags;
+
+    /// An untouched cell, as a row of the history shows for the cells it no longer stores.
+    fn blank() -> &'static Self;
+
+    /// Is this exactly the untouched cell (stricter than `is_empty`)?
+    fn is_blank(&self) -> bool;
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -135,6 +143,15 @@ pub struct Grid<T> {
 
     /// Maximum number of lines in history.
     max_scroll_limit: usize,
+
+    /// Whether lines that go into the history keep only their used cells.
+    #[cfg_attr(feature = "serde", serde(skip, default = "compact_default"))]
+    compact: bool,
+}
+
+#[allow(dead_code)]
+fn compact_default() -> bool {
+    true
 }
 
 impl<T: GridCell + Default + PartialEq> Grid<T> {
@@ -147,7 +164,18 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
             cursor: Cursor::default(),
             lines,
             columns,
+            compact: true,
         }
+    }
+
+    /// Turns the compact storage of history lines on or off (on by default; for tests).
+    pub fn set_compact_history(&mut self, on: bool) {
+        self.compact = on;
+    }
+
+    /// How many cells the history holds (for tests and measurements).
+    pub fn stored_history_cells(&self) -> usize {
+        self.raw.stored_cells()
     }
 
     /// Update the size of the scrollback history.
@@ -176,7 +204,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
     fn increase_scroll_limit(&mut self, count: usize) {
         let count = min(count, self.max_scroll_limit - self.history_size());
         if count != 0 {
-            self.raw.initialize(count, self.columns);
+            self.raw.initialize_hollow(count);
         }
     }
 
@@ -252,7 +280,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
     /// This is the performance-sensitive part of scrolling.
     pub fn scroll_up<D>(&mut self, region: &Range<Line>, positions: usize)
     where
-        T: ResetDiscriminant<D>,
+        T: ResetDiscriminant<D> + GridCell + Default,
         D: PartialEq,
     {
         // When rotating the entire region with fixed lines at the top, just reset everything.
@@ -289,6 +317,21 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
             // Rotate the entire line buffer upward.
             self.raw.rotate(-(positions as isize));
 
+            // The lines that went into the history keep only the cells that hold something, and
+            // their full-size buffers go to the lines that opened at the bottom. A full history
+            // of short lines is then a fraction of the memory, and the cache keeps it.
+            if self.compact
+                && self.max_scroll_limit > 0
+                && region.end.0 as usize == self.screen_lines()
+            {
+                let columns = self.columns;
+                for k in 0..positions.min(self.screen_lines()).min(self.history_size()) {
+                    let bottom = Line(region.end.0 - 1 - k as i32);
+                    let (top, rest) = self.raw.pair_mut(Line(-(k as i32) - 1), bottom);
+                    Row::swap_in_compact(top, rest, columns);
+                }
+            }
+
             // Swap the fixed lines at the bottom back into position.
             let screen_lines = self.screen_lines() as i32;
             for i in (region.end.0..screen_lines).rev().map(Line::from) {
@@ -303,7 +346,12 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
 
         // Ensure all new lines are fully cleared.
         for i in (region.end.0 - positions as i32..region.end.0).map(Line::from) {
-            self.raw[i].reset(&self.cursor.template);
+            let columns = self.columns;
+            let row = &mut self.raw[i];
+            if row.len() < columns {
+                row.grow(columns);
+            }
+            row.reset(&self.cursor.template);
         }
     }
 
@@ -444,7 +492,10 @@ impl<T> Grid<T> {
     }
 
     #[inline]
-    pub fn cursor_cell(&mut self) -> &mut T {
+    pub fn cursor_cell(&mut self) -> &mut T
+    where
+        T: GridCell,
+    {
         let point = self.cursor.point;
         &mut self[point.line][point.column]
     }
@@ -476,7 +527,7 @@ impl<T> IndexMut<Line> for Grid<T> {
     }
 }
 
-impl<T> Index<Point> for Grid<T> {
+impl<T: GridCell> Index<Point> for Grid<T> {
     type Output = T;
 
     #[inline]
@@ -485,7 +536,7 @@ impl<T> Index<Point> for Grid<T> {
     }
 }
 
-impl<T> IndexMut<Point> for Grid<T> {
+impl<T: GridCell> IndexMut<Point> for Grid<T> {
     #[inline]
     fn index_mut(&mut self, point: Point) -> &mut T {
         &mut self[point.line][point.column]
@@ -587,7 +638,7 @@ pub struct GridIterator<'a, T> {
     end: Point,
 }
 
-impl<'a, T> GridIterator<'a, T> {
+impl<'a, T: GridCell> GridIterator<'a, T> {
     /// Current iterator position.
     pub fn point(&self) -> Point {
         self.point
@@ -599,7 +650,7 @@ impl<'a, T> GridIterator<'a, T> {
     }
 }
 
-impl<'a, T> Iterator for GridIterator<'a, T> {
+impl<'a, T: GridCell> Iterator for GridIterator<'a, T> {
     type Item = Indexed<&'a T>;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -646,7 +697,7 @@ pub trait BidirectionalIterator: Iterator {
     fn prev(&mut self) -> Option<Self::Item>;
 }
 
-impl<T> BidirectionalIterator for GridIterator<'_, T> {
+impl<T: GridCell> BidirectionalIterator for GridIterator<'_, T> {
     fn prev(&mut self) -> Option<Self::Item> {
         let topmost_line = self.grid.topmost_line();
         let last_column = self.grid.last_column();

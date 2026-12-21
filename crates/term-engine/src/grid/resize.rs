@@ -16,6 +16,11 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
         T: ResetDiscriminant<D>,
         D: PartialEq,
     {
+        if self.lines != lines || self.columns != columns {
+            // Rows of the history may hold fewer cells than there are columns.
+            self.raw.expand_all(self.columns);
+        }
+
         // Use empty template cell for resetting cells due to resize.
         let template = mem::take(&mut self.cursor.template);
 

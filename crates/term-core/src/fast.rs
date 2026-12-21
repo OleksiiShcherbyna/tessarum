@@ -571,14 +571,31 @@ mod tests {
         let short: Vec<u8> = (1..400_000)
             .flat_map(|n| format!("{n}\r\n").into_bytes())
             .collect();
-        for h in [1_000usize, 10_000, 30_000, 100_000] {
-            rate(&format!("seq-like, {h} history"), h, &short, total);
+        for h in [5_000usize, 10_000, 15_000, 20_000, 25_000, 30_000, 50_000] {
+            rate(&format!("seq-like, {h} history"), h, &short, total / 2);
         }
         let mut colored = Vec::new();
         for i in 0..20_000u32 {
             colored.extend(format!("\x1b[3{}mhello world \x1b[0m{}\r\n", i % 8, i).into_bytes());
         }
         rate("sgr colors", 100_000, &colored, total);
+        let nl_only: Vec<u8> = b"\r\n".iter().cycle().take(1 << 20).copied().collect();
+        rate("newlines only (100k history)", 100_000, &nl_only, total / 4);
+        let digits: Vec<u8> = b"1234567\r".iter().cycle().take(1 << 20).copied().collect();
+        rate("7 digits + CR, no scroll", 0, &digits, total / 2);
+        let sgr_only: Vec<u8> = "\x1b[31m\x1b[0m\x1b[1;32m\x1b[0m"
+            .as_bytes()
+            .iter()
+            .cycle()
+            .take(1 << 20)
+            .copied()
+            .collect();
+        rate("sgr only", 0, &sgr_only, total / 2);
+        let mut sgr_long = Vec::new();
+        for i in 0..20_000u32 {
+            sgr_long.extend(format!("\x1b[3{}mhello world \x1b[0m{} some more plain text here to fill the line out\r\n", i % 8, i).into_bytes());
+        }
+        rate("sgr, longer lines", 100_000, &sgr_long, total);
         let ru: Vec<u8> = "Привет, мир! Это обычный русский текст для проверки скорости\r\n"
             .as_bytes()
             .iter()

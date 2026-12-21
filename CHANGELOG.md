@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Scrollback takes a fraction of the memory for ordinary output: a line that goes into the history keeps only the cells up to its last used one. 100,000 lines of short output went from about 280 MB to about 30 MB, and fast output no longer slows down as the history grows (short lines with a full history: 30 to 80 MB/s). Covered by a test that runs 200 random sessions with resizes, scrolling and the alternate screen with and without it and compares every cell.
 - Faster output: plain text (letters, digits, Latin and Cyrillic) and line breaks are written into the screen directly instead of one character at a time through the parser, the five scanners over every read use a vectorised search, and the emulator is now our own copy of the screen model (so it can be tuned). Plain text without scrolling went from about 100 to about 300 MB/s, scrolling text from about 55 to 90-160 MB/s in the emulator alone. Colored text is not faster yet. A Cyrillic letter cut in two by the end of a read no longer loses the next character.
 
 - Random-input tests for every parser of data from the network or a program (picture sequences, shell marks, file transfers, telnet, Mosh); none can panic or hang. Picture parsing now leaves other string sequences alone and uses at most 64 MB while drawing a Sixel.

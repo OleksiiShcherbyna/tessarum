@@ -226,7 +226,29 @@ impl Cell {
     }
 }
 
+static BLANK: Cell = Cell {
+    c: ' ',
+    fg: Color::Named(NamedColor::Foreground),
+    bg: Color::Named(NamedColor::Background),
+    flags: Flags::empty(),
+    extra: None,
+};
+
 impl GridCell for Cell {
+    #[inline]
+    fn blank() -> &'static Self {
+        &BLANK
+    }
+
+    #[inline]
+    fn is_blank(&self) -> bool {
+        self.c == ' '
+            && self.flags.is_empty()
+            && self.extra.is_none()
+            && self.bg == Color::Named(NamedColor::Background)
+            && self.fg == Color::Named(NamedColor::Foreground)
+    }
+
     #[inline]
     fn is_empty(&self) -> bool {
         (self.c == ' ' || self.c == '\t')
@@ -282,7 +304,11 @@ impl LineLength for grid::Row<Cell> {
     fn line_length(&self) -> Column {
         let mut length = Column(0);
 
-        if self[Column(self.len() - 1)].flags.contains(Flags::WRAPLINE) {
+        // A line of the history may hold fewer cells than the screen is wide.
+        let Some(last) = self.last() else {
+            return length;
+        };
+        if last.flags.contains(Flags::WRAPLINE) {
             return Column(self.len());
         }
 

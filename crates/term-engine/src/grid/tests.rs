@@ -5,6 +5,14 @@ use super::*;
 use crate::term::cell::Cell;
 
 impl GridCell for usize {
+    fn blank() -> &'static Self {
+        &0
+    }
+
+    fn is_blank(&self) -> bool {
+        *self == 0
+    }
+
     fn is_empty(&self) -> bool {
         *self == 0
     }
