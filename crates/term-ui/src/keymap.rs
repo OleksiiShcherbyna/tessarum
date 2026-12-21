@@ -77,6 +77,8 @@ pub enum Command {
     CopyOutput,
     /// Show how to switch shell integration on.
     ShellSetup,
+    /// Start or stop recording the session to a file.
+    Record,
 }
 
 fn letter(key: &Key) -> Option<String> {
@@ -263,6 +265,7 @@ impl Command {
             Command::NextPrompt => "Next command",
             Command::CopyOutput => "Copy output of the last command",
             Command::ShellSetup => "Set up command blocks",
+            Command::Record => "Start or stop recording",
         }
     }
 
@@ -305,6 +308,7 @@ impl Command {
             ("prompt.next", Command::NextPrompt),
             ("output.copy", Command::CopyOutput),
             ("shell.setup", Command::ShellSetup),
+            ("record", Command::Record),
         ];
         const SELECT: [&str; 9] = [
             "tab.select_1",

@@ -330,6 +330,8 @@ pub struct Session {
     keep_scrollback: Arc<std::sync::atomic::AtomicBool>,
     /// The commands seen through shell integration marks.
     log: Arc<Mutex<crate::shell::Log>>,
+    /// The recording in progress, if any.
+    recorder: Arc<Mutex<Option<crate::record::Recorder>>>,
 }
 
 /// A command as the window sees it, in the line numbers of now (0 is the top of the live screen,
@@ -415,6 +417,8 @@ impl Session {
         let reader_keep = Arc::clone(&keep_scrollback);
         let log = Arc::new(Mutex::new(crate::shell::Log::new()));
         let reader_log = Arc::clone(&log);
+        let recorder: Arc<Mutex<Option<crate::record::Recorder>>> = Arc::new(Mutex::new(None));
+        let reader_recorder = Arc::clone(&recorder);
         let handle = std::thread::Builder::new()
             .name("tessarum-reader".into())
             .spawn(move || {
@@ -447,6 +451,13 @@ impl Session {
                             {
                                 shown = f.screen_end.min(n);
                                 trz_found = Some(f);
+                            }
+                            if let Ok(mut rec) = reader_recorder.lock()
+                                && let Some(r) = rec.as_mut()
+                                && !r.output(&buf[..shown])
+                            {
+                                // The file cannot be written any more (disk full): stop quietly.
+                                *rec = None;
                             }
                             let marks = shell_scanner.feed(&buf[..shown]);
                             let mut done = Vec::new();
@@ -531,6 +542,7 @@ impl Session {
             answers,
             keep_scrollback,
             log,
+            recorder,
         })
     }
 
@@ -572,6 +584,12 @@ impl Session {
             cols: usize::from(cols),
             rows: usize::from(rows),
         });
+        if let Ok(mut rec) = self.recorder.lock()
+            && let Some(r) = rec.as_mut()
+            && !r.resize(cols, rows)
+        {
+            *rec = None;
+        }
         Ok(())
     }
 
@@ -683,6 +701,32 @@ impl Session {
         }
         let text = self.text_in_range((first, 0), (last, usize::MAX))?;
         Ok(Some(text.trim_end().to_string()))
+    }
+
+    /// Starts recording what the program prints to `path` (asciicast v2). A file that exists is
+    /// not overwritten. What is typed is never recorded.
+    pub fn start_recording(&self, path: &std::path::Path, title: &str) -> Result<()> {
+        let (cols, rows) = {
+            let term = lock(&self.term)?;
+            (term.columns() as u16, term.screen_lines() as u16)
+        };
+        let rec = crate::record::Recorder::create(path, cols, rows, title)
+            .map_err(|e| Error::Pty(format!("cannot record: {e}")))?;
+        *lock(&self.recorder)? = Some(rec);
+        Ok(())
+    }
+
+    /// Stops the recording; true when one was running.
+    pub fn stop_recording(&self) -> bool {
+        self.recorder
+            .lock()
+            .ok()
+            .is_some_and(|mut r| r.take().is_some())
+    }
+
+    /// A recording is running.
+    pub fn is_recording(&self) -> bool {
+        self.recorder.lock().ok().is_some_and(|r| r.is_some())
     }
 
     /// The link under a cell: an explicit one (OSC 8) or a web address in the text around it.

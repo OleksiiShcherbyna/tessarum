@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Session recording: "Start or stop recording" in the palette writes what the program prints to `recordings/<profile>-<time>.cast` (asciicast v2, owner-only file) and shows a Recording chip with Stop. What you type is never recorded, so passwords stay out of the file.
+
 - SSH agent: the Windows OpenSSH agent (named pipe) and Pageant are used on Windows, and a profile can name its own agent with `identity_agent = "<socket or pipe>"` (a password manager's agent, for example). `IdentityAgent` in `~/.ssh/config` is read too, and `IdentityAgent none` turns the agent off for that host.
 
 - Shells found on the machine are offered in the picker and the palette: the programs of `/etc/shells` on Linux and macOS; PowerShell, Windows PowerShell, Command Prompt, Git Bash and every WSL distribution on Windows. A profile of your own with the same name wins.

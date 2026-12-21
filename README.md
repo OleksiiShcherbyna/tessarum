@@ -179,6 +179,10 @@ Every shortcut can be changed in Settings, Hotkeys: click one and press the keys
 
 When your shell writes the standard command marks (`ESC ] 133`), Tessarum knows where each command starts, where its output is and how it ended. You can jump between commands (Cmd+Up / Cmd+Down), copy the output of the last command from the palette, and a failed command shows a chip with **Explain** and **Fix** that send the command and its output (the tail) to the model. Open the palette and choose **Set up command blocks** for the few lines to add to bash, zsh or fish; on a server, add them there.
 
+## Recording a session
+
+Choose **Start or stop recording** in the palette. Tessarum writes everything the program prints to a `.cast` file in the `recordings` folder next to the config (asciicast v2, readable only by you), and a red Recording chip stays on the pane until you press Stop. Keys you type are not recorded, so a password typed at a prompt never lands in the file.
+
 ## AI agents
 
 Command line AI agents show up by themselves when their program is on `PATH`: in the profile picker under "AI agents" and in the command palette as "Agent: name". An agent opens in the folder of the current pane, in a tab named and coloured after it. Select text in any pane, then run "Send selection to <agent>" from the palette to paste it into that agent (no Enter, so you can add your question).

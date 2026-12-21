@@ -442,3 +442,26 @@ fn links_are_found_on_the_screen() {
     assert_eq!(s.link_at(5, 0).expect("link"), None);
     assert_eq!(s.link_at(-3, 0).expect("link"), None);
 }
+
+#[test]
+fn a_recording_keeps_output_and_stops_cleanly() {
+    let dir = std::env::temp_dir().join(format!("tessarum-it-{}", std::process::id()));
+    let path = dir.join("run.cast");
+    let _ = std::fs::remove_dir_all(&dir);
+    let s = sh("sleep 0.3; printf 'recorded line\\r\\n'");
+    s.start_recording(&path, "test").expect("start");
+    assert!(s.is_recording());
+    // A second recording into the same file is refused, not overwritten.
+    assert!(s.start_recording(&path, "test").is_err());
+    let _ = finish(&s);
+    assert!(s.stop_recording());
+    assert!(!s.is_recording());
+    let text = std::fs::read_to_string(&path).expect("file");
+    assert!(
+        text.lines()
+            .next()
+            .is_some_and(|l| l.contains("\"version\":2"))
+    );
+    assert!(text.contains("recorded line"), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

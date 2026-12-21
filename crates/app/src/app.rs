@@ -282,6 +282,8 @@ enum Msg {
     AiScreen(PaneId, bool),
     /// The same, about the last command that failed (its text and output).
     AiBlock(PaneId, bool),
+    /// Stop (or start) recording the pane.
+    ToggleRecord(PaneId),
     AskGo,
     /// The model answered: pane, a question (else a command), from the screen buttons, the text.
     AskAnswer(PaneId, bool, bool, Result<String, String>),
@@ -1969,6 +1971,7 @@ impl App {
                     .collect();
                 return self.start_ai(pane, fix, tail);
             }
+            Msg::ToggleRecord(pane) => self.toggle_recording(pane),
             Msg::AiBlock(pane, fix) => {
                 let Some(tail) = self.last_block_text(pane) else {
                     return self.update(Msg::AiScreen(pane, fix));
@@ -4386,6 +4389,40 @@ impl App {
         self.dirty.insert(pane);
     }
 
+    /// Starts recording `pane` to a file under the config folder, or stops the recording.
+    fn toggle_recording(&mut self, pane: PaneId) {
+        let Some(p) = self.panes.get(&pane) else {
+            return;
+        };
+        if p.session.stop_recording() {
+            self.notice = Some(crate::i18n::tr("Recording saved.").to_string());
+            return;
+        }
+        let Some(paths) = &self.paths else {
+            self.notice = Some(crate::i18n::tr("No config folder to record into.").to_string());
+            return;
+        };
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let name: String = p
+            .profile
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        let path = paths
+            .root()
+            .join("recordings")
+            .join(format!("{name}-{stamp}.cast"));
+        self.notice = Some(match p.session.start_recording(&path, &p.profile) {
+            Ok(()) => crate::i18n::trf(
+                "Recording to {}. What you type is not recorded.",
+                &[&path.display().to_string()],
+            ),
+            Err(e) => e.to_string(),
+        });
+    }
+
     /// The card that explains how to switch command blocks on in a shell.
     fn shell_setup_card(&mut self, pane: PaneId) {
         let text = format!(
@@ -4583,6 +4620,7 @@ impl App {
             Command::PrevPrompt => self.jump_prompt(pane, true),
             Command::NextPrompt => self.jump_prompt(pane, false),
             Command::ShellSetup => self.shell_setup_card(pane),
+            Command::Record => self.toggle_recording(pane),
             Command::CopyOutput => {
                 let text = self.panes.get(&pane).and_then(|p| {
                     let blocks = p.session.command_blocks().ok()?;
@@ -6119,6 +6157,37 @@ impl App {
                     .style(crate::tokens::raised))
                     .x((r.x + r.w - 440.0).max(r.x))
                     .y((r.y + r.h - 52.0).max(r.y))
+                    .into(),
+                );
+            }
+            if p.session.is_recording() {
+                floating.push(
+                    pin(container(
+                        row![
+                            container(text(""))
+                                .width(8)
+                                .height(8)
+                                .style(|_| container::Style {
+                                    background: Some(Background::Color(crate::tokens::DANGER)),
+                                    border: Border {
+                                        radius: 4.0.into(),
+                                        ..Border::default()
+                                    },
+                                    ..container::Style::default()
+                                }),
+                            text(crate::i18n::tr("Recording")).size(12),
+                            button(text(crate::i18n::tr("Stop")).size(12))
+                                .padding([3, 10])
+                                .style(crate::kit::secondary)
+                                .on_press(Msg::ToggleRecord(id)),
+                        ]
+                        .spacing(10)
+                        .align_y(iced::Center),
+                    )
+                    .padding([6, 12])
+                    .style(crate::tokens::raised))
+                    .x((r.x + r.w - 190.0).max(r.x))
+                    .y(r.y + 8.0)
                     .into(),
                 );
             }

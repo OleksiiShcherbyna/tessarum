@@ -10,6 +10,7 @@ mod link;
 mod local;
 mod palette;
 mod progress;
+mod record;
 mod session;
 mod shell;
 mod snapshot;
