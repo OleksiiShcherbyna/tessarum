@@ -597,6 +597,141 @@ fn autolock_label(minutes: u32) -> String {
 }
 
 /// A switch: a quiet track with a grey knob when off, the accent with a white knob when on.
+/// What other terminals offer as plugins, and whether we already have it built in. The ones we
+/// do not have stay switched off and cannot be turned on yet.
+const CATALOG: [(&str, &str, bool); 26] = [
+    (
+        "Quick commands",
+        "Saved commands sent to a session with one click.",
+        true,
+    ),
+    (
+        "Keyword highlight",
+        "Colours text that matches a word or a pattern.",
+        true,
+    ),
+    (
+        "Workspaces",
+        "Saves the open tabs and splits and brings them back.",
+        true,
+    ),
+    (
+        "File manager (SFTP)",
+        "Browse and copy files on a server.",
+        true,
+    ),
+    (
+        "Serial, Telnet, SSH",
+        "Connections to devices and servers.",
+        true,
+    ),
+    (
+        "Password vault",
+        "Passwords and key passphrases under one passphrase.",
+        true,
+    ),
+    (
+        "AI agents",
+        "Coding agents in named tabs, with keys kept on this computer.",
+        true,
+    ),
+    (
+        "Input to many sessions",
+        "Type once and send to several terminals at the same time.",
+        false,
+    ),
+    (
+        "Save output to a file",
+        "Streams what a terminal or serial port prints into a text file.",
+        false,
+    ),
+    (
+        "Server load",
+        "CPU, memory, disk and network of an SSH server in the status bar.",
+        false,
+    ),
+    (
+        "tmux integration",
+        "Each tmux window becomes a tab of its own.",
+        false,
+    ),
+    (
+        "Session sidebar",
+        "A side panel with saved connections, groups and favourites.",
+        false,
+    ),
+    (
+        "Confirm before closing",
+        "Asks before a tab or all tabs are closed.",
+        false,
+    ),
+    (
+        "Automatic sudo password",
+        "Types the sudo password for you when it is asked.",
+        false,
+    ),
+    (
+        "One-time codes (TOTP)",
+        "Fills in the code for two-step logins over SSH.",
+        false,
+    ),
+    (
+        "Sync and backup",
+        "Keeps settings and profiles in step across computers.",
+        false,
+    ),
+    (
+        "Keep scrollback on clear",
+        "Clear pushes the screen into history instead of erasing it.",
+        false,
+    ),
+    (
+        "Drop files into a session",
+        "Drag or paste files and screenshots into a remote program.",
+        false,
+    ),
+    (
+        "Control from agents (MCP)",
+        "Lets an AI agent read and drive terminals, with your approval.",
+        false,
+    ),
+    (
+        "Remote desktop (RDP)",
+        "Windows and Linux desktops through SSH or directly.",
+        false,
+    ),
+    (
+        "X11 forwarding",
+        "Shows windows of graphical programs from a server.",
+        false,
+    ),
+    (
+        "Eternal Terminal",
+        "Sessions that survive a lost connection.",
+        false,
+    ),
+    (
+        "File transfer in the session (trzsz)",
+        "Send and receive files through the terminal with trz and tsz.",
+        false,
+    ),
+    (
+        "Connect all at start",
+        "Opens every restored connection in the background on start.",
+        false,
+    ),
+    (
+        "Background picture",
+        "A picture behind the terminal text.",
+        false,
+    ),
+    (
+        "Read output aloud",
+        "Speaks terminal output with an offline voice.",
+        false,
+    ),
+];
+
 fn toggler<'a>(is_checked: bool) -> iced::widget::Toggler<'a, Msg> {
     iced::widget::toggler(is_checked).style(|theme: &Theme, status| {
         use iced::widget::toggler::Status;
@@ -1914,6 +2049,24 @@ fn page_for<'a>(
                     }
                 ));
                 col = col.push(setting(fg, "Plugin", "", text(line).size(12)));
+            }
+            col = col.push(group("Built in"));
+            for (title, hint, _) in CATALOG.iter().filter(|c| c.2) {
+                col = col.push(setting(
+                    fg,
+                    crate::i18n::tr(title),
+                    crate::i18n::tr(hint),
+                    kit::badge(crate::i18n::tr("Built in").to_string(), kit::Tone::Good),
+                ));
+            }
+            col = col.push(group("Not available yet"));
+            for (title, hint, _) in CATALOG.iter().filter(|c| !c.2) {
+                col = col.push(setting(
+                    fg,
+                    crate::i18n::tr(title),
+                    crate::i18n::tr(hint),
+                    toggler(false),
+                ));
             }
             col.into()
         }

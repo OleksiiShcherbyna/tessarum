@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Settings, Plugins page: a list of what other terminals ship as plugins (quick commands, highlight, workspaces, file manager, vault and agents are marked Built in; input to many sessions, save output, server load, tmux, sidebar, one-time codes, sync, MCP, RDP and others are listed switched off and cannot be turned on yet).
 - Settings redesigned as a flat page: no panels or frames of another colour. The sidebar has the page colour and is grouped (General, Connections, Tools, Advanced); the page is one centred column with a title, group headings and compact rows (name and hint on the left, control on the right) divided by thin lines. One shared set of controls (`kit.rs`): buttons (main, quiet, bare, danger), fields, lists, switches and badges, coloured from the design tokens in both themes.
 - A picture of the whole window (tabs, two panes, coloured output) is drawn by a test from scripted screens, for the README.
 - Agents on a server over SSH: the palette command "Agent here (this server)" starts an agent in the SSH pane. A stored API key stays on this computer: the server opens a loopback port (a reverse tunnel through the connection), the agent gets a throw-away token and that address, and the gate in `term-aigate` adds the real key and passes requests to the provider over TLS. `term-ssh` gained `SshTransport::add_tunnel` with a test against a real server connection.
