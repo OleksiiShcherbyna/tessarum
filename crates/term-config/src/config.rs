@@ -346,6 +346,29 @@ pub struct Config {
     pub agents: BTreeMap<String, crate::agents::AgentConfig>,
     /// Extra features that are off until you switch them on (`[features]`).
     pub features: Features,
+    /// Which model answers "Ask AI" in the command palette.
+    #[serde(default)]
+    pub ask_ai: AskAi,
+}
+
+/// The model behind "Ask AI".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct AskAi {
+    /// `auto` (the first provider that has a key in the vault) or a provider id: `anthropic`,
+    /// `openai`, `openrouter`.
+    pub provider: String,
+    /// Model name. Empty: a sensible default for the provider (for OpenRouter a free one).
+    pub model: String,
+}
+
+impl Default for AskAi {
+    fn default() -> Self {
+        Self {
+            provider: "auto".into(),
+            model: String::new(),
+        }
+    }
 }
 
 /// Extra features. Every one is off by default.
@@ -557,6 +580,7 @@ impl Default for Config {
             quick_commands: Vec::new(),
             agents: BTreeMap::new(),
             features: Features::default(),
+            ask_ai: AskAi::default(),
         }
     }
 }

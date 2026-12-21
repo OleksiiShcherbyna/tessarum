@@ -276,7 +276,8 @@ enum Msg {
     RenameInput(String),
     AskInput(String),
     AskGo,
-    AskAnswer(PaneId, Result<String, String>),
+    AskAnswer(PaneId, bool, Result<String, String>),
+    CloseAnswer,
     RenameDone,
     ZsendInput(String),
     ZsendDone,
@@ -469,6 +470,8 @@ struct AskAi {
     pane: PaneId,
     text: String,
     busy: bool,
+    /// A question to answer in words, not a command to type.
+    question: bool,
 }
 
 struct Rename {
@@ -692,6 +695,8 @@ struct App {
     /// The servers sidebar stays open (otherwise it slides out when the pointer is at the left edge).
     sidebar_pinned: bool,
     ask_ai: Option<AskAi>,
+    /// The last answer to a question, shown in a card until closed.
+    ai_answer: Option<String>,
     /// A settings switch was just pressed: run frames until its knob has arrived.
     switch_kick: bool,
     sidebar_hover: bool,
@@ -828,6 +833,7 @@ impl App {
             picker_sel: 0,
             sidebar_pinned: false,
             ask_ai: None,
+            ai_answer: None,
             switch_kick: false,
             sidebar_hover: false,
             sidebar_filter: String::new(),
@@ -1848,14 +1854,19 @@ impl App {
                 if a.busy || a.text.trim().is_empty() {
                     return Task::none();
                 }
-                let (pane, prompt) = (a.pane, a.text.trim().to_string());
-                // The first provider with a key in the vault.
-                let found = crate::ai_ask::PROVIDERS.iter().find_map(|id| {
-                    self.vault
-                        .as_ref()
-                        .and_then(|v| v.get(&term_config::ai_vault_entry(id)))
-                        .map(|k| (*id, k.to_string()))
-                });
+                let (pane, prompt, question) = (a.pane, a.text.trim().to_string(), a.question);
+                let chosen = self.settings.config.ask_ai.provider.clone();
+                let model = self.settings.config.ask_ai.model.clone();
+                // The provider named in the settings, or else the first one with a key.
+                let found = crate::ai_ask::PROVIDERS
+                    .iter()
+                    .filter(|id| chosen == "auto" || chosen == **id)
+                    .find_map(|id| {
+                        self.vault
+                            .as_ref()
+                            .and_then(|v| v.get(&term_config::ai_vault_entry(id)))
+                            .map(|k| (*id, k.to_string()))
+                    });
                 let Some((id, key)) = found else {
                     self.ask_ai = None;
                     self.notice = Some(
@@ -1866,14 +1877,24 @@ impl App {
                     );
                     return Task::none();
                 };
-                a.busy = true;
-                return Task::perform(crate::ai_ask::ask(id, key, prompt), move |r| {
-                    Msg::AskAnswer(pane, r)
-                });
+                // A model named for another provider would fail; only use it for the chosen one.
+                let model = if chosen == "auto" {
+                    String::new()
+                } else {
+                    model
+                };
+                if let Some(a) = &mut self.ask_ai {
+                    a.busy = true;
+                }
+                return Task::perform(
+                    crate::ai_ask::ask(id, model, question, key, prompt),
+                    move |r| Msg::AskAnswer(pane, question, r),
+                );
             }
-            Msg::AskAnswer(pane, result) => {
+            Msg::AskAnswer(pane, question, result) => {
                 self.ask_ai = None;
                 match result {
+                    Ok(text) if question => self.ai_answer = Some(text),
                     // Typed at the prompt, not run: you read it and press Enter.
                     Ok(cmd) => self.send(pane, cmd.as_bytes()),
                     Err(e) => {
@@ -1881,6 +1902,7 @@ impl App {
                     }
                 }
             }
+            Msg::CloseAnswer => self.ai_answer = None,
             Msg::RenameInput(t) => {
                 if let Some(r) = &mut self.rename {
                     r.text = t;
@@ -2290,6 +2312,7 @@ impl App {
                     self.search = None;
                     self.rename = None;
                     self.ask_ai = None;
+                    self.ai_answer = None;
                     self.cancel_zsend();
                     self.profile_menu = false;
                     self.tab_menu = None;
@@ -3221,6 +3244,11 @@ impl App {
             hint: "ai.ask".into(),
             action: palette::Action::AskAi,
         });
+        items.push(palette::Item {
+            title: "Ask AI a question".into(),
+            hint: "ai.question".into(),
+            action: palette::Action::AskAiQuestion,
+        });
         for (i, plugin) in self.plugins.iter().enumerate() {
             for c in plugin.commands() {
                 items.push(palette::Item {
@@ -3262,17 +3290,8 @@ impl App {
                 self.send_to_agent(agent);
                 Task::none()
             }
-            palette::Action::AskAi => {
-                if let Some(pane) = self.workspace.active_pane() {
-                    self.ask_ai = Some(AskAi {
-                        pane,
-                        text: String::new(),
-                        busy: false,
-                    });
-                    return iced::widget::operation::focus(iced::widget::Id::new("ask-ai"));
-                }
-                Task::none()
-            }
+            palette::Action::AskAi => self.open_ask(false),
+            palette::Action::AskAiQuestion => self.open_ask(true),
             palette::Action::SampleServers => {
                 self.add_sample_servers();
                 Task::none()
@@ -3282,6 +3301,20 @@ impl App {
                 Task::none()
             }
         }
+    }
+
+    /// Opens the box of "Ask AI" for the active pane.
+    fn open_ask(&mut self, question: bool) -> Task<Msg> {
+        if let Some(pane) = self.workspace.active_pane() {
+            self.ask_ai = Some(AskAi {
+                pane,
+                text: String::new(),
+                busy: false,
+                question,
+            });
+            return iced::widget::operation::focus(iced::widget::Id::new("ask-ai"));
+        }
+        Task::none()
     }
 
     /// Adds the sample servers the first time only (see the marker file).
@@ -4355,6 +4388,9 @@ impl App {
         }
         if let Some(a) = &self.ask_ai {
             layers.push(ask_bar(a));
+        }
+        if let Some(t) = &self.ai_answer {
+            layers.push(answer_card(t));
         }
         if let Some(p) = &self.pending_paste {
             layers.push(paste_dialog(p));
@@ -6097,6 +6133,35 @@ fn zsend_bar(typed: &str) -> Element<'_, Msg> {
     .padding(8)
     .style(crate::tokens::raised);
     container(bar)
+        .width(Fill)
+        .padding([TAB_BAR + 8.0, 12.0])
+        .center_x(Fill)
+        .align_top(Fill)
+        .into()
+}
+
+fn answer_card(answer: &str) -> Element<'_, Msg> {
+    let card = container(
+        column![
+            row![
+                icon(Icon::Agent, 13.0).color(MUTED),
+                text("").width(Fill),
+                button(icon(Icon::Close, 10.0).center())
+                    .padding(5)
+                    .style(button::text)
+                    .on_press(Msg::CloseAnswer),
+            ]
+            .align_y(iced::Center),
+            iced::widget::scrollable(text(answer.to_string()).size(14).width(Fill))
+                .height(Length::Shrink),
+        ]
+        .spacing(6),
+    )
+    .padding(14)
+    .width(520)
+    .max_height(420)
+    .style(crate::tokens::raised);
+    container(card)
         .width(Fill)
         .padding([TAB_BAR + 8.0, 12.0])
         .center_x(Fill)

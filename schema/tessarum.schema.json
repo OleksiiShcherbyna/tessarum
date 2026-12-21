@@ -34,6 +34,14 @@
         "theme_mode": "system"
       }
     },
+    "ask_ai": {
+      "description": "Which model answers \"Ask AI\" in the command palette.",
+      "$ref": "#/$defs/AskAi",
+      "default": {
+        "model": "",
+        "provider": "auto"
+      }
+    },
     "default_profile": {
       "description": "Profile used by the \"new tab\" shortcut.",
       "type": "string",
@@ -329,6 +337,23 @@
           "description": "Which scheme set to use: `system` (follow the system), `dark` (always `scheme`) or `light`\n(always `scheme_light`, or `scheme` when that is empty).",
           "type": "string",
           "default": "system"
+        }
+      },
+      "additionalProperties": false
+    },
+    "AskAi": {
+      "description": "The model behind \"Ask AI\".",
+      "type": "object",
+      "properties": {
+        "model": {
+          "description": "Model name. Empty: a sensible default for the provider (for OpenRouter a free one).",
+          "type": "string",
+          "default": ""
+        },
+        "provider": {
+          "description": "`auto` (the first provider that has a key in the vault) or a provider id: `anthropic`,\n`openai`, `openrouter`.",
+          "type": "string",
+          "default": "auto"
         }
       },
       "additionalProperties": false

@@ -220,6 +220,8 @@ pub enum Msg {
     HotkeyOff(String),
     /// Back to the built-in shortcut.
     HotkeyReset(String),
+    AskProvider(String),
+    AskModel(String),
     /// Open one of the project's web pages in the browser.
     OpenUrl(String),
     /// Typing the name of a new group.
@@ -411,6 +413,8 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
             }
             config.keys.insert(id.clone(), spec.clone());
         }
+        Msg::AskProvider(p) => config.ask_ai.provider = p.clone(),
+        Msg::AskModel(m) => config.ask_ai.model = m.clone(),
         Msg::GroupAdd => {}
         Msg::GroupDelete(name) => {
             config.groups.retain(|g| g != name);
@@ -1168,7 +1172,9 @@ pub fn view<'a>(
                 .color(crate::tokens::WARNING),
         );
     }
-    let content = content.push(page).max_width(720);
+    let content = content
+        .push(container(page).padding(iced::Padding::ZERO.top(18)))
+        .max_width(720);
     let body: Element<'a, Msg> = if state.section == Section::ConfigFile {
         content.height(Fill).into()
     } else {
@@ -2097,6 +2103,28 @@ fn page_for<'a>(
                 .width(Fill)
                 .style(kit::card_raised),
             );
+            col = col.push(group("Ask AI"));
+            col = col.push(setting(
+                fg,
+                "Provider",
+                "Which key answers a question or a command asked from the palette. Auto takes the first one with a key.",
+                pick_list(
+                    std::iter::once("auto".to_string())
+                        .chain(crate::ai_ask::PROVIDERS.iter().map(|p| p.to_string()))
+                        .collect::<Vec<_>>(),
+                    Some(config.ask_ai.provider.clone()),
+                    Msg::AskProvider,
+                )
+                .width(160),
+            ));
+            col = col.push(setting(
+                fg,
+                "Model",
+                "Empty uses a default for the provider. OpenRouter lists free models; their names end in :free.",
+                text_input("default", &config.ask_ai.model)
+                    .on_input(Msg::AskModel)
+                    .width(260),
+            ));
             col = col.push(group("Agents"));
             if extras.agents.is_empty() {
                 col = col.push(

@@ -276,6 +276,24 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Press the keys…", "Нажмите клавиши…", "Натисніть клавіші…"),
     ("Add…", "Добавить…", "Додати…"),
     ("Reset", "Сбросить", "Скинути"),
+    (
+        "Ask AI a question",
+        "Задать вопрос ИИ",
+        "Поставити питання ШІ",
+    ),
+    ("Ask AI", "Вопрос ИИ", "Питання до ШІ"),
+    ("Provider", "Провайдер", "Провайдер"),
+    ("Model", "Модель", "Модель"),
+    (
+        "Which key answers a question or a command asked from the palette. Auto takes the first one with a key.",
+        "Чей ключ отвечает на вопросы и команды из палитры. Auto берёт первый, у которого есть ключ.",
+        "Чий ключ відповідає на питання й команди з палітри. Auto бере перший, у якого є ключ.",
+    ),
+    (
+        "Empty uses a default for the provider. OpenRouter lists free models; their names end in :free.",
+        "Пусто: модель по умолчанию. У OpenRouter есть бесплатные модели, их названия оканчиваются на :free.",
+        "Порожньо: модель за замовчуванням. В OpenRouter є безкоштовні моделі, їхні назви закінчуються на :free.",
+    ),
     ("Asking…", "Спрашиваю…", "Питаю…"),
     (
         "Describe what you want to do",

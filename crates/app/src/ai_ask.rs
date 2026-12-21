@@ -11,7 +11,19 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// Providers that can answer, in the order they are tried.
-pub const PROVIDERS: [&str; 2] = ["anthropic", "openai"];
+pub const PROVIDERS: [&str; 3] = ["anthropic", "openai", "openrouter"];
+
+/// The model used when the settings name none.
+pub fn default_model(provider: &str) -> &'static str {
+    match provider {
+        "anthropic" => "claude-haiku-5-5",
+        "openrouter" => "meta-llama/llama-3.3-70b-instruct:free",
+        _ => "gpt-4o-mini",
+    }
+}
+
+const QUESTION: &str = "Answer the question briefly and exactly, in the language it is asked in. \
+Plain text, no markdown headings; short lines. If a command helps, show it on its own line.";
 
 const SYSTEM: &str = "You turn a request into exactly one shell command for the given system. \
 Reply with the command only: no explanation, no markdown, no code fence. If it cannot be done \
@@ -21,28 +33,34 @@ with one command, join steps with && . Prefer safe, non-destructive forms.";
 type Request = (&'static str, Vec<(&'static str, &'static str)>, String);
 
 /// What the model is asked, as JSON, and the path and extra header the provider wants.
-fn request(provider: &str, prompt: &str) -> Option<Request> {
+fn request(provider: &str, model: &str, question: bool, prompt: &str) -> Option<Request> {
+    let system = if question { QUESTION } else { SYSTEM };
+    let max = if question { 700 } else { 300 };
     let user = format!("System: {}\nRequest: {prompt}", std::env::consts::OS);
     match provider {
         "anthropic" => Some((
             "/v1/messages",
             vec![("anthropic-version", "2023-06-01")],
             serde_json::json!({
-                "model": "claude-haiku-5-5",
-                "max_tokens": 300,
-                "system": SYSTEM,
+                "model": model,
+                "max_tokens": max,
+                "system": system,
                 "messages": [{"role": "user", "content": user}],
             })
             .to_string(),
         )),
-        "openai" => Some((
-            "/v1/chat/completions",
+        "openai" | "openrouter" => Some((
+            if provider == "openai" {
+                "/v1/chat/completions"
+            } else {
+                "/api/v1/chat/completions"
+            },
             vec![],
             serde_json::json!({
-                "model": "gpt-4o-mini",
-                "max_tokens": 300,
+                "model": model,
+                "max_tokens": max,
                 "messages": [
-                    {"role": "system", "content": SYSTEM},
+                    {"role": "system", "content": system},
                     {"role": "user", "content": user},
                 ],
             })
@@ -53,9 +71,21 @@ fn request(provider: &str, prompt: &str) -> Option<Request> {
 }
 
 /// Asks `provider` (one of [`PROVIDERS`]) for a command. `key` is the stored API key.
-pub async fn ask(provider: &str, key: String, prompt: String) -> Result<String, String> {
+pub async fn ask(
+    provider: &str,
+    model: String,
+    question: bool,
+    key: String,
+    prompt: String,
+) -> Result<String, String> {
+    let model = if model.trim().is_empty() {
+        default_model(provider).to_string()
+    } else {
+        model.trim().to_string()
+    };
     let info = term_config::provider(provider).ok_or("unknown provider")?;
-    let (path, extra, body) = request(provider, &prompt).ok_or("unknown provider")?;
+    let (path, extra, body) =
+        request(provider, &model, question, &prompt).ok_or("unknown provider")?;
     let token = term_aigate::new_token().map_err(|_| "no randomness".to_string())?;
     let header = match info.header {
         term_config::KeyHeader::XApiKey => term_aigate::KeyHeader::XApiKey,
@@ -103,6 +133,14 @@ pub async fn ask(provider: &str, key: String, prompt: String) -> Result<String, 
         _ => json["choices"][0]["message"]["content"].as_str(),
     }
     .ok_or("the answer had no text")?;
+    if question {
+        let t = text.trim();
+        return if t.is_empty() {
+            Err("the answer was empty".to_string())
+        } else {
+            Ok(t.to_string())
+        };
+    }
     clean(text).ok_or_else(|| "the answer was empty".to_string())
 }
 

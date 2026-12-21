@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- OpenRouter is a provider next to Anthropic and OpenAI: one key, many models, some free (names ending in `:free`). The AI agents page has an Ask AI group to choose the provider and model.
+- Ask AI a question (command palette): the answer is shown in a card; Ask AI for a command still types the command at the prompt.
+- Every settings page now has room under the title line instead of starting right against it.
 - Ask AI for a command (command palette): describe what you want in a few words and the answer is typed at your prompt, not run, so you read it and press Enter. It uses the first provider with a key in the vault (Anthropic, then OpenAI) through the same gate as the remote agents; only your description and the name of the operating system are sent.
 - The profile picker (new tab menu) is smaller and tighter: a narrower window, a slimmer search field in the same style as the other inputs, denser rows.
 - Profiles: you can make groups (a name and Add group), open a new connection of any kind inside a group, and delete a group (its connections move to the top level). Empty groups are kept in the `groups` list of the settings file.

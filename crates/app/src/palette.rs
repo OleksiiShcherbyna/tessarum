@@ -14,6 +14,7 @@ pub enum Action {
     /// Add six made-up SSH servers in the group Devops, to try the sidebar with.
     SampleServers,
     AskAi,
+    AskAiQuestion,
     Plugin {
         plugin: usize,
         command: String,

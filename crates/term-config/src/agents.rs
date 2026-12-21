@@ -74,6 +74,15 @@ pub const PROVIDERS: &[Provider] = &[
         base_path: "",
         header: KeyHeader::XGoogApiKey,
     },
+    Provider {
+        id: "openrouter",
+        name: "OpenRouter (many models, some free)",
+        key_env: "OPENROUTER_API_KEY",
+        base_env: "OPENROUTER_BASE_URL",
+        upstream_host: "openrouter.ai",
+        base_path: "/api/v1",
+        header: KeyHeader::Bearer,
+    },
 ];
 
 /// The provider with this id.
