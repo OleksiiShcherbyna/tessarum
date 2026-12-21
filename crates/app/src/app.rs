@@ -4105,7 +4105,7 @@ impl App {
                 let total = p.total.load(std::sync::atomic::Ordering::Relaxed);
                 let percent = (done * 100).checked_div(total).unwrap_or(0);
                 lines.push(format!(
-                    "ZMODEM {name}: {} of {} KiB ({percent}%)",
+                    "Transfer {name}: {} of {} KiB ({percent}%)",
                     done / 1024,
                     total / 1024
                 ));
@@ -5518,7 +5518,7 @@ fn zsend_bar(typed: &str) -> Element<'_, Msg> {
     let bar = container(
         row![
             text(crate::i18n::tr(
-                "The other side waits for files (ZMODEM). Paths, separated by ;"
+                "The other side waits for files (ZMODEM or trz). Paths, separated by ;"
             ))
             .size(13),
             text_input("~/file.zip; /tmp/notes.txt", typed)

@@ -716,7 +716,7 @@
           "default": " ()[]{}'\""
         },
         "zmodem": {
-          "description": "Receive files that a program on the far side sends with ZMODEM (`sz`) into the Downloads\nfolder.",
+          "description": "Receive files that a program on the far side sends with ZMODEM (`sz`) or `tsz` into the Downloads\nfolder.",
           "type": "boolean",
           "default": true
         }

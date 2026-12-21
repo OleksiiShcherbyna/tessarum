@@ -198,7 +198,7 @@ pub struct Terminal {
     pub trim_paste: bool,
     /// Turn line breaks in pasted text into spaces.
     pub paste_newlines_as_spaces: bool,
-    /// Receive files that a program on the far side sends with ZMODEM (`sz`) into the Downloads
+    /// Receive files that a program on the far side sends with ZMODEM (`sz`) or `tsz` into the Downloads
     /// folder.
     pub zmodem: bool,
     /// Space between the window edge and the text of a pane, in points (0 to 48).

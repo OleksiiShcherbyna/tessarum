@@ -100,6 +100,16 @@ impl Wire for TransportWire {
     }
 }
 
+impl term_trzsz::Wire for TransportWire {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(buf)
+    }
+
+    fn write_all(&mut self, data: &[u8]) -> std::io::Result<()> {
+        self.0.write_all(data)
+    }
+}
+
 /// What the UI hands the reader thread while a transfer waits for files.
 enum SendAnswer {
     Files(Vec<std::path::PathBuf>),
@@ -237,6 +247,69 @@ fn run_zmodem(
     ended
 }
 
+/// Runs one trz/tsz transfer on the reader thread, like [`run_zmodem`]. Returns true when the
+/// connection ended during it.
+fn run_trzsz(
+    transport: &Arc<dyn Transport>,
+    found: &term_trzsz::Found,
+    dir: &std::path::Path,
+    slot: &Mutex<Option<Arc<Progress>>>,
+    answers: &Receiver<SendAnswer>,
+    events: &SyncSender<SessionEvent>,
+) -> bool {
+    let progress = Progress::new();
+    if let Ok(mut s) = slot.lock() {
+        *s = Some(Arc::clone(&progress));
+    }
+    while answers.try_recv().is_ok() {}
+    let mut wire = TransportWire(Arc::clone(transport));
+    let result = if found.directory {
+        // Say so to the far side, which then explains it on its own screen.
+        let _ = events.send(SessionEvent::Zmodem(ZmodemEvent::Receiving));
+        term_trzsz::send(&mut wire, &found.transfer, &[], &progress)
+            .map(|()| "Directories are not supported".to_string())
+    } else {
+        match found.direction {
+            term_trzsz::Direction::Receive => {
+                let _ = events.send(SessionEvent::Zmodem(ZmodemEvent::Receiving));
+                term_trzsz::receive(&mut wire, &found.transfer, dir, &progress).map(|saved| {
+                    match saved.as_slice() {
+                        [] => "Nothing was received".to_string(),
+                        [one] => format!("Received {}", one.display()),
+                        many => format!("Received {} files into {}", many.len(), dir.display()),
+                    }
+                })
+            }
+            term_trzsz::Direction::Send => {
+                let _ = events.send(SessionEvent::Zmodem(ZmodemEvent::SendWanted));
+                match answers.recv_timeout(SEND_WAIT) {
+                    Ok(SendAnswer::Files(files)) if !files.is_empty() => {
+                        let _ = events.send(SessionEvent::Zmodem(ZmodemEvent::Sending));
+                        term_trzsz::send(&mut wire, &found.transfer, &files, &progress)
+                            .map(|()| format!("Sent {} file(s)", files.len()))
+                    }
+                    Err(RecvTimeoutError::Disconnected) => Err(term_trzsz::Error::Disconnected),
+                    _ => {
+                        // Tell the far side we give up: it reads this as a stop.
+                        let _ = transport.write_all(b"#fail:eJxzTs7PLQAADeQDJg==\n");
+                        Err(term_trzsz::Error::Cancelled)
+                    }
+                }
+            }
+        }
+    };
+    if let Ok(mut s) = slot.lock() {
+        *s = None;
+    }
+    let ended = matches!(result, Err(term_trzsz::Error::Disconnected));
+    let text = match result {
+        Ok(text) => text,
+        Err(e) => format!("Transfer stopped: {e}"),
+    };
+    let _ = events.send(SessionEvent::Zmodem(ZmodemEvent::Finished(text)));
+    ended
+}
+
 /// A terminal session. Dropping it closes the connection (kills a local process).
 pub struct Session {
     term: Arc<Mutex<Term<Listener>>>,
@@ -303,6 +376,7 @@ impl Session {
                 let mut parser: Processor = Processor::new();
                 let mut buf = vec![0u8; 64 * 1024];
                 let mut detector = zmodem_dir.as_ref().map(|_| Detector::new());
+                let mut trz_detector = zmodem_dir.as_ref().map(|_| term_trzsz::Detector::new());
                 let mut scanner = crate::progress::Scanner::new();
                 let mut keeper = crate::keep::KeepScrollback::new();
                 loop {
@@ -320,6 +394,14 @@ impl Session {
                                 shown = f.screen_end.min(n);
                                 found = Some(f);
                             }
+                            let mut trz_found = None;
+                            if found.is_none()
+                                && let Some(d) = trz_detector.as_mut()
+                                && let Some(f) = d.feed(&buf[..n])
+                            {
+                                shown = f.screen_end.min(n);
+                                trz_found = Some(f);
+                            }
                             let Ok(mut term) = reader_term.lock() else {
                                 break;
                             };
@@ -335,6 +417,22 @@ impl Session {
                             }
                             drop(term);
                             let _ = tx.try_send(SessionEvent::Wakeup);
+                            if let (Some(f), Some(dir)) = (trz_found, zmodem_dir.as_ref()) {
+                                let ended = run_trzsz(
+                                    &reader_transport,
+                                    &f,
+                                    dir,
+                                    &reader_zmodem,
+                                    &answer_rx,
+                                    &tx,
+                                );
+                                if let Some(d) = trz_detector.as_mut() {
+                                    *d = term_trzsz::Detector::new();
+                                }
+                                if ended {
+                                    break;
+                                }
+                            }
                             if let (Some(f), Some(dir)) = (found, zmodem_dir.as_ref()) {
                                 let ended = run_zmodem(
                                     &reader_transport,

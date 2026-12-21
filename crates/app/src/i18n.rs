@@ -504,9 +504,9 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Передача файлів у сесії (trzsz)",
     ),
     (
-        "Send and receive files through the terminal with trz and tsz.",
-        "Отправка и приём файлов через терминал командами trz и tsz.",
-        "Надсилання й приймання файлів через термінал командами trz і tsz.",
+        "trz and tsz send files through the terminal, also in tmux and over SSH. Not directories.",
+        "trz и tsz передают файлы через терминал, в том числе в tmux и по SSH. Папки пока нет.",
+        "trz і tsz передають файли через термінал, зокрема в tmux і по SSH. Тек поки немає.",
     ),
     (
         "Connect all at start",
@@ -550,9 +550,9 @@ const TABLE: &[(&str, &str, &str)] = &[
     ),
     ("Find in scrollback", "Найти в истории", "Знайти в історії"),
     (
-        "The other side waits for files (ZMODEM). Paths, separated by ;",
-        "Другая сторона ждёт файлы (ZMODEM). Пути через ;",
-        "Інша сторона чекає файли (ZMODEM). Шляхи через ;",
+        "The other side waits for files (ZMODEM or trz). Paths, separated by ;",
+        "Другая сторона ждёт файлы (ZMODEM или trz). Пути через ;",
+        "Інша сторона чекає файли (ZMODEM або trz). Шляхи через ;",
     ),
     ("Tab name", "Имя вкладки", "Назва вкладки"),
     (

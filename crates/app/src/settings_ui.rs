@@ -724,8 +724,8 @@ const CATALOG: [(&str, &str, &str); 26] = [
     ),
     (
         "File transfer in the session (trzsz)",
-        "Send and receive files through the terminal with trz and tsz.",
-        "soon",
+        "trz and tsz send files through the terminal, also in tmux and over SSH. Not directories.",
+        "built",
     ),
     (
         "Connect all at start",

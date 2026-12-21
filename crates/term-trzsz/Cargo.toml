@@ -1,0 +1,19 @@
+[package]
+name = "term-trzsz"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Tessarum: the terminal side of the trz/tsz file transfer, which works through tmux and SSH"
+
+[lints]
+workspace = true
+
+[dependencies]
+term-zmodem.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+flate2 = "1"
+data-encoding = "2"
+md5 = "0.8"

@@ -5795,7 +5795,9 @@ dependencies = [
  "portable-pty",
  "regex",
  "sysinfo",
+ "tempfile",
  "term-api",
+ "term-trzsz",
  "term-zmodem",
  "thiserror 2.0.21",
  "toml",
@@ -5872,6 +5874,18 @@ dependencies = [
  "term-api",
  "term-core",
  "tracing",
+]
+
+[[package]]
+name = "term-trzsz"
+version = "0.0.1"
+dependencies = [
+ "data-encoding",
+ "flate2",
+ "md5",
+ "serde_json",
+ "term-zmodem",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
