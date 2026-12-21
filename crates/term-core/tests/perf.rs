@@ -5,6 +5,8 @@
 
 use std::time::{Duration, Instant};
 
+use std::sync::Arc;
+
 use term_core::{Session, SessionConfig, SessionEvent};
 
 fn sh(script: &str, cols: u16, rows: u16, scrollback: usize) -> Session {
@@ -136,6 +138,77 @@ fn big_files_through_a_session() {
         for _ in 0..3 {
             let started = Instant::now();
             let s = sh(&format!("cat {path}"), 130, 34, 100_000);
+            wait_exit(&s, Duration::from_secs(120));
+            best = best.min(started.elapsed().as_secs_f64());
+        }
+        println!(
+            "{name:<10} {mb:.0} MB in {best:.2} s = {:.0} MB/s",
+            mb / best
+        );
+    }
+}
+
+/// A connection that hands out its data a little at a time, like a pseudo-terminal does.
+struct Drip {
+    data: std::sync::Mutex<(Vec<u8>, usize)>,
+    piece: usize,
+}
+
+impl term_api::Transport for Drip {
+    fn read(&self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let mut g = self.data.lock().expect("lock");
+        let (data, at) = &mut *g;
+        let n = self.piece.min(buf.len()).min(data.len() - *at);
+        buf[..n].copy_from_slice(&data[*at..*at + n]);
+        *at += n;
+        Ok(n)
+    }
+    fn write_all(&self, _: &[u8]) -> std::io::Result<()> {
+        Ok(())
+    }
+    fn resize(&self, _: u16, _: u16) -> std::io::Result<()> {
+        Ok(())
+    }
+    fn close(&self) {}
+}
+
+#[test]
+#[ignore = "measurement; needs STREAMS=<dir with files named ascii, sgr, truecolor, unicode, seq>"]
+fn big_files_in_small_pieces_like_a_mac_pty() {
+    let Ok(dir) = std::env::var("STREAMS") else {
+        return;
+    };
+    for name in ["ascii", "sgr", "truecolor", "unicode", "seq"] {
+        let raw = std::fs::read(format!("{dir}/{name}")).expect("read");
+        // A pseudo-terminal turns line feeds into carriage return and line feed.
+        let mut data = Vec::with_capacity(raw.len() * 11 / 10);
+        for b in raw {
+            if b == b'\n' {
+                data.push(b'\r');
+            }
+            data.push(b);
+        }
+        let mb = data.len() as f64 / 1e6;
+        let mut best = f64::MAX;
+        for _ in 0..3 {
+            let t = Arc::new(Drip {
+                data: std::sync::Mutex::new((data.clone(), 0)),
+                piece: std::env::var("PIECE")
+                    .ok()
+                    .and_then(|p| p.parse().ok())
+                    .unwrap_or(1024),
+            });
+            let started = Instant::now();
+            let s = Session::with_transport(
+                t,
+                &SessionConfig {
+                    cols: 111,
+                    rows: 28,
+                    scrollback: 100_000,
+                    ..SessionConfig::default()
+                },
+            )
+            .expect("session");
             wait_exit(&s, Duration::from_secs(120));
             best = best.min(started.elapsed().as_secs_f64());
         }

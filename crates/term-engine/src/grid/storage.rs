@@ -6,7 +6,7 @@ use std::ops::{Index, IndexMut};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-use super::Row;
+use super::{GridCell, Row};
 use crate::index::Line;
 
 /// Maximum number of buffered lines outside of the grid for performance optimization.
@@ -62,7 +62,7 @@ impl<T: PartialEq> PartialEq for Storage<T> {
     }
 }
 
-impl<T> Storage<T> {
+impl<T: GridCell> Storage<T> {
     #[inline]
     pub fn with_capacity(visible_lines: usize, columns: usize) -> Storage<T>
     where
@@ -166,6 +166,13 @@ impl<T> Storage<T> {
             .sum()
     }
 
+    /// Cells the rows in use have room for.
+    pub fn stored_capacity(&self) -> usize {
+        (0..self.len)
+            .map(|i| self.inner[(self.zero + i) % self.inner.len()].capacity())
+            .sum()
+    }
+
     /// Gives every row, spare ones included, `columns` cells again.
     pub fn expand_all(&mut self, columns: usize)
     where
@@ -204,28 +211,9 @@ impl<T> Storage<T> {
     /// instructions. This implementation achieves the swap in only 8 movups
     /// instructions.
     pub fn swap(&mut self, a: Line, b: Line) {
-        debug_assert_eq!(mem::size_of::<Row<T>>(), mem::size_of::<usize>() * 4);
-
         let a = self.compute_index(a);
         let b = self.compute_index(b);
-
-        unsafe {
-            // Cast to a qword array to opt out of copy restrictions and avoid
-            // drop hazards. Byte array is no good here since for whatever
-            // reason LLVM won't optimized it.
-            let a_ptr = self.inner.as_mut_ptr().add(a) as *mut MaybeUninit<usize>;
-            let b_ptr = self.inner.as_mut_ptr().add(b) as *mut MaybeUninit<usize>;
-
-            // Copy 1 qword at a time.
-            //
-            // The optimizer unrolls this loop and vectorizes it.
-            let mut tmp: MaybeUninit<usize>;
-            for i in 0..4 {
-                tmp = *a_ptr.offset(i);
-                *a_ptr.offset(i) = *b_ptr.offset(i);
-                *b_ptr.offset(i) = tmp;
-            }
-        }
+        self.inner.swap(a, b);
     }
 
     /// Rotate the grid, moving all lines up/down in history.
@@ -302,7 +290,7 @@ impl<T> Storage<T> {
     }
 }
 
-impl<T> Index<Line> for Storage<T> {
+impl<T: GridCell> Index<Line> for Storage<T> {
     type Output = Row<T>;
 
     #[inline]
@@ -312,7 +300,7 @@ impl<T> Index<Line> for Storage<T> {
     }
 }
 
-impl<T> IndexMut<Line> for Storage<T> {
+impl<T: GridCell> IndexMut<Line> for Storage<T> {
     #[inline]
     fn index_mut(&mut self, index: Line) -> &mut Self::Output {
         let index = self.compute_index(index);

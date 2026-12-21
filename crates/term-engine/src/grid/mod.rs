@@ -37,6 +37,16 @@ pub trait GridCell: Sized + Clone + Default + 'static {
     /// Is this exactly the untouched cell (stricter than `is_empty`)?
     fn is_blank(&self) -> bool;
 
+    /// The shared cell for a plain character of a text line (default colours, no marks).
+    fn plain(_cp: u16) -> &'static Self {
+        Self::blank()
+    }
+
+    /// The code point, when this cell is a plain character that [`plain`](Self::plain) knows.
+    fn to_plain(&self) -> Option<u16> {
+        None
+    }
+
     /// Copies `src` to the end of `dst`.
     #[inline]
     fn extend_copy(dst: &mut Vec<Self>, src: &[Self]) {
@@ -195,9 +205,24 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
         Row::hand_over_and_fill(top, rest, columns, fill);
     }
 
+    /// Like [`push_history_with`](Self::push_history_with), for a line of plain text.
+    pub fn push_history_text(&mut self, text: Box<[u16]>) {
+        self.increase_scroll_limit(1);
+        self.raw.rotate(-1);
+        let columns = self.columns;
+        let bottom = Line(self.lines as i32 - 1);
+        let (top, rest) = self.raw.pair_mut(Line(-1), bottom);
+        Row::hand_over_text(top, rest, columns, text);
+    }
+
     /// Turns the compact storage of history lines on or off (on by default; for tests).
     pub fn set_compact_history(&mut self, on: bool) {
         self.compact = on;
+    }
+
+    /// How many cells the lines have room for (for tests and measurements).
+    pub fn stored_capacity(&self) -> usize {
+        self.raw.stored_capacity()
     }
 
     /// How many cells the history holds (for tests and measurements).
@@ -428,7 +453,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
     }
 }
 
-impl<T> Grid<T> {
+impl<T: GridCell> Grid<T> {
     /// Reset a visible region within the grid.
     pub fn reset_region<D, R: RangeBounds<Line>>(&mut self, bounds: R)
     where
@@ -538,7 +563,7 @@ impl<T: PartialEq> PartialEq for Grid<T> {
     }
 }
 
-impl<T> Index<Line> for Grid<T> {
+impl<T: GridCell> Index<Line> for Grid<T> {
     type Output = Row<T>;
 
     #[inline]
@@ -547,7 +572,7 @@ impl<T> Index<Line> for Grid<T> {
     }
 }
 
-impl<T> IndexMut<Line> for Grid<T> {
+impl<T: GridCell> IndexMut<Line> for Grid<T> {
     #[inline]
     fn index_mut(&mut self, index: Line) -> &mut Row<T> {
         &mut self.raw[index]
@@ -606,7 +631,7 @@ pub trait Dimensions {
     }
 }
 
-impl<G> Dimensions for Grid<G> {
+impl<G: GridCell> Dimensions for Grid<G> {
     #[inline]
     fn total_lines(&self) -> usize {
         self.raw.len()

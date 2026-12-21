@@ -17,6 +17,12 @@ use crate::term::cell::ResetDiscriminant;
 pub struct Row<T> {
     inner: Vec<T>,
 
+    /// A line of the history that holds nothing but plain text (default colours, no marks) is
+    /// kept as its code points only, 2 bytes a cell instead of 24; `inner` is empty then. Reading
+    /// a cell gives a shared one from a table; writing, or asking for a slice of cells, turns the
+    /// row back into ordinary cells first.
+    text: Option<Box<[u16]>>,
+
     /// Maximum number of occupied entries.
     ///
     /// This is the upper bound on the number of elements in the row, which have been modified
@@ -26,11 +32,11 @@ pub struct Row<T> {
 
 impl<T: PartialEq> PartialEq for Row<T> {
     fn eq(&self, other: &Self) -> bool {
-        self.inner == other.inner
+        self.inner == other.inner && self.text == other.text
     }
 }
 
-impl<T: Default> Row<T> {
+impl<T: GridCell> Row<T> {
     /// Create a new terminal row.
     ///
     /// Ideally the `template` should be `Copy` in all performance sensitive scenarios.
@@ -52,12 +58,20 @@ impl<T: Default> Row<T> {
             inner.set_len(columns);
         }
 
-        Row { inner, occ: 0 }
+        Row {
+            inner,
+            text: None,
+            occ: 0,
+        }
     }
 
     /// Increase the number of columns in the row.
     #[inline]
-    pub fn grow(&mut self, columns: usize) {
+    pub fn grow(&mut self, columns: usize)
+    where
+        T: GridCell,
+    {
+        self.materialize();
         if self.inner.len() >= columns {
             return;
         }
@@ -75,6 +89,7 @@ impl<T: Default> Row<T> {
     where
         T: GridCell,
     {
+        self.materialize();
         if self.inner.len() <= columns {
             return None;
         }
@@ -103,6 +118,7 @@ impl<T: Default> Row<T> {
         T: ResetDiscriminant<D> + GridCell,
         D: PartialEq,
     {
+        self.materialize();
         debug_assert!(!self.inner.is_empty());
 
         // Mark all cells as dirty if template cell changed.
@@ -121,6 +137,15 @@ impl<T: Default> Row<T> {
 }
 
 impl<T: GridCell + Clone + Default> Row<T> {
+    /// A short line must not keep the buffer of the long line that was there before: memory
+    /// would not be saved, and every new line would be written into a big cold block.
+    #[inline]
+    fn trim_capacity(v: &mut Vec<T>) {
+        if v.capacity() > v.len() * 2 + 32 {
+            v.shrink_to(v.len() + 8);
+        }
+    }
+
     /// `top` is a blank row that has just left the screen for the history and `bottom` has
     /// opened at the bottom: `bottom` gets the blank full buffer, `top` becomes the line that
     /// `fill` puts into the buffer that `bottom` had.
@@ -135,10 +160,28 @@ impl<T: GridCell + Clone + Default> Row<T> {
             top.grow(columns);
         }
         std::mem::swap(&mut top.inner, &mut bottom.inner);
+        bottom.text = None;
         bottom.occ = 0;
+        top.text = None;
         top.inner.clear();
         fill(&mut top.inner);
         top.occ = top.inner.len();
+        Self::trim_capacity(&mut top.inner);
+    }
+
+    /// Like [`hand_over_and_fill`](Self::hand_over_and_fill), for a line of plain text.
+    #[inline]
+    pub fn hand_over_text(top: &mut Row<T>, bottom: &mut Row<T>, columns: usize, text: Box<[u16]>) {
+        if top.inner.len() != columns {
+            top.grow(columns);
+        }
+        std::mem::swap(&mut top.inner, &mut bottom.inner);
+        bottom.text = None;
+        bottom.occ = 0;
+        // What `bottom` had (a small buffer, or nothing) is not needed any more.
+        top.inner = Vec::new();
+        top.occ = text.len();
+        top.text = Some(text);
     }
 
     #[cfg(test)]
@@ -155,6 +198,7 @@ impl<T: GridCell + Clone + Default> Row<T> {
     /// size either way.
     #[inline]
     pub fn swap_in_compact(top: &mut Row<T>, bottom: &mut Row<T>, columns: usize) {
+        bottom.text = None;
         let len = top.inner.len();
         // Every cell after `occ` equals the last one; the last one must be untouched.
         let hi = top.occ.min(len);
@@ -172,46 +216,99 @@ impl<T: GridCell + Clone + Default> Row<T> {
         std::mem::swap(&mut top.inner, &mut bottom.inner);
         std::mem::swap(&mut top.occ, &mut bottom.occ);
         // `bottom` now has the full buffer with the old cells; `top` has the small old buffer.
+        // A line of plain text is kept as text only.
+        let mut text: Vec<u16> = Vec::with_capacity(used);
+        let mut plain = true;
+        for c in &bottom.inner[..used] {
+            match c.to_plain() {
+                Some(cp) => text.push(cp),
+                None => {
+                    plain = false;
+                    break;
+                }
+            }
+        }
+        if plain {
+            top.inner = Vec::new();
+            top.occ = used;
+            top.text = Some(text.into_boxed_slice());
+            return;
+        }
         top.inner.clear();
         T::extend_copy(&mut top.inner, &bottom.inner[..used]);
         top.occ = used;
+        Self::trim_capacity(&mut top.inner);
     }
 }
 
 #[allow(clippy::len_without_is_empty)]
-impl<T> Row<T> {
+impl<T: GridCell> Row<T> {
+    /// The code points of a line that is kept as plain text.
+    #[inline]
+    pub fn plain_text(&self) -> Option<&[u16]> {
+        self.text.as_deref()
+    }
+
+    /// Turns a line kept as plain text back into ordinary cells.
+    #[cold]
+    pub fn materialize(&mut self) {
+        if let Some(text) = self.text.take() {
+            self.inner = text.iter().map(|cp| T::plain(*cp).clone()).collect();
+            self.occ = self.inner.len();
+        }
+    }
+
     #[inline]
     pub fn from_vec(vec: Vec<T>, occ: usize) -> Row<T> {
-        Row { inner: vec, occ }
+        Row {
+            inner: vec,
+            text: None,
+            occ,
+        }
     }
 
     #[inline]
     pub fn len(&self) -> usize {
-        self.inner.len()
+        match &self.text {
+            Some(t) => t.len(),
+            None => self.inner.len(),
+        }
+    }
+
+    /// Cells the row has room for without growing.
+    pub fn capacity(&self) -> usize {
+        match &self.text {
+            // Two bytes a cell, counted in cells of the usual size.
+            Some(t) => t.len() / 12,
+            None => self.inner.capacity(),
+        }
     }
 
     #[inline]
     pub fn last(&self) -> Option<&T> {
-        self.inner.last()
+        match &self.text {
+            Some(t) => t.last().map(|cp| T::plain(*cp)),
+            None => self.inner.last(),
+        }
     }
 
     #[inline]
     pub fn last_mut(&mut self) -> Option<&mut T> {
+        self.materialize();
         self.occ = self.inner.len();
         self.inner.last_mut()
     }
 
     #[inline]
-    pub fn append(&mut self, vec: &mut Vec<T>)
-    where
-        T: GridCell,
-    {
+    pub fn append(&mut self, vec: &mut Vec<T>) {
+        self.materialize();
         self.occ += vec.len();
         self.inner.append(vec);
     }
 
     #[inline]
     pub fn append_front(&mut self, mut vec: Vec<T>) {
+        self.materialize();
         self.occ += vec.len();
 
         vec.append(&mut self.inner);
@@ -220,15 +317,16 @@ impl<T> Row<T> {
 
     /// Check if all cells in the row are empty.
     #[inline]
-    pub fn is_clear(&self) -> bool
-    where
-        T: GridCell,
-    {
+    pub fn is_clear(&self) -> bool {
+        if let Some(t) = &self.text {
+            return t.iter().all(|cp| *cp == 0x20);
+        }
         self.inner.iter().all(GridCell::is_empty)
     }
 
     #[inline]
     pub fn front_split_off(&mut self, at: usize) -> Vec<T> {
+        self.materialize();
         self.occ = self.occ.saturating_sub(at);
 
         let mut split = self.inner.split_off(at);
@@ -237,22 +335,27 @@ impl<T> Row<T> {
     }
 }
 
-impl<'a, T> IntoIterator for &'a Row<T> {
+impl<'a, T: GridCell> IntoIterator for &'a Row<T> {
     type IntoIter = slice::Iter<'a, T>;
     type Item = &'a T;
 
     #[inline]
     fn into_iter(self) -> slice::Iter<'a, T> {
+        debug_assert!(
+            self.text.is_none(),
+            "cells of a text line cannot be iterated"
+        );
         self.inner.iter()
     }
 }
 
-impl<'a, T> IntoIterator for &'a mut Row<T> {
+impl<'a, T: GridCell> IntoIterator for &'a mut Row<T> {
     type IntoIter = slice::IterMut<'a, T>;
     type Item = &'a mut T;
 
     #[inline]
     fn into_iter(self) -> slice::IterMut<'a, T> {
+        self.materialize();
         self.occ = self.len();
         self.inner.iter_mut()
     }
@@ -264,6 +367,12 @@ impl<T: GridCell> Index<Column> for Row<T> {
     #[inline]
     fn index(&self, index: Column) -> &T {
         // A row of the history stores only its cells up to the last one with something in it.
+        if let Some(text) = &self.text {
+            return match text.get(index.0) {
+                Some(cp) => T::plain(*cp),
+                None => T::blank(),
+            };
+        }
         match self.inner.get(index.0) {
             Some(cell) => cell,
             None => T::blank(),
@@ -274,6 +383,9 @@ impl<T: GridCell> Index<Column> for Row<T> {
 impl<T: GridCell> IndexMut<Column> for Row<T> {
     #[inline]
     fn index_mut(&mut self, index: Column) -> &mut T {
+        if self.text.is_some() {
+            self.materialize();
+        }
         self.occ = max(self.occ, *index + 1);
         if index.0 >= self.inner.len() {
             // A line of the history that stores fewer cells: the cell is made real.
@@ -283,86 +395,96 @@ impl<T: GridCell> IndexMut<Column> for Row<T> {
     }
 }
 
-impl<T> Index<Range<Column>> for Row<T> {
+impl<T: GridCell> Index<Range<Column>> for Row<T> {
     type Output = [T];
 
     #[inline]
     fn index(&self, index: Range<Column>) -> &[T] {
+        debug_assert!(self.text.is_none(), "cells of a text line cannot be sliced");
         &self.inner[(index.start.0)..(index.end.0)]
     }
 }
 
-impl<T> IndexMut<Range<Column>> for Row<T> {
+impl<T: GridCell> IndexMut<Range<Column>> for Row<T> {
     #[inline]
     fn index_mut(&mut self, index: Range<Column>) -> &mut [T] {
+        self.materialize();
         self.occ = max(self.occ, *index.end);
         &mut self.inner[(index.start.0)..(index.end.0)]
     }
 }
 
-impl<T> Index<RangeTo<Column>> for Row<T> {
+impl<T: GridCell> Index<RangeTo<Column>> for Row<T> {
     type Output = [T];
 
     #[inline]
     fn index(&self, index: RangeTo<Column>) -> &[T] {
+        debug_assert!(self.text.is_none(), "cells of a text line cannot be sliced");
         &self.inner[..(index.end.0)]
     }
 }
 
-impl<T> IndexMut<RangeTo<Column>> for Row<T> {
+impl<T: GridCell> IndexMut<RangeTo<Column>> for Row<T> {
     #[inline]
     fn index_mut(&mut self, index: RangeTo<Column>) -> &mut [T] {
+        self.materialize();
         self.occ = max(self.occ, *index.end);
         &mut self.inner[..(index.end.0)]
     }
 }
 
-impl<T> Index<RangeFrom<Column>> for Row<T> {
+impl<T: GridCell> Index<RangeFrom<Column>> for Row<T> {
     type Output = [T];
 
     #[inline]
     fn index(&self, index: RangeFrom<Column>) -> &[T] {
+        debug_assert!(self.text.is_none(), "cells of a text line cannot be sliced");
         &self.inner[(index.start.0)..]
     }
 }
 
-impl<T> IndexMut<RangeFrom<Column>> for Row<T> {
+impl<T: GridCell> IndexMut<RangeFrom<Column>> for Row<T> {
     #[inline]
     fn index_mut(&mut self, index: RangeFrom<Column>) -> &mut [T] {
+        self.materialize();
         self.occ = self.len();
         &mut self.inner[(index.start.0)..]
     }
 }
 
-impl<T> Index<RangeFull> for Row<T> {
+impl<T: GridCell> Index<RangeFull> for Row<T> {
     type Output = [T];
 
     #[inline]
     fn index(&self, _: RangeFull) -> &[T] {
+        debug_assert!(self.text.is_none(), "cells of a text line cannot be sliced");
         &self.inner[..]
     }
 }
 
-impl<T> IndexMut<RangeFull> for Row<T> {
+impl<T: GridCell> IndexMut<RangeFull> for Row<T> {
     #[inline]
     fn index_mut(&mut self, _: RangeFull) -> &mut [T] {
+        self.materialize();
         self.occ = self.len();
         &mut self.inner[..]
     }
 }
 
-impl<T> Index<RangeToInclusive<Column>> for Row<T> {
+impl<T: GridCell> Index<RangeToInclusive<Column>> for Row<T> {
     type Output = [T];
 
     #[inline]
     fn index(&self, index: RangeToInclusive<Column>) -> &[T] {
+        debug_assert!(self.text.is_none(), "cells of a text line cannot be sliced");
         &self.inner[..=(index.end.0)]
     }
 }
 
-impl<T> IndexMut<RangeToInclusive<Column>> for Row<T> {
+impl<T: GridCell> IndexMut<RangeToInclusive<Column>> for Row<T> {
     #[inline]
     fn index_mut(&mut self, index: RangeToInclusive<Column>) -> &mut [T] {
+        self.materialize();
         self.occ = max(self.occ, *index.end + 1);
         &mut self.inner[..=(index.end.0)]
     }

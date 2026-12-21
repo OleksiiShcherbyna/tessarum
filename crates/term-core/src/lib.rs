@@ -11,6 +11,7 @@ mod keep;
 mod link;
 mod local;
 mod palette;
+mod pipe;
 mod progress;
 mod record;
 mod session;

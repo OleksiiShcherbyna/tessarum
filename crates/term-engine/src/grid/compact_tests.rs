@@ -286,3 +286,23 @@ fn cost_of_moving_a_row_into_the_history() {
         );
     }
 }
+
+#[test]
+fn short_lines_after_long_ones_do_not_keep_big_buffers() {
+    let mut a = make(true, 200, 10, 5_000);
+    let mut p: Processor = Processor::new();
+    // Long lines first, so recycled buffers are big, then short ones.
+    for _ in 0..6_000 {
+        p.advance(&mut a, "x".repeat(190).as_bytes());
+        p.advance(&mut a, b"\r\n");
+    }
+    for n in 0..20_000 {
+        p.advance(&mut a, format!("{n}\r\n").as_bytes());
+    }
+    // 5,000 short lines hold a few cells each, not 190.
+    let cells = a.grid().stored_history_cells();
+    assert!(cells < 5_000 * 20, "history holds {cells} cells");
+    // The room taken counts too, not only what is used.
+    let room = a.grid().stored_capacity() - 10 * 200;
+    assert!(room < 5_000 * 40, "history has room for {room} cells");
+}

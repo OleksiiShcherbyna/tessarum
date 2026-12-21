@@ -262,7 +262,10 @@ impl Fast {
         term.flood_make_room();
         let direct = k - (rows - 1);
         for &(s, e) in &self.lines[..direct] {
-            term.push_history_line(|cells| plain_cells(cells, &bytes[s..e]));
+            match plain_text(&bytes[s..e]) {
+                Some(text) => term.push_history_text(text),
+                None => term.push_history_line(|cells| plain_cells(cells, &bytes[s..e])),
+            }
         }
         for (row, &(s, e)) in self.lines[direct..].iter().enumerate() {
             let cursor = &mut term.grid_mut().cursor;
@@ -526,6 +529,30 @@ fn cells_of(run: &[u8]) -> usize {
         n += w;
     }
     n
+}
+
+/// The code points of a line whose characters are all below U+0530 (ASCII, Latin, Cyrillic),
+/// without the blanks at its end; `None` for anything else.
+fn plain_text(run: &[u8]) -> Option<Box<[u16]>> {
+    let mut text: Vec<u16> = Vec::with_capacity(run.len());
+    if run.is_ascii() {
+        text.extend(run.iter().map(|b| u16::from(*b)));
+    } else {
+        let mut i = 0;
+        while i < run.len() {
+            let (c, len, _) = decode(run, i);
+            let cp = u32::from(c);
+            if cp >= 0x530 {
+                return None;
+            }
+            text.push(cp as u16);
+            i += len;
+        }
+    }
+    while text.last() == Some(&0x20) {
+        text.pop();
+    }
+    Some(text.into_boxed_slice())
 }
 
 /// The cells of a line of plain text in the plain style, without the blanks at its end.
@@ -1006,6 +1033,19 @@ mod tests {
             colored.extend(format!("\x1b[3{}mhello world \x1b[0m{}\r\n", i % 8, i).into_bytes());
         }
         rate("sgr colors", 100_000, &colored, total);
+        if let Ok(dir) = std::env::var("STREAMS") {
+            for name in ["ascii", "sgr", "truecolor", "unicode", "seq"] {
+                let raw = std::fs::read(format!("{dir}/{name}")).unwrap_or_default();
+                let mut data = Vec::with_capacity(raw.len() * 11 / 10);
+                for b in raw {
+                    if b == b'\n' {
+                        data.push(b'\r');
+                    }
+                    data.push(b);
+                }
+                rate(&format!("file {name}"), 100_000, &data, data.len());
+            }
+        }
         let nl_only: Vec<u8> = b"\r\n".iter().cycle().take(1 << 20).copied().collect();
         rate("newlines only (100k history)", 100_000, &nl_only, total / 4);
         let digits: Vec<u8> = b"1234567\r".iter().cycle().take(1 << 20).copied().collect();

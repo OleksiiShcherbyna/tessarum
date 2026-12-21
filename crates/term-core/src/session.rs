@@ -450,7 +450,15 @@ impl Session {
         )));
 
         let reader_term = Arc::clone(&term);
-        let reader_transport = Arc::clone(&transport);
+        // One thread reads the connection, this one parses what it read.
+        let mailbox = crate::pipe::Mailbox::new();
+        crate::pipe::start_reader(Arc::clone(&transport), Arc::clone(&mailbox))
+            .map_err(|e| Error::Pty(e.to_string()))?;
+        let reader_mailbox = Arc::clone(&mailbox);
+        let reader_transport: Arc<dyn Transport> = Arc::new(crate::pipe::Mailed {
+            inner: Arc::clone(&transport),
+            mailbox,
+        });
         let zmodem_dir = config.zmodem_dir.clone();
         let zmodem: Arc<Mutex<Option<Arc<Progress>>>> = Arc::new(Mutex::new(None));
         let reader_zmodem = Arc::clone(&zmodem);
@@ -470,7 +478,7 @@ impl Session {
             .spawn(move || {
                 let mut parser: Processor = Processor::new();
                 let mut fast = crate::fast::Fast::new();
-                let mut buf = vec![0u8; 64 * 1024];
+                let mut buf = vec![0u8; 256 * 1024];
                 let mut detector = zmodem_dir.as_ref().map(|_| Detector::new());
                 let mut trz_detector = zmodem_dir.as_ref().map(|_| term_trzsz::Detector::new());
                 let mut scanner = crate::progress::Scanner::new();
@@ -598,6 +606,7 @@ impl Session {
                         }
                     }
                 }
+                reader_mailbox.abandon();
                 let code = reader_transport.exit_code();
                 let _ = tx.send(SessionEvent::Wakeup);
                 let _ = tx.send(SessionEvent::Exited(code));

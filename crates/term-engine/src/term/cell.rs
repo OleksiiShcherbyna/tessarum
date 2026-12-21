@@ -234,7 +234,54 @@ static BLANK: Cell = Cell {
     extra: None,
 };
 
+/// Code points below this are shared plain cells of text lines in the history.
+const PLAIN_LEN: usize = 0x530;
+
+static PLAIN: [Cell; PLAIN_LEN] = {
+    let mut t = [BLANK_CELL; PLAIN_LEN];
+    let mut i = 0;
+    while i < PLAIN_LEN {
+        t[i].c = match char::from_u32(i as u32) {
+            Some(c) => c,
+            None => ' ',
+        };
+        i += 1;
+    }
+    t
+};
+
+const BLANK_CELL: Cell = Cell {
+    c: ' ',
+    fg: Color::Named(NamedColor::Foreground),
+    bg: Color::Named(NamedColor::Background),
+    flags: Flags::empty(),
+    extra: None,
+};
+
 impl GridCell for Cell {
+    #[inline]
+    fn plain(cp: u16) -> &'static Self {
+        match PLAIN.get(usize::from(cp)) {
+            Some(cell) => cell,
+            None => &BLANK,
+        }
+    }
+
+    #[inline]
+    fn to_plain(&self) -> Option<u16> {
+        let cp = self.c as u32;
+        if (0x20..PLAIN_LEN as u32).contains(&cp)
+            && self.flags.is_empty()
+            && self.extra.is_none()
+            && self.bg == Color::Named(NamedColor::Background)
+            && self.fg == Color::Named(NamedColor::Foreground)
+        {
+            Some(cp as u16)
+        } else {
+            None
+        }
+    }
+
     #[inline]
     fn blank() -> &'static Self {
         &BLANK
@@ -320,6 +367,10 @@ impl LineLength for grid::Row<Cell> {
     fn line_length(&self) -> Column {
         let mut length = Column(0);
 
+        // A line of plain text: the length is up to the last character that is not a space.
+        if let Some(text) = self.plain_text() {
+            return Column(text.iter().rposition(|cp| *cp != 0x20).map_or(0, |i| i + 1));
+        }
         // A line of the history may hold fewer cells than the screen is wide.
         let Some(last) = self.last() else {
             return length;

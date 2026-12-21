@@ -551,6 +551,19 @@ impl<T> Term<T> {
         self.mark_fully_damaged();
     }
 
+    /// Like [`push_history_line`](Self::push_history_line), for a line of plain text given as
+    /// code points below U+0530 (the plain style, no trailing blanks).
+    pub fn push_history_text(&mut self, text: Box<[u16]>) {
+        let viewport_top = Line(-(self.grid.display_offset() as i32));
+        self.grid.push_history_text(text);
+        let end = Line(self.screen_lines() as i32);
+        let line = &mut self.vi_mode_cursor.point.line;
+        if viewport_top <= *line && end > *line {
+            *line = cmp::max(*line - 1, viewport_top);
+        }
+        self.mark_fully_damaged();
+    }
+
     /// Resets the terminal damage information.
     pub fn reset_damage(&mut self) {
         self.damage.reset(self.columns());
