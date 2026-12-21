@@ -476,6 +476,11 @@ impl Program<Message> for TerminalView<'_> {
                     col += 1;
                     continue;
                 }
+                if crate::boxdraw::is_box(cell.ch) {
+                    self.draw_box(&mut frame, cell.ch, col, y, color(cell.fg));
+                    col += 1;
+                    continue;
+                }
                 if is_symbol(cell.ch) {
                     self.draw_symbol(&mut frame, cell.ch, col, y, &cell);
                     col += 1;
@@ -492,6 +497,7 @@ impl Program<Message> for TerminalView<'_> {
                     let c = snap.cells[row * snap.cols + col];
                     if c.attrs.wide
                         || is_powerline(c.ch)
+                        || crate::boxdraw::is_box(c.ch)
                         || is_symbol(c.ch)
                         || c.fg != cell.fg
                         || c.attrs.bold != cell.attrs.bold
@@ -596,6 +602,59 @@ impl Program<Message> for TerminalView<'_> {
 }
 
 impl TerminalView<'_> {
+    /// A box-drawing or block character, drawn as shapes that fill its cell exactly.
+    fn draw_box(&self, frame: &mut Frame, ch: char, col: usize, y: f32, c: Color) {
+        let m = self.metrics;
+        // Whole pixels at both edges, so neighbouring cells meet without a seam or an overlap.
+        let x0 = (col as f32 * m.width).round();
+        let x1 = ((col + 1) as f32 * m.width).round();
+        let y0 = y.round();
+        let y1 = (y + m.height).round();
+        let (w, h) = (x1 - x0, y1 - y0);
+        let t = (m.font_size / 12.0).round().max(1.0);
+        let Some(shape) = crate::boxdraw::shape(ch, w, h, t) else {
+            return;
+        };
+        for p in &shape.pieces {
+            frame.fill_rectangle(
+                Point::new(x0 + p.rect[0], y0 + p.rect[1]),
+                Size::new(p.rect[2] - p.rect[0], p.rect[3] - p.rect[1]),
+                Color {
+                    a: c.a * p.alpha,
+                    ..c
+                },
+            );
+        }
+        let stroke = || canvas::Stroke::default().with_color(c).with_width(t);
+        if let Some((right, down)) = shape.round {
+            let (cx, cy) = (x0 + (w / 2.0).round(), y0 + (h / 2.0).round());
+            let r = (w.min(h) / 2.0).floor().max(1.0);
+            let (sx, sy) = (
+                if right { 1.0 } else { -1.0 },
+                if down { 1.0 } else { -1.0 },
+            );
+            let path = Path::new(|b| {
+                b.move_to(Point::new(if right { x1 } else { x0 }, cy));
+                b.line_to(Point::new(cx + sx * r, cy));
+                b.quadratic_curve_to(Point::new(cx, cy), Point::new(cx, cy + sy * r));
+                b.line_to(Point::new(cx, if down { y1 } else { y0 }));
+            });
+            frame.stroke(&path, stroke());
+        }
+        if shape.slash {
+            frame.stroke(
+                &Path::line(Point::new(x1, y0), Point::new(x0, y1)),
+                stroke(),
+            );
+        }
+        if shape.backslash {
+            frame.stroke(
+                &Path::line(Point::new(x0, y0), Point::new(x1, y1)),
+                stroke(),
+            );
+        }
+    }
+
     /// A glyph from the symbols font, alone in its cell.
     fn draw_symbol(&self, frame: &mut Frame, ch: char, col: usize, y: f32, cell: &term_core::Cell) {
         frame.fill_text(Text {

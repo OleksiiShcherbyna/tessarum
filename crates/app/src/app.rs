@@ -60,6 +60,14 @@ fn title_grip(movable: bool) -> Task<Msg> {
 }
 
 /// Room the strip leaves on the left for the window buttons drawn in the title bar area.
+/// The width of one tab when `count` tabs share a strip `strip` pixels wide.
+fn tab_width_for(strip: f32, count: usize) -> f32 {
+    if count == 0 || !strip.is_finite() {
+        return TAB_WIDTH;
+    }
+    ((strip - STRIP_EXTRAS) / count as f32).clamp(TAB_MIN_WIDTH, TAB_WIDTH)
+}
+
 fn traffic_lights() -> f32 {
     if cfg!(target_os = "macos") && !NATIVE_TITLEBAR.load(std::sync::atomic::Ordering::Relaxed) {
         78.0
@@ -193,6 +201,7 @@ fn reveal_in_file_manager(path: &std::path::Path) {
 }
 
 pub fn run() -> iced::Result {
+    crate::fonts::warm_up();
     iced::application(App::boot, App::update, App::view)
         .title(App::title)
         .subscription(App::subscription)
@@ -600,6 +609,11 @@ enum AnimKey {
 
 /// Width of a tab in the horizontal strip.
 const TAB_WIDTH: f32 = 200.0;
+/// The narrowest a tab gets when many are open: the number and the start of the title.
+const TAB_MIN_WIDTH: f32 = 64.0;
+/// Room the strip keeps besides the tabs: window buttons, sidebar button, new-tab and menu
+/// buttons, the gear and a sliver to drag the window by.
+const STRIP_EXTRAS: f32 = 190.0;
 
 /// Colors offered for tabs.
 const TAB_COLORS: [(&str, &str); 7] = [
@@ -5274,6 +5288,9 @@ impl App {
             Color::WHITE
         };
         let dim = Color { a: 0.45, ..fg };
+        // Many tabs share the strip, each narrower, so the buttons after them stay in reach.
+        let shown = self.workspace.tabs().len() + usize::from(self.settings_page.is_some());
+        let tab_width = tab_width_for(self.window.width - traffic_lights(), shown);
         let mut cells: Vec<Element<'_, Msg>> = Vec::new();
         for (i, tab) in self.workspace.tabs().iter().enumerate() {
             let selected = i == active && !self.settings_active;
@@ -5492,10 +5509,10 @@ impl App {
                             (true, _) => Fill,
                             (false, "dynamic") => Length::Shrink,
                             // "fill" and "fixed": a short tab of a set width, like a browser's.
-                            _ => Length::Fixed(TAB_WIDTH),
+                            _ => Length::Fixed(tab_width),
                         },
                     )
-                    .max_width(if vertical { f32::INFINITY } else { TAB_WIDTH })
+                    .max_width(if vertical { f32::INFINITY } else { tab_width })
                     .into(),
             );
         }
@@ -5534,7 +5551,7 @@ impl App {
                     .width(if vertical {
                         Fill
                     } else {
-                        Length::Fixed(TAB_WIDTH)
+                        Length::Fixed(tab_width)
                     })
                     .into(),
             );
@@ -6626,10 +6643,10 @@ impl App {
 
     fn search_bar<'a>(&'a self, s: &'a Search) -> Element<'a, Msg> {
         let count = match s.current {
-            _ if s.error.is_some() => "bad pattern".into(),
+            _ if s.error.is_some() => crate::i18n::tr("bad pattern").into(),
             Some(i) => format!("{}/{}", i + 1, s.matches.len()),
             None if s.query.is_empty() => String::new(),
-            None => "no matches".into(),
+            None => crate::i18n::tr("no matches").into(),
         };
         let bar = container(
             row![
@@ -6638,7 +6655,10 @@ impl App {
                     .on_input(Msg::SearchInput)
                     .on_submit(Msg::SearchNext)
                     .width(220),
-                text(count).size(13).width(70),
+                text(count)
+                    .size(13)
+                    .width(96)
+                    .wrapping(iced::widget::text::Wrapping::None),
                 button(icon(Icon::ArrowUp, 12.0).center()).on_press(Msg::SearchPrev),
                 button(icon(Icon::ArrowDown, 12.0).center()).on_press(Msg::SearchNext),
                 button(text("Aa").size(13))
@@ -7356,6 +7376,16 @@ fn config_events(w: &ConfigWatch) -> impl iced::futures::Stream<Item = Msg> + us
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tabs_narrow_to_leave_room_for_the_buttons() {
+        assert_eq!(tab_width_for(1400.0, 3), TAB_WIDTH);
+        let w = tab_width_for(520.0, 5);
+        assert!((TAB_MIN_WIDTH..TAB_WIDTH).contains(&w));
+        assert!(w * 5.0 + STRIP_EXTRAS <= 520.0 + 0.01);
+        assert_eq!(tab_width_for(300.0, 40), TAB_MIN_WIDTH);
+        assert_eq!(tab_width_for(f32::NAN, 3), TAB_WIDTH);
+    }
+
     use super::*;
 
     /// A local profile in tmux mode shows tmux's pane as a tab, and what is typed reaches it.

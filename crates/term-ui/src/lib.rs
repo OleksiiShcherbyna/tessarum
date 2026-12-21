@@ -2,6 +2,7 @@
 
 #![cfg_attr(test, allow(clippy::expect_used))]
 
+mod boxdraw;
 pub mod input;
 pub mod keymap;
 mod metrics;

@@ -6233,7 +6233,6 @@ name = "tessarum"
 version = "0.1.2"
 dependencies = [
  "dirs",
- "fontdb",
  "global-hotkey",
  "iced",
  "iced_test",

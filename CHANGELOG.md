@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Frames of text-mode programs (file managers, container and system monitors, editors) no longer break: box-drawing and block characters are drawn as shapes that fill the cell exactly, so lines meet at corners and between rows, rounded corners are smooth, and shades and half blocks line up in any font.
+- With many tabs open they get narrower instead of pushing the new-tab, menu and settings buttons out of the window.
+- The search count ("no matches") no longer wraps over the buttons, and is translated.
+- The installed fonts are read once instead of twice.
+
 - Quick window shortcut: set `quake_hotkey = "ctrl+Backquote"` under `[window]` (any combination such as `cmd+shift+KeyT`) and that shortcut, pressed in any program, hides the window or brings it back. Works on Windows, macOS and X11 (Wayland does not allow global shortcuts). Checked on a real X11 window: the first press hides it, the second shows it.
 
 - Mosh, written from the protocol up in pure Rust (new crate `term-mosh`): a `mosh` profile signs in over SSH (keys, agent, password, host key checks as for `ssh`), starts `mosh-server` there and then talks to it over UDP, encrypted with AES-128 OCB. The connection survives Wi-Fi changes, sleep and packet loss. `mosh-server` must be installed on the server. Profile settings: the SSH ones plus `mosh_server` and `mosh_locale`. Checked against a real `mosh-server` 1.4.0: output arrives, typed input comes back, resizes are accepted.
