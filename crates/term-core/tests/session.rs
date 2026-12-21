@@ -422,3 +422,23 @@ fn shell_marks_become_command_blocks() {
         "{second:?}"
     );
 }
+
+#[test]
+fn links_are_found_on_the_screen() {
+    // An explicit link (OSC 8) whose text differs from its target, and a plain address.
+    let s = sh(
+        "printf '\\033]8;;https://a.example/x\\033\\\\label\\033]8;;\\033\\\\ and https://b.example/y.\\r\\n'",
+    );
+    let _ = finish(&s);
+    assert_eq!(
+        s.link_at(0, 2).expect("link").as_deref(),
+        Some("https://a.example/x")
+    );
+    assert_eq!(
+        s.link_at(0, 20).expect("link").as_deref(),
+        Some("https://b.example/y")
+    );
+    assert_eq!(s.link_at(0, 7).expect("link"), None);
+    assert_eq!(s.link_at(5, 0).expect("link"), None);
+    assert_eq!(s.link_at(-3, 0).expect("link"), None);
+}

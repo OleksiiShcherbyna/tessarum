@@ -679,6 +679,36 @@ impl Session {
         Ok(Some(text.trim_end().to_string()))
     }
 
+    /// The link under a cell: an explicit one (OSC 8) or a web address in the text around it.
+    /// Only links that are safe to open are returned. `line` is 0 at the top of the live screen,
+    /// history is negative.
+    pub fn link_at(&self, line: i32, col: usize) -> Result<Option<String>> {
+        use alacritty_terminal::index::{Column, Line};
+        let term = lock(&self.term)?;
+        let lo = -(term.history_size() as i32);
+        let hi = term.screen_lines() as i32 - 1;
+        if line < lo || line > hi || col >= term.columns() {
+            return Ok(None);
+        }
+        let row = &term.grid()[Line(line)];
+        if let Some(h) = row[Column(col)].hyperlink() {
+            let uri = h.uri().to_string();
+            return Ok(crate::link::is_safe(&uri).then_some(uri));
+        }
+        let cells: Vec<char> = (0..term.columns())
+            .map(|c| {
+                let cell = &row[Column(c)];
+                // The right half of a wide character and empty cells hold no text of their own.
+                if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+                    ' '
+                } else {
+                    cell.c
+                }
+            })
+            .collect();
+        Ok(crate::link::find(&cells, col))
+    }
+
     /// Changes the colors (a new scheme, a new minimum contrast); takes effect on the next snapshot.
     pub fn set_palette(&self, palette: Palette) -> Result<()> {
         *lock(&self.palette)? = palette;

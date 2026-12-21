@@ -161,8 +161,11 @@ fn open_url(url: &str) {
     use std::process::Command;
     #[cfg(target_os = "macos")]
     let child = Command::new("open").arg(url).spawn();
+    // Not `cmd /c start`: the address may come from a terminal and cmd would run a `&` in it.
     #[cfg(target_os = "windows")]
-    let child = Command::new("cmd").args(["/c", "start", "", url]).spawn();
+    let child = Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", url])
+        .spawn();
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let child = Command::new("xdg-open").arg(url).spawn();
     if let Err(e) = child {
@@ -4384,6 +4387,15 @@ impl App {
                     }
                 }
                 self.send(pane, &bytes);
+            }
+            TermMessage::OpenLink(line, col) => {
+                let url = self
+                    .panes
+                    .get(&pane)
+                    .and_then(|p| p.session.link_at(line, col).ok().flatten());
+                if let Some(url) = url {
+                    open_url(&url);
+                }
             }
             TermMessage::Resize { cols, rows } => {
                 if let Some(p) = self.panes.get(&pane)

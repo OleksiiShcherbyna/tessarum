@@ -170,6 +170,7 @@ Without a Mac: GitHub → Actions → **macOS app** → Run workflow; the `.dmg`
 | Find in scrollback | Cmd+F | Ctrl+Shift+F |
 | Copy / paste | Cmd+C / Cmd+V | Ctrl+Shift+C / Ctrl+Shift+V |
 | Scroll history | Shift+PageUp/PageDown | same |
+| Open a link in the output | Cmd+click | Ctrl+click |
 | Previous / next command | Cmd+Up / Cmd+Down | Ctrl+Shift+Up / Ctrl+Shift+Down |
 
 Every shortcut can be changed in Settings, Hotkeys: click one and press the keys you want. Tabs and panes are restored on start; run `tessarum --fresh` to ignore the saved session.

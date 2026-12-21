@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Links: Cmd+click (Ctrl+click on Windows and Linux) opens a web address in the output, also explicit links (OSC 8). Only http, https, ftp and mailto open; the address is checked for control characters, and on Windows it no longer goes through `cmd`.
+
 - Command blocks: with shell integration marks (OSC 133) the window knows each command, its output and exit code. Jump between commands (Cmd+Up/Down, Ctrl+Shift+Up/Down), copy the output of the last command, and a failed command shows a chip with Explain and Fix that use that command and its output. "Set up command blocks" in the palette shows the lines for bash, zsh and fish.
 
 - The Explain and Fix buttons appear right by the end of the selected text, and only after the mouse is let go (not while still selecting).

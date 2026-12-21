@@ -33,6 +33,8 @@ pub enum Message {
     SelectionDone,
     /// The user clicked this pane: give it focus.
     Focus,
+    /// A click with Cmd (Ctrl elsewhere) held: open the link at this line and column, if any.
+    OpenLink(i32, usize),
     /// An application shortcut was pressed (new tab, split, copy, paste, ...).
     Command(Command),
 }
@@ -266,6 +268,15 @@ impl Program<Message> for TerminalView<'_> {
                 }
                 let (row, col) = self.cell_at(pos);
                 let button = button_of(*b)?;
+                let link_key = if cfg!(target_os = "macos") {
+                    state.modifiers.logo()
+                } else {
+                    state.modifiers.control() && !state.modifiers.shift()
+                };
+                if button == MouseButton::Left && link_key {
+                    let (line, col) = self.point_of(row, col);
+                    return Some(Action::publish(Message::OpenLink(line, col)).and_capture());
+                }
                 if modes.mouse_report && !state.modifiers.shift() {
                     state.pressed_button = Some(button);
                     let out = input::mouse_report(button, true, col, row, state.modifiers, modes)?;
