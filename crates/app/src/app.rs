@@ -451,6 +451,9 @@ enum Pending {
     AiScreen(PaneId, bool),
 }
 
+/// A command that ran at least this long is worth a note when it ends out of sight.
+const LONG_COMMAND: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Lines for `~/.bashrc` that write the command marks (OSC 133).
 const SETUP_BASH: &str = r#"PS1='\[\e]133;A\a\]'"$PS1"'\[\e]133;B\a\]'
 PS0='\[\e]133;C\a\]'
@@ -1693,14 +1696,38 @@ impl App {
                     self.progress.insert(pane, report);
                 }
             }
-            Msg::Session(pane, SessionEvent::CommandDone(code)) => match code {
-                Some(c) if c != 0 => {
-                    self.failed.insert(pane, c);
+            Msg::Session(pane, SessionEvent::CommandDone { code, took }) => {
+                match code {
+                    Some(c) if c != 0 => {
+                        self.failed.insert(pane, c);
+                    }
+                    _ => {
+                        self.failed.remove(&pane);
+                    }
                 }
-                _ => {
-                    self.failed.remove(&pane);
+                // A long command ended in a tab you are not looking at.
+                let visible = self
+                    .workspace
+                    .active_tab()
+                    .is_some_and(|t| t.root.panes().contains(&pane))
+                    && !self.settings_active;
+                let t = &self.settings.config.terminal;
+                if !visible && t.long_command_alert && took >= LONG_COMMAND {
+                    self.alerts.insert(pane);
+                    self.notice = Some(crate::i18n::trf(
+                        "A command finished in another tab ({} s).",
+                        &[&took.as_secs().to_string()],
+                    ));
+                    if t.flash_taskbar {
+                        return window::oldest().and_then(|id| {
+                            window::request_user_attention(
+                                id,
+                                Some(window::UserAttention::Informational),
+                            )
+                        });
+                    }
                 }
-            },
+            }
             Msg::Session(pane, SessionEvent::Bell) => {
                 let visible = self
                     .workspace
@@ -7080,12 +7107,30 @@ mod tests {
     fn a_failed_command_is_remembered_until_the_next_key() {
         let (mut app, _) = App::boot();
         let id = app.workspace.active_pane().expect("pane");
-        let _ = app.update(Msg::Session(id, SessionEvent::CommandDone(Some(2))));
+        let _ = app.update(Msg::Session(
+            id,
+            SessionEvent::CommandDone {
+                code: Some(2),
+                took: Default::default(),
+            },
+        ));
         assert_eq!(app.failed.get(&id), Some(&2));
         // A command that worked clears it.
-        let _ = app.update(Msg::Session(id, SessionEvent::CommandDone(Some(0))));
+        let _ = app.update(Msg::Session(
+            id,
+            SessionEvent::CommandDone {
+                code: Some(0),
+                took: Default::default(),
+            },
+        ));
         assert!(app.failed.is_empty());
-        let _ = app.update(Msg::Session(id, SessionEvent::CommandDone(Some(1))));
+        let _ = app.update(Msg::Session(
+            id,
+            SessionEvent::CommandDone {
+                code: Some(1),
+                took: Default::default(),
+            },
+        ));
         let _ = app.on_term(id, TermMessage::Input(b"l".to_vec()));
         assert!(app.failed.is_empty(), "typing again hides the chip");
     }

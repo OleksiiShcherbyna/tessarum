@@ -402,7 +402,7 @@ fn shell_marks_become_command_blocks() {
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
         match s.wait_event(Duration::from_millis(100)) {
-            Some(SessionEvent::CommandDone(code)) => done.push(code),
+            Some(SessionEvent::CommandDone { code, .. }) => done.push(code),
             Some(SessionEvent::Exited(_)) => break,
             _ => {}
         }

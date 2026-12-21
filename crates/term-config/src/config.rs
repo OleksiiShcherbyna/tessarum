@@ -213,6 +213,9 @@ pub struct Terminal {
     /// Ask the system to flash the taskbar or bounce the dock icon when the bell rings and the
     /// window is not in front.
     pub flash_taskbar: bool,
+    /// Mark a tab with a dot when a command that ran for 10 seconds or more ends while you are in
+    /// another tab (needs shell integration).
+    pub long_command_alert: bool,
 }
 
 impl Default for Terminal {
@@ -231,6 +234,7 @@ impl Default for Terminal {
             padding: 12,
             bell: true,
             flash_taskbar: false,
+            long_command_alert: true,
         }
     }
 }

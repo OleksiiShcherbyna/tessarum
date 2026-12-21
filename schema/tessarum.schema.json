@@ -145,6 +145,7 @@
         "cursor": "program",
         "cursor_blink": false,
         "flash_taskbar": false,
+        "long_command_alert": true,
         "padding": 12,
         "paste_newlines_as_spaces": false,
         "paste_warnings": true,
@@ -731,6 +732,11 @@
           "description": "Ask the system to flash the taskbar or bounce the dock icon when the bell rings and the\nwindow is not in front.",
           "type": "boolean",
           "default": false
+        },
+        "long_command_alert": {
+          "description": "Mark a tab with a dot when a command that ran for 10 seconds or more ends while you are in\nanother tab (needs shell integration).",
+          "type": "boolean",
+          "default": true
         },
         "padding": {
           "description": "Space between the window edge and the text of a pane, in points (0 to 48).",

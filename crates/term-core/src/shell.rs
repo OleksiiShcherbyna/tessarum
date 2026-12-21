@@ -166,6 +166,8 @@ const MAX_BLOCKS: usize = 2000;
 #[derive(Debug, Default)]
 pub struct Log {
     blocks: Vec<Block>,
+    /// When the command that is running began to produce output.
+    started: Option<std::time::Instant>,
 }
 
 impl Log {
@@ -174,9 +176,9 @@ impl Log {
         Self::default()
     }
 
-    /// Notes a mark seen with the cursor at `at`. Returns the exit code of a command that just
-    /// ended (the block is complete then).
-    pub fn record(&mut self, mark: Mark, at: Spot) -> Option<Option<i32>> {
+    /// Notes a mark seen with the cursor at `at`. Returns the exit code and run time of a command
+    /// that just ended (the block is complete then).
+    pub fn record(&mut self, mark: Mark, at: Spot) -> Option<(Option<i32>, std::time::Duration)> {
         match mark {
             Mark::PromptStart => {
                 // A new prompt closes a block that never reported its end.
@@ -207,6 +209,7 @@ impl Log {
             Mark::OutputStart => {
                 if let Some(last) = self.blocks.last_mut() {
                     last.output = Some(at);
+                    self.started = Some(std::time::Instant::now());
                 }
                 None
             }
@@ -216,7 +219,8 @@ impl Log {
                 last.output?;
                 last.end = Some(at);
                 last.exit = code;
-                Some(code)
+                let took = self.started.take().map(|t| t.elapsed()).unwrap_or_default();
+                Some((code, took))
             }
         }
     }
@@ -289,7 +293,10 @@ mod tests {
         log.record(Mark::PromptStart, at(0));
         log.record(Mark::CommandStart, Spot { abs: 0, col: 2 });
         log.record(Mark::OutputStart, at(1));
-        assert_eq!(log.record(Mark::CommandEnd(Some(1)), at(4)), Some(Some(1)));
+        assert_eq!(
+            log.record(Mark::CommandEnd(Some(1)), at(4)).map(|(c, _)| c),
+            Some(Some(1))
+        );
         log.record(Mark::PromptStart, at(4));
         let b = log.blocks();
         assert_eq!(b.len(), 2);

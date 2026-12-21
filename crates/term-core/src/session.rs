@@ -71,8 +71,14 @@ pub enum SessionEvent {
     Zmodem(ZmodemEvent),
     /// The program reported progress (OSC 9;4).
     Progress(crate::progress::Progress),
-    /// A command ended (shell integration); the exit code when the shell said it.
-    CommandDone(Option<i32>),
+    /// A command ended (shell integration): the exit code when the shell said it, and how long
+    /// the command ran.
+    CommandDone {
+        /// The exit code, if the shell reported one.
+        code: Option<i32>,
+        /// Time from the start of its output to its end.
+        took: std::time::Duration,
+    },
 }
 
 /// The stages of a ZMODEM transfer, for a notice on screen.
@@ -345,7 +351,7 @@ fn note_mark<T: EventListener>(
     term: &Term<T>,
     log: &Mutex<crate::shell::Log>,
     mark: crate::shell::Mark,
-    done: &mut Vec<Option<i32>>,
+    done: &mut Vec<(Option<i32>, std::time::Duration)>,
 ) {
     let cursor = term.grid().cursor.point;
     let at = crate::shell::Spot {
@@ -470,8 +476,8 @@ impl Session {
                                 parser.advance(&mut *term, &buf[from..shown]);
                             }
                             drop(term);
-                            for code in done {
-                                let _ = tx.try_send(SessionEvent::CommandDone(code));
+                            for (code, took) in done {
+                                let _ = tx.try_send(SessionEvent::CommandDone { code, took });
                             }
                             let _ = tx.try_send(SessionEvent::Wakeup);
                             if let (Some(f), Some(dir)) = (trz_found, zmodem_dir.as_ref()) {

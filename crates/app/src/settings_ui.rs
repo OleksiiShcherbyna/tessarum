@@ -197,6 +197,7 @@ pub enum Msg {
     HideTabClose(bool),
     Bell(bool),
     FlashTaskbar(bool),
+    LongCommandAlert(bool),
     Padding(String),
     TabWidth(String),
     ResetSection,
@@ -359,6 +360,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         Msg::HideTabClose(v) => config.window.hide_tab_close = *v,
         Msg::Bell(v) => config.terminal.bell = *v,
         Msg::FlashTaskbar(v) => config.terminal.flash_taskbar = *v,
+        Msg::LongCommandAlert(v) => config.terminal.long_command_alert = *v,
         Msg::FontWeight(v) => config.appearance.font_weight = v.clone(),
         Msg::BoldWeight(v) => config.appearance.bold_weight = v.clone(),
         Msg::LinePadding(v) => {
@@ -651,6 +653,11 @@ pub const INDEX: &[(Section, &str, &str)] = &[
         Section::Terminal,
         "Flash the taskbar on the bell",
         "flash_taskbar dock bounce attention",
+    ),
+    (
+        Section::Terminal,
+        "Tell me when a long command ends",
+        "long_command_alert finished background notify",
     ),
     (Section::Vault, "Lock after", "autolock_minutes idle"),
     (
@@ -1657,6 +1664,12 @@ fn page_for<'a>(
                 "Flash the taskbar on the bell",
                 "Asks the system to draw attention to the window when it is not in front.",
                 toggler(t.flash_taskbar).on_toggle(Msg::FlashTaskbar),
+            ),
+            setting(
+                fg,
+                "Tell me when a long command ends",
+                "A dot on a tab whose command ran for 10 seconds or more and ended while you were in another tab. Needs command blocks to be set up.",
+                toggler(t.long_command_alert).on_toggle(Msg::LongCommandAlert),
             ),
             group("Mouse and paste"),
             setting(
