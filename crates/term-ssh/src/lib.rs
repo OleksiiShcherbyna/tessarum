@@ -12,7 +12,7 @@ mod prompt;
 pub mod stats;
 mod transport;
 
-pub use forward::Forward;
+pub use forward::{Forward, Kind as ForwardKind};
 pub use hosts::{HostStore, Verdict, fingerprint};
 pub use module::SshModule;
 pub use prompt::{Fed, LineReader};

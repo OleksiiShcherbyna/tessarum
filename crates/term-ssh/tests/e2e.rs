@@ -553,6 +553,34 @@ fn sftp_over_the_same_connection_lists_uploads_downloads_renames_and_removes() {
     sftp.mkdir(&term_sftp::join(&remote, "adir"))
         .expect("mkdir");
 
+    // A whole folder goes up and comes back, with the bar counting the whole tree.
+    let tree = dir.path().join("tree");
+    std::fs::create_dir_all(tree.join("sub/deeper")).expect("dirs");
+    std::fs::write(tree.join("a.txt"), b"first").expect("write");
+    std::fs::write(tree.join("sub/b.bin"), &pattern[..100_000]).expect("write");
+    std::fs::write(tree.join("sub/deeper/c.txt"), b"third").expect("write");
+    let tree_remote = dir.path().join("tree_remote").display().to_string();
+    let up = term_sftp::Progress::new();
+    let moved = sftp.upload_tree(&tree, &tree_remote, &up).expect("tree up");
+    assert_eq!(moved, 5 + 100_000 + 5);
+    let load = |a: &std::sync::atomic::AtomicU64| a.load(std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(load(&up.total), 100_010);
+    assert_eq!(load(&up.done), 100_010);
+    assert_eq!((load(&up.files_done), load(&up.files_total)), (3, 3));
+    assert_eq!(
+        std::fs::read(dir.path().join("tree_remote/sub/b.bin")).expect("read"),
+        &pattern[..100_000]
+    );
+    let tree_back = dir.path().join("tree_back");
+    let down = term_sftp::Progress::new();
+    sftp.download_tree(&tree_remote, &tree_back, &down)
+        .expect("tree down");
+    assert_eq!(load(&down.done), 100_010);
+    assert_eq!(
+        std::fs::read(tree_back.join("sub/deeper/c.txt")).expect("read"),
+        b"third"
+    );
+
     let list = sftp.list(&remote).expect("list");
     let names: Vec<_> = list.iter().map(|e| (e.name.as_str(), e.is_dir)).collect();
     assert_eq!(
@@ -833,4 +861,134 @@ fn a_command_runs_on_a_channel_of_its_own() {
 
     let out = s.t.exec("uptime").expect("exec");
     assert_eq!(out, "ran: uptime");
+}
+
+/// A tiny service that answers "pong" to anything; returns its port.
+fn pong_service() -> u16 {
+    use std::io::{Read, Write};
+    let service = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = service.local_addr().expect("addr").port();
+    std::thread::spawn(move || {
+        for mut conn in service.incoming().flatten() {
+            let mut buf = [0u8; 16];
+            if conn.read(&mut buf).is_ok() {
+                let _ = conn.write_all(b"pong");
+            }
+        }
+    });
+    port
+}
+
+fn free_port() -> u16 {
+    let free = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    free.local_addr().expect("addr").port()
+}
+
+fn signed_in_screen() -> (Screen, tempfile::TempDir) {
+    let dir = tempfile::tempdir().expect("dir");
+    let store = HostStore::new(dir.path().join("known_hosts"), None);
+    let port = start_server(host_key());
+    let s =
+        Screen::new(SshTransport::connect(target(port, "ann"), store, 80, 24).expect("connect"));
+    s.wait_for("(yes/no)?");
+    s.type_line("yes");
+    s.wait_for("password:");
+    s.type_line("secret");
+    s.wait_for("welcome");
+    (s, dir)
+}
+
+#[test]
+fn a_dynamic_forward_is_a_socks5_proxy_through_the_server() {
+    use std::io::{Read, Write};
+    let service_port = pong_service();
+    let proxy_port = free_port();
+    let (s, _dir) = signed_in_screen();
+    s.t.add_forward(term_ssh::Forward {
+        kind: term_ssh::ForwardKind::Dynamic,
+        bind: "127.0.0.1".into(),
+        listen: proxy_port,
+        host: String::new(),
+        port: 0,
+        description: "proxy".into(),
+    })
+    .expect("add");
+
+    let mut c = std::net::TcpStream::connect(("127.0.0.1", proxy_port)).expect("connect");
+    c.set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("timeout");
+    c.write_all(&[5, 1, 0]).expect("greeting");
+    let mut ans = [0u8; 2];
+    c.read_exact(&mut ans).expect("method");
+    assert_eq!(ans, [5, 0]);
+    // CONNECT to 127.0.0.1:service_port by address, then by name.
+    let mut req = vec![5, 1, 0, 1, 127, 0, 0, 1];
+    req.extend_from_slice(&service_port.to_be_bytes());
+    c.write_all(&req).expect("request");
+    let mut rep = [0u8; 10];
+    c.read_exact(&mut rep).expect("reply");
+    assert_eq!(rep[..2], [5, 0], "connected");
+    c.write_all(b"ping").expect("write");
+    let mut got = [0u8; 4];
+    c.read_exact(&mut got).expect("read");
+    assert_eq!(&got, b"pong");
+
+    let mut c = std::net::TcpStream::connect(("127.0.0.1", proxy_port)).expect("connect");
+    c.set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("timeout");
+    c.write_all(&[5, 1, 0]).expect("greeting");
+    c.read_exact(&mut ans).expect("method");
+    let mut req = vec![5, 1, 0, 3, 9];
+    req.extend_from_slice(b"localhost");
+    req.extend_from_slice(&service_port.to_be_bytes());
+    c.write_all(&req).expect("request");
+    c.read_exact(&mut rep).expect("reply");
+    assert_eq!(rep[..2], [5, 0]);
+    c.write_all(b"ping").expect("write");
+    c.read_exact(&mut got).expect("read");
+    assert_eq!(&got, b"pong");
+
+    // A target nobody listens on is refused, not hung.
+    let mut c = std::net::TcpStream::connect(("127.0.0.1", proxy_port)).expect("connect");
+    c.set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("timeout");
+    c.write_all(&[5, 1, 0]).expect("greeting");
+    c.read_exact(&mut ans).expect("method");
+    let mut req = vec![5, 1, 0, 1, 127, 0, 0, 1];
+    req.extend_from_slice(&free_port().to_be_bytes());
+    c.write_all(&req).expect("request");
+    c.read_exact(&mut rep).expect("reply");
+    assert_eq!(rep[..2], [5, 5], "connection refused");
+}
+
+#[test]
+fn a_remote_forward_opens_a_port_on_the_server_that_leads_here() {
+    use std::io::{Read, Write};
+    let service_port = pong_service();
+    let server_side = free_port();
+    let (s, _dir) = signed_in_screen();
+    s.t.add_forward(term_ssh::Forward {
+        kind: term_ssh::ForwardKind::Remote,
+        bind: "127.0.0.1".into(),
+        listen: server_side,
+        host: "127.0.0.1".into(),
+        port: service_port,
+        description: String::new(),
+    })
+    .expect("add");
+    assert!(s.t.forwards()[0].error.is_none());
+
+    // The test server runs on this machine, so its port is reachable directly.
+    let mut c = std::net::TcpStream::connect(("127.0.0.1", server_side)).expect("connect");
+    c.set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("timeout");
+    c.write_all(b"ping").expect("write");
+    let mut got = [0u8; 4];
+    c.read_exact(&mut got).expect("read");
+    assert_eq!(&got, b"pong");
+
+    // Removing it takes it off the list (the server is told to stop listening).
+    s.t.remove_forward(0).expect("remove");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(s.t.forwards().is_empty());
 }

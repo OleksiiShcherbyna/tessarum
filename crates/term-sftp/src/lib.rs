@@ -94,12 +94,51 @@ pub struct Progress {
     pub done: AtomicU64,
     /// Bytes expected in total (0 while unknown).
     pub total: AtomicU64,
+    /// Files finished so far (a whole folder counts every file in it).
+    pub files_done: AtomicU64,
+    /// Files in the whole transfer (1 for a single file).
+    pub files_total: AtomicU64,
+    /// A folder transfer: the total is for the whole tree, and `base` is what the finished
+    /// files already moved.
+    tree: std::sync::atomic::AtomicBool,
+    base: AtomicU64,
 }
 
 impl Progress {
     /// A fresh counter.
     pub fn new() -> Arc<Self> {
         Arc::new(Self::default())
+    }
+
+    /// A file begins: its size, unless a folder transfer already knows the whole.
+    fn begin(&self, size: u64) {
+        if !self.tree.load(Ordering::Relaxed) {
+            self.total.store(size, Ordering::Relaxed);
+            self.files_total.store(1, Ordering::Relaxed);
+        }
+    }
+
+    /// The current file has moved this many bytes.
+    fn moved(&self, bytes: u64) {
+        self.done
+            .store(self.base.load(Ordering::Relaxed) + bytes, Ordering::Relaxed);
+    }
+
+    /// A folder transfer starts, with what it will move.
+    fn begin_tree(&self, bytes: u64, files: u64) {
+        self.tree.store(true, Ordering::Relaxed);
+        self.total.store(bytes, Ordering::Relaxed);
+        self.files_total.store(files, Ordering::Relaxed);
+        self.files_done.store(0, Ordering::Relaxed);
+        self.base.store(0, Ordering::Relaxed);
+        self.done.store(0, Ordering::Relaxed);
+    }
+
+    /// A file of a folder transfer is finished.
+    fn file_finished(&self, bytes: u64) {
+        let base = self.base.fetch_add(bytes, Ordering::Relaxed) + bytes;
+        self.done.store(base, Ordering::Relaxed);
+        self.files_done.fetch_add(1, Ordering::Relaxed);
     }
 }
 
@@ -213,7 +252,7 @@ impl SftpClient {
                 .await
                 .map(|m| m.len())
                 .unwrap_or(0);
-            progress.total.store(total, Ordering::Relaxed);
+            progress.begin(total);
             let mut tmp_name = local.as_os_str().to_owned();
             tmp_name.push(".part");
             let tmp = PathBuf::from(tmp_name);
@@ -242,7 +281,7 @@ impl SftpClient {
             }
             let mut dst = if resume {
                 moved = have;
-                progress.done.store(moved, Ordering::Relaxed);
+                progress.moved(moved);
                 tokio::fs::OpenOptions::new()
                     .append(true)
                     .open(&tmp)
@@ -262,7 +301,7 @@ impl SftpClient {
                     }
                     dst.write_all(&buf[..n]).await.map_err(local_err)?;
                     moved += n as u64;
-                    progress.done.store(moved, Ordering::Relaxed);
+                    progress.moved(moved);
                 }
                 dst.flush().await.map_err(local_err)
             }
@@ -291,7 +330,7 @@ impl SftpClient {
             };
             let mut src = tokio::fs::File::open(local).await.map_err(local_err)?;
             let total = src.metadata().await.map(|m| m.len()).unwrap_or(0);
-            progress.total.store(total, Ordering::Relaxed);
+            progress.begin(total);
             let part = format!("{remote_path}.part");
             let have = self
                 .session
@@ -333,7 +372,7 @@ impl SftpClient {
             src.seek(std::io::SeekFrom::Start(moved))
                 .await
                 .map_err(local_err)?;
-            progress.done.store(moved, Ordering::Relaxed);
+            progress.moved(moved);
             let mut buf = vec![0u8; CHUNK];
             loop {
                 let n = src.read(&mut buf).await.map_err(local_err)?;
@@ -342,7 +381,7 @@ impl SftpClient {
                 }
                 dst.write_all(&buf[..n]).await.map_err(remote)?;
                 moved += n as u64;
-                progress.done.store(moved, Ordering::Relaxed);
+                progress.moved(moved);
             }
             dst.shutdown().await.map_err(remote)?;
             // A rename onto an existing file fails on many servers: clear the way first.
@@ -358,6 +397,94 @@ impl SftpClient {
                 .map_err(remote)?;
             Ok(moved)
         })
+    }
+
+    /// Copies a remote folder, with everything in it, to `local` (which is made). Returns the
+    /// bytes moved. Links are skipped, so a loop cannot trap the walk.
+    pub fn download_tree(
+        &self,
+        remote_dir: &str,
+        local: &Path,
+        progress: &Progress,
+    ) -> Result<u64> {
+        let local_err = |source| Error::Local {
+            path: local.to_path_buf(),
+            source,
+        };
+        // First walk: what is there, so the bar knows the whole.
+        let mut dirs = vec![(remote_dir.to_string(), PathBuf::new())];
+        let mut files: Vec<(String, PathBuf, u64)> = Vec::new();
+        let mut folders: Vec<PathBuf> = vec![PathBuf::new()];
+        while let Some((rdir, rel)) = dirs.pop() {
+            for e in self.list(&rdir)? {
+                if e.is_symlink {
+                    continue;
+                }
+                let name = safe_name(&e.name)?.to_string();
+                let child = rel.join(&name);
+                let rpath = join(&rdir, &name);
+                if e.is_dir {
+                    folders.push(child.clone());
+                    dirs.push((rpath, child));
+                } else {
+                    files.push((rpath, child, e.size));
+                }
+            }
+        }
+        progress.begin_tree(files.iter().map(|f| f.2).sum(), files.len() as u64);
+        for f in &folders {
+            std::fs::create_dir_all(local.join(f)).map_err(local_err)?;
+        }
+        let mut moved = 0;
+        for (rpath, rel, size) in files {
+            let n = self.download(&rpath, &local.join(&rel), progress)?;
+            progress.file_finished(n);
+            moved += n;
+            let _ = size;
+        }
+        Ok(moved)
+    }
+
+    /// Copies a local folder, with everything in it, to the server as `remote_dir`. Links are
+    /// skipped. Returns the bytes moved.
+    pub fn upload_tree(&self, local: &Path, remote_dir: &str, progress: &Progress) -> Result<u64> {
+        let local_err = |path: &Path| {
+            let path = path.to_path_buf();
+            move |source| Error::Local { path, source }
+        };
+        let mut stack = vec![(local.to_path_buf(), remote_dir.to_string())];
+        let mut folders: Vec<String> = vec![remote_dir.to_string()];
+        let mut files: Vec<(PathBuf, String, u64)> = Vec::new();
+        while let Some((dir, rdir)) = stack.pop() {
+            for item in std::fs::read_dir(&dir).map_err(local_err(&dir))? {
+                let item = item.map_err(local_err(&dir))?;
+                let kind = item.file_type().map_err(local_err(&dir))?;
+                let name = item.file_name().to_string_lossy().into_owned();
+                let rpath = join(&rdir, safe_name(&name)?);
+                if kind.is_symlink() {
+                    continue;
+                }
+                if kind.is_dir() {
+                    folders.push(rpath.clone());
+                    stack.push((item.path(), rpath));
+                } else if kind.is_file() {
+                    let size = item.metadata().map(|m| m.len()).unwrap_or(0);
+                    files.push((item.path(), rpath, size));
+                }
+            }
+        }
+        progress.begin_tree(files.iter().map(|f| f.2).sum(), files.len() as u64);
+        for f in &folders {
+            // An existing folder is fine: the folder may be sent again.
+            let _ = self.mkdir(f);
+        }
+        let mut moved = 0;
+        for (path, rpath, _) in files {
+            let n = self.upload(&path, &rpath, progress)?;
+            progress.file_finished(n);
+            moved += n;
+        }
+        Ok(moved)
     }
 }
 

@@ -71,6 +71,16 @@ fn traffic_lights() -> f32 {
 fn strip_lead() -> f32 {
     traffic_lights() + 30.0
 }
+/// Made-up servers for trying the sidebar groups: name, host (documentation addresses, which
+/// lead nowhere) and user.
+const SAMPLE_SERVERS: [(&str, &str, &str); 6] = [
+    ("web-01", "192.0.2.11", "deploy"),
+    ("web-02", "192.0.2.12", "deploy"),
+    ("db-primary", "192.0.2.21", "postgres"),
+    ("db-replica", "192.0.2.22", "postgres"),
+    ("ci-runner", "192.0.2.31", "runner"),
+    ("monitoring", "192.0.2.41", "ops"),
+];
 /// Width of the servers sidebar.
 const SIDEBAR_W: f32 = 270.0;
 const UI_FONT: Font = Font::with_name("Source Sans 3");
@@ -1847,8 +1857,7 @@ impl App {
                 if let Some(panel) = self.ports.get_mut(&pane) {
                     match result {
                         Ok(()) => {
-                            panel.input.clear();
-                            panel.error = None;
+                            panel.added();
                         }
                         Err(e) => panel.error = Some(e),
                     }
@@ -2527,9 +2536,14 @@ impl App {
             ports_panel::Msg::Close => {
                 self.ports.remove(&pane);
             }
-            ports_panel::Msg::Input(t) => {
+            ports_panel::Msg::Edit(field, value) => {
                 if let Some(p) = self.ports.get_mut(&pane) {
-                    p.input = t;
+                    p.edit(field, value);
+                }
+            }
+            ports_panel::Msg::Kind(kind) => {
+                if let Some(p) = self.ports.get_mut(&pane) {
+                    p.kind = kind;
                     p.error = None;
                 }
             }
@@ -2546,7 +2560,7 @@ impl App {
                 let Some(panel) = self.ports.get_mut(&pane) else {
                     return Task::none();
                 };
-                let forward = match ports_panel::parse(&panel.input) {
+                let forward = match panel.forward() {
                     Ok(f) => f,
                     Err(e) => {
                         panel.error = Some(e);
@@ -2668,15 +2682,25 @@ impl App {
         else {
             return Task::none();
         };
+        let remote = panel.remote(&name);
+        if local.is_dir() {
+            return self.sftp_job(
+                pane,
+                format!("Uploading {name}"),
+                move |client, progress| {
+                    client
+                        .upload_tree(&local, &remote, &progress)
+                        .map(|n| format!("Uploaded {name} ({})", term_sftp::human_size(n)))
+                        .map_err(|e| e.to_string())
+                },
+            );
+        }
         if !local.is_file() {
             if let Some(p) = self.sftp.get_mut(&pane) {
-                p.message = Some(format!(
-                    "`{name}` is not a file; folders cannot be dropped yet"
-                ));
+                p.message = Some(format!("`{name}` is neither a file nor a folder"));
             }
             return Task::none();
         }
-        let remote = panel.remote(&name);
         self.sftp_job(
             pane,
             format!("Uploading {name}"),
@@ -2761,6 +2785,24 @@ impl App {
                 }
                 let remote = panel.remote(&name);
                 let dest = sftp_panel::unique_path(&dir, &name);
+                if panel.entries.iter().any(|e| e.name == name && e.is_dir) {
+                    return self.sftp_job(
+                        pane,
+                        format!("Downloading {name}"),
+                        move |client, progress| {
+                            client
+                                .download_tree(&remote, &dest, &progress)
+                                .map(|n| {
+                                    format!(
+                                        "Saved {} ({})",
+                                        dest.display(),
+                                        term_sftp::human_size(n)
+                                    )
+                                })
+                                .map_err(|e| e.to_string())
+                        },
+                    );
+                }
                 return self.sftp_job(
                     pane,
                     format!("Downloading {name}"),
@@ -2899,6 +2941,18 @@ impl App {
                 action: palette::Action::ToAgent(tab),
             });
         }
+        if !self
+            .settings
+            .config
+            .profiles
+            .contains_key(SAMPLE_SERVERS[0].0)
+        {
+            items.push(palette::Item {
+                title: "Add sample servers (group Devops)".into(),
+                hint: "sample.servers".into(),
+                action: palette::Action::SampleServers,
+            });
+        }
         for (i, plugin) in self.plugins.iter().enumerate() {
             for c in plugin.commands() {
                 items.push(palette::Item {
@@ -2940,11 +2994,42 @@ impl App {
                 self.send_to_agent(agent);
                 Task::none()
             }
+            palette::Action::SampleServers => {
+                self.add_sample_servers();
+                Task::none()
+            }
             palette::Action::Plugin { plugin, command } => {
                 self.run_plugin(plugin, &command);
                 Task::none()
             }
         }
+    }
+
+    /// Adds the made-up servers of [`SAMPLE_SERVERS`] to the settings, in the group Devops.
+    /// Nothing is overwritten: a name that is taken is skipped.
+    fn add_sample_servers(&mut self) {
+        let mut added = 0;
+        for (name, host, user) in SAMPLE_SERVERS {
+            if self.settings.config.profiles.contains_key(name) {
+                continue;
+            }
+            self.settings.config.profiles.insert(
+                (*name).to_string(),
+                term_config::Profile {
+                    kind: "ssh".into(),
+                    host: Some((*host).to_string()),
+                    user: Some((*user).to_string()),
+                    group: Some("Devops".into()),
+                    ..term_config::Profile::default()
+                },
+            );
+            added += 1;
+        }
+        self.save_config();
+        self.notice = Some(crate::i18n::trf(
+            "Added {} sample servers to the group Devops",
+            &[&added.to_string()],
+        ));
     }
 
     /// Starts an agent inside the SSH session of `pane`. A stored API key never goes to the
@@ -5228,6 +5313,16 @@ impl App {
                     .into(),
                 );
             }
+            if let Some(t) = self.sftp.get(&id).and_then(|p| p.transfer.as_ref()) {
+                let fg = crate::tokens::Tokens::for_background(look.bg).text_primary;
+                let w = 380.0_f32.min(r.w - 20.0);
+                layers.push(
+                    pin(sftp_panel::toast(t, fg))
+                        .x(r.x + (r.w - w) / 2.0)
+                        .y(r.y + 10.0)
+                        .into(),
+                );
+            }
             let r = if let Some(panel) = self.sftp.get(&id) {
                 let h = (r.h * sftp_panel::HEIGHT_SHARE)
                     .max(sftp_panel::MIN_HEIGHT)
@@ -5247,13 +5342,9 @@ impl App {
             } else {
                 r
             };
-            let r = if let Some(panel) = self.ports.get(&id) {
-                let w = ports_panel::WIDTH.min(r.w * 0.5);
-                let fg = if luma(look.bg) > 0.5 {
-                    Color::BLACK
-                } else {
-                    Color::WHITE
-                };
+            if let Some(panel) = self.ports.get(&id) {
+                let w = ports_panel::WIDTH.min(r.w - 20.0);
+                let fg = crate::tokens::Tokens::for_background(look.bg).text_primary;
                 let forwards = self
                     .ssh_transport(id)
                     .and_then(|t| {
@@ -5263,16 +5354,16 @@ impl App {
                     })
                     .unwrap_or_default();
                 layers.push(
-                    pin(ports_panel::view(panel, forwards, fg, look.chrome, r.h)
-                        .map(move |m| Msg::Ports(id, m)))
-                    .x(r.x + r.w - w)
-                    .y(r.y)
+                    pin(container(
+                        ports_panel::view(panel, forwards, fg, r.h - 20.0)
+                            .map(move |m| Msg::Ports(id, m)),
+                    )
+                    .width(w))
+                    .x(r.x + (r.w - w) / 2.0)
+                    .y(r.y + 10.0)
                     .into(),
                 );
-                Rect::new(r.x, r.y, (r.w - w).max(1.0), r.h)
-            } else {
-                r
-            };
+            }
             let (matches, current): (&[Match], Option<usize>) = match &self.search {
                 Some(s) if s.pane == id => (&s.matches, s.current),
                 _ => (&[], None),
@@ -6061,6 +6152,33 @@ mod tests {
 
     /// A local profile in tmux mode shows tmux's pane as a tab, and what is typed reaches it.
     /// The tmux server lives in a folder of its own, so the person's tmux is left alone.
+    #[test]
+    fn the_sample_servers_make_a_group_of_six_and_are_added_once() {
+        let (mut app, _) = App::boot();
+        // Nothing may be written to the real settings file.
+        app.paths = None;
+        app.settings.config.profiles.retain(|n, _| n != "web-01");
+        let before = app.settings.config.profiles.len();
+        app.add_sample_servers();
+        let group: Vec<_> = app
+            .settings
+            .config
+            .profiles
+            .iter()
+            .filter(|(_, p)| p.group.as_deref() == Some("Devops"))
+            .collect();
+        assert!(group.len() >= 6);
+        assert!(
+            group
+                .iter()
+                .all(|(_, p)| p.kind == "ssh" && p.host.is_some())
+        );
+        assert_eq!(app.settings.config.profiles.len(), before + 6);
+        // A second time changes nothing.
+        app.add_sample_servers();
+        assert_eq!(app.settings.config.profiles.len(), before + 6);
+    }
+
     #[test]
     fn a_tmux_profile_opens_a_tmux_pane_as_a_tab() {
         if std::process::Command::new("tmux")

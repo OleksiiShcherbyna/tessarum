@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Transfers show a card at the top of the pane while they run: what is moving, how many files, the percentage and a thin bar. Whole folders can be sent (drop a folder on the window) and fetched (the download button now shows on folders too), with the bar counting the whole tree.
+- Ports: the button opens a window to add a forward, with the address fields on one line (listen address and port, an arrow, target address and port), a description, and a choice of Local, Remote and Dynamic. Remote opens a port on the server that leads back here; Dynamic is a SOCKS5 proxy on this computer that goes out through the server. Each forward lists with its note and can be removed.
+- A palette command, "Add sample servers (group Devops)", adds six made-up SSH servers to try the sidebar groups with.
+- CI: two permissive licenses allowed in the dependency check, a lint that only showed on Windows fixed. Releases are built for Linux and Windows (x86_64) and macOS (Apple silicon).
 - The window follows the colour scheme: the line between split panes, and the settings pages, menus, drop-down lists and dialogs are now drawn from the chosen scheme's own background, text and accent colour (they used to stay on the fixed dark or light look unless the scheme was one of those two). The split line is faint at rest and takes the scheme's text colour under the pointer, instead of blue.
 - One row, always (macOS): the tabs share the row with the window buttons whatever the settings file says; the "System title bar" switch is gone (the old key is still read and ignored). Before, a missing or older settings file kept the two-row look. Tabs show their shortcut (`⌘` and the number) at the right end.
 - Tab buttons: the close and menu buttons on a tab are smaller and faint, and light up with a soft round highlight when the pointer is on them. macOS, tabs in the title bar: a tab can be dragged again. While the pointer is over the tabs the window is made unmovable so the press reaches the tab; over the empty part of the strip it moves the window as before. (New `src/mac.rs`, the only `unsafe` in the app, to reach the system window.)

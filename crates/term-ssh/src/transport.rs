@@ -15,7 +15,7 @@ use term_api::Transport;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use zeroize::Zeroizing;
 
-use crate::forward::Forward;
+use crate::forward::{Forward, Kind};
 use crate::hosts::{HostStore, Verdict, fingerprint};
 use crate::prompt::{Fed, LineReader};
 
@@ -75,6 +75,8 @@ pub struct ForwardStatus {
 struct ForwardEntry {
     status: ForwardStatus,
     stop: Option<tokio::task::AbortHandle>,
+    /// A remote forward: the address and port the server listens on, to cancel with it.
+    remote: Option<(String, u32)>,
 }
 
 type Forwards = Arc<Mutex<Vec<ForwardEntry>>>;
@@ -425,6 +427,11 @@ async fn start_forward(
     session: Arc<client::Handle<Client>>,
     f: Forward,
 ) -> Result<tokio::task::AbortHandle, String> {
+    match f.kind {
+        Kind::Local => {}
+        Kind::Dynamic => return start_socks(io, session, f).await,
+        Kind::Remote => return start_remote(&io, &session, &f).await,
+    }
     let listener = tokio::net::TcpListener::bind((f.bind.as_str(), f.listen))
         .await
         .map_err(|e| e.to_string())?;
@@ -458,6 +465,151 @@ async fn start_forward(
     Ok(task.abort_handle())
 }
 
+/// A remote forward: the server listens, and each connection is made to the target from here.
+struct RemoteTarget {
+    host: String,
+    port: u16,
+}
+
+impl Tunnel for RemoteTarget {
+    fn accept(&self, mut stream: Box<dyn AsyncIo>) {
+        let (host, port) = (self.host.clone(), self.port);
+        tokio::spawn(async move {
+            if let Ok(mut local) = tokio::net::TcpStream::connect((host.as_str(), port)).await {
+                let _ = tokio::io::copy_bidirectional(&mut local, &mut stream).await;
+            }
+        });
+    }
+}
+
+async fn start_remote(
+    io: &Arc<Io>,
+    session: &Arc<client::Handle<Client>>,
+    f: &Forward,
+) -> Result<tokio::task::AbortHandle, String> {
+    let port = session
+        .tcpip_forward(f.bind.as_str(), u32::from(f.listen))
+        .await
+        .map_err(|e| format!("the server refused: {e}"))?;
+    // A port of 0 asks the server to choose; otherwise it is the one asked for.
+    let port = if port == 0 { u32::from(f.listen) } else { port };
+    io.tunnels
+        .lock()
+        .map_err(|_| "poisoned lock".to_string())?
+        .insert(
+            port,
+            Arc::new(RemoteTarget {
+                host: f.host.clone(),
+                port: f.port,
+            }),
+        );
+    // Nothing runs here to abort; a task that waits keeps the entry's shape the same.
+    Ok(tokio::spawn(std::future::pending::<()>()).abort_handle())
+}
+
+/// A SOCKS5 proxy on this computer: no login, the CONNECT command only. Each connection goes
+/// where its request says, through the server.
+async fn start_socks(
+    io: Arc<Io>,
+    session: Arc<client::Handle<Client>>,
+    f: Forward,
+) -> Result<tokio::task::AbortHandle, String> {
+    let listener = tokio::net::TcpListener::bind((f.bind.as_str(), f.listen))
+        .await
+        .map_err(|e| e.to_string())?;
+    let task = tokio::spawn(async move {
+        loop {
+            let Ok((socket, peer)) = listener.accept().await else {
+                break;
+            };
+            let session = Arc::clone(&session);
+            let io = Arc::clone(&io);
+            tokio::spawn(async move {
+                if let Err(e) = socks_connection(socket, peer, &session).await {
+                    io.note(&format!("SOCKS connection failed: {e}"));
+                }
+            });
+        }
+    });
+    Ok(task.abort_handle())
+}
+
+async fn socks_connection(
+    mut socket: tokio::net::TcpStream,
+    peer: std::net::SocketAddr,
+    session: &client::Handle<Client>,
+) -> Result<(), String> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let e = |x: std::io::Error| x.to_string();
+    // Greeting: version, number of methods, the methods. Only "no login" (0) is offered back.
+    let mut head = [0u8; 2];
+    socket.read_exact(&mut head).await.map_err(e)?;
+    if head[0] != 5 {
+        return Err("not SOCKS5".into());
+    }
+    let mut methods = vec![0u8; usize::from(head[1])];
+    socket.read_exact(&mut methods).await.map_err(e)?;
+    if !methods.contains(&0) {
+        socket.write_all(&[5, 0xFF]).await.map_err(e)?;
+        return Err("the client wants a login".into());
+    }
+    socket.write_all(&[5, 0]).await.map_err(e)?;
+    // Request: version, command, reserved, address type, address, port.
+    let mut req = [0u8; 4];
+    socket.read_exact(&mut req).await.map_err(e)?;
+    let refuse = |code: u8| [5, code, 0, 1, 0, 0, 0, 0, 0, 0];
+    if req[1] != 1 {
+        socket.write_all(&refuse(7)).await.map_err(e)?;
+        return Err("only CONNECT is supported".into());
+    }
+    let host = match req[3] {
+        1 => {
+            let mut a = [0u8; 4];
+            socket.read_exact(&mut a).await.map_err(e)?;
+            std::net::Ipv4Addr::from(a).to_string()
+        }
+        4 => {
+            let mut a = [0u8; 16];
+            socket.read_exact(&mut a).await.map_err(e)?;
+            std::net::Ipv6Addr::from(a).to_string()
+        }
+        3 => {
+            let mut n = [0u8; 1];
+            socket.read_exact(&mut n).await.map_err(e)?;
+            let mut name = vec![0u8; usize::from(n[0])];
+            socket.read_exact(&mut name).await.map_err(e)?;
+            String::from_utf8(name).map_err(|_| "a host name that is not text".to_string())?
+        }
+        _ => {
+            socket.write_all(&refuse(8)).await.map_err(e)?;
+            return Err("unknown address type".into());
+        }
+    };
+    let mut p = [0u8; 2];
+    socket.read_exact(&mut p).await.map_err(e)?;
+    let port = u16::from_be_bytes(p);
+    match session
+        .channel_open_direct_tcpip(
+            host.clone(),
+            u32::from(port),
+            peer.ip().to_string(),
+            u32::from(peer.port()),
+        )
+        .await
+    {
+        Ok(channel) => {
+            socket.write_all(&refuse(0)).await.map_err(e)?;
+            let mut stream = channel.into_stream();
+            let _ = tokio::io::copy_bidirectional(&mut socket, &mut stream).await;
+            Ok(())
+        }
+        Err(err) => {
+            socket.write_all(&refuse(5)).await.map_err(e)?;
+            Err(format!("{host}:{port}: {err}"))
+        }
+    }
+}
+
 /// Starts a forward and records it, with the reason when it could not start.
 async fn add_forward(
     io: &Arc<Io>,
@@ -477,9 +629,12 @@ async fn add_forward(
     };
     let result = error.clone().map_or(Ok(()), Err);
     if let Ok(mut list) = io.forwards.lock() {
+        let remote = (f.kind == Kind::Remote && error.is_none())
+            .then(|| (f.bind.clone(), u32::from(f.listen)));
         list.push(ForwardEntry {
             status: ForwardStatus { forward: f, error },
             stop,
+            remote,
         });
     }
     result
@@ -704,12 +859,20 @@ async fn run(
                     let _ = reply.send(add_forward(&io, &session, f).await);
                 }
                 Some(Cmd::RemoveForward(i)) => {
-                    if let Ok(mut list) = io.forwards.lock()
-                        && i < list.len()
-                    {
-                        let gone = list.remove(i);
+                    let gone = io
+                        .forwards
+                        .lock()
+                        .ok()
+                        .and_then(|mut list| (i < list.len()).then(|| list.remove(i)));
+                    if let Some(gone) = gone {
                         if let Some(stop) = gone.stop {
                             stop.abort();
+                        }
+                        if let Some((bind, port)) = gone.remote {
+                            if let Ok(mut t) = io.tunnels.lock() {
+                                t.remove(&port);
+                            }
+                            let _ = session.cancel_tcpip_forward(bind, port).await;
                         }
                     }
                 }

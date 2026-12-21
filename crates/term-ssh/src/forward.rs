@@ -6,14 +6,32 @@ use std::fmt;
 /// `0.0.0.0:5432:db.internal:5432`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Forward {
-    /// Address to listen on here. Loopback unless asked otherwise.
+    /// Which way it goes.
+    pub kind: Kind,
+    /// Address to listen on (here for a local or dynamic forward, on the server for a remote
+    /// one). Loopback unless asked otherwise.
     pub bind: String,
-    /// Port to listen on here.
+    /// Port to listen on.
     pub listen: u16,
-    /// Where the server connects to.
+    /// Where the connection leads: for a local forward the server connects there, for a remote
+    /// one this computer does. Unused by a dynamic forward.
     pub host: String,
-    /// Port the server connects to.
+    /// Port of the target.
     pub port: u16,
+    /// A note for the person, shown in the list.
+    pub description: String,
+}
+
+/// The three kinds of forward.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Kind {
+    /// A port here leads to a host and port seen from the server.
+    #[default]
+    Local,
+    /// A port on the server leads to a host and port seen from here.
+    Remote,
+    /// A port here speaks SOCKS5, and each connection goes where it asks, through the server.
+    Dynamic,
 }
 
 impl Forward {
@@ -55,6 +73,8 @@ impl Forward {
             return Err(bad("the host is empty"));
         }
         Ok(Forward {
+            kind: Kind::Local,
+            description: String::new(),
             bind,
             listen: port(listen)?,
             host: strip(host),
@@ -65,11 +85,19 @@ impl Forward {
 
 impl fmt::Display for Forward {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{}:{} -> {}:{}",
-            self.bind, self.listen, self.host, self.port
-        )
+        match self.kind {
+            Kind::Local => write!(
+                f,
+                "{}:{} -> {}:{}",
+                self.bind, self.listen, self.host, self.port
+            ),
+            Kind::Remote => write!(
+                f,
+                "server {}:{} -> {}:{}",
+                self.bind, self.listen, self.host, self.port
+            ),
+            Kind::Dynamic => write!(f, "{}:{} (SOCKS5)", self.bind, self.listen),
+        }
     }
 }
 

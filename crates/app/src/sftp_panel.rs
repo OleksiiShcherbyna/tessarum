@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use iced::widget::{Column, Row, button, container, row, text, text_input};
+use iced::widget::{Column, Row, button, column, container, row, text, text_input};
 use iced::{Background, Border, Color, Element, Fill, Length, Theme};
 use term_sftp::{Entry, Progress, SftpClient, human_size};
 
@@ -98,6 +98,48 @@ pub fn percent(p: &Progress) -> u32 {
     }
     let done = p.done.load(Ordering::Relaxed).min(total);
     (done * 100 / total) as u32
+}
+
+/// The card that drops down over the top of the pane while a transfer runs: what is moving, how
+/// far it is, and a thin bar.
+pub fn toast<'a, M: 'a>(t: &'a Transfer, fg: Color) -> Element<'a, M> {
+    let pct = percent(&t.progress);
+    let files = t.progress.files_total.load(Ordering::Relaxed);
+    let detail = if files > 1 {
+        format!(
+            "{} / {} {}",
+            t.progress.files_done.load(Ordering::Relaxed).min(files),
+            files,
+            crate::i18n::tr("files")
+        )
+    } else {
+        String::new()
+    };
+    let head = row![
+        text(t.label.clone()).size(13).width(Fill),
+        text(detail).size(12).color(muted(fg)),
+        text(format!("{pct}%")).size(13),
+    ]
+    .spacing(10)
+    .align_y(iced::Center);
+    let bar = iced::widget::progress_bar(0.0..=100.0, pct as f32)
+        .girth(3)
+        .style(move |theme: &Theme| {
+            let t = crate::kit::tk(theme);
+            iced::widget::progress_bar::Style {
+                background: Background::Color(Color { a: 0.14, ..fg }),
+                bar: Background::Color(t.accent),
+                border: Border {
+                    radius: 2.0.into(),
+                    ..Border::default()
+                },
+            }
+        });
+    container(column![head, bar].spacing(8))
+        .padding([10, 14])
+        .width(Length::Fixed(380.0))
+        .style(crate::tokens::raised)
+        .into()
 }
 
 /// A path in `dir` for `name` that does not exist yet: `a.txt`, then `a (1).txt`, `a (2).txt`...
@@ -301,7 +343,7 @@ pub fn view<'a>(panel: &'a Panel, fg: Color, chrome: Color, height: f32) -> Elem
                     })
                     .on_press_maybe(e.is_dir.then(|| Msg::Open(name.clone())));
                 let mut line = Row::new().align_y(iced::Center).push(open);
-                if !e.is_dir {
+                if !e.is_symlink {
                     line = line.push(small_button(
                         Icon::Download,
                         fg,
