@@ -4214,6 +4214,14 @@ impl App {
             hint: "server.check".into(),
             action: palette::Action::ServerCheck,
         });
+        // The command itself is the hint, so typing part of it finds it too.
+        for (i, q) in self.settings.config.quick_commands.iter().enumerate() {
+            items.push(palette::Item {
+                title: format!("{}: {}", crate::i18n::tr("Run"), q.name),
+                hint: q.command.clone(),
+                action: palette::Action::Quick(i),
+            });
+        }
         if self.settings.config.features.read_aloud {
             items.push(palette::Item {
                 title: "Read the selection aloud".into(),
@@ -4290,6 +4298,10 @@ impl App {
             }
             palette::Action::ServerCheck => match self.workspace.active_pane() {
                 Some(pane) => self.update(Msg::ServerCheck(pane)),
+                None => Task::none(),
+            },
+            palette::Action::Quick(i) => match self.workspace.active_pane() {
+                Some(pane) => self.update(Msg::QuickRun(pane, i)),
                 None => Task::none(),
             },
             palette::Action::ReadAloud => match self.workspace.active_pane() {
@@ -7157,12 +7169,21 @@ impl App {
             )
             .push(wide.then(|| text(state).size(12).color(Color { a: 0.5, ..fg })));
         r = r.push(container(text("")).width(Fill));
-        r = r.push(
-            button(icon(Icon::Bulb, 12.0).center())
+        // Only once there is something to run: an empty menu is a button that does nothing.
+        if !self.settings.config.quick_commands.is_empty() {
+            r = r.push(
+                button(
+                    Row::new()
+                        .push(icon(Icon::Play, 11.0))
+                        .push(word("Commands"))
+                        .spacing(6)
+                        .align_y(iced::Center),
+                )
                 .padding([3, 8])
                 .style(flat(fg))
                 .on_press(Msg::QuickMenu(id)),
-        );
+            );
+        }
         if p.ended {
             r = r.push(
                 button(
@@ -7443,18 +7464,6 @@ impl App {
                         .padding([6, 10])
                         .style(button::text)
                         .on_press(Msg::QuickRun(id, i)),
-                    );
-                }
-                if self.settings.config.quick_commands.is_empty() {
-                    menu = menu.push(
-                        container(
-                            text(crate::i18n::tr(
-                                "No quick commands yet. Add them in Settings.",
-                            ))
-                            .size(12)
-                            .color(MUTED),
-                        )
-                        .padding(10),
                     );
                 }
                 layers.push(

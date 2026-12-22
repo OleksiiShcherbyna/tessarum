@@ -95,7 +95,7 @@ impl Section {
             Section::Terminal => Icon::Terminal,
             Section::ColorScheme => Icon::Palette,
             Section::Highlight => Icon::Highlighter,
-            Section::QuickCommands => Icon::Bulb,
+            Section::QuickCommands => Icon::Play,
             Section::Workspaces => Icon::Layout,
             Section::Window => Icon::Window,
             Section::Hotkeys => Icon::Keyboard,
@@ -572,7 +572,7 @@ pub const INDEX: &[(Section, &str, &str)] = &[
     (
         Section::QuickCommands,
         "Quick commands",
-        "snippets macros send command lightbulb",
+        "snippets macros send command run",
     ),
     (
         Section::Highlight,
@@ -2151,7 +2151,7 @@ fn page_for<'a>(
                 setting(
                     fg,
                     "Quick commands",
-                    "Commands you send to a session from the lightbulb button in the pane bar. They are typed for you, as if from the keyboard.",
+                    "Commands you send to a session from the Commands button above an SSH pane, or from the command palette in any pane. They are typed for you, as if from the keyboard.",
                     text(""),
                 ),
                 container(rules).padding(16).width(Fill).style(kit::card),

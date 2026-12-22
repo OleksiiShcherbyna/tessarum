@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The lightbulb above an SSH pane is now a button that says Commands, and it is shown only when you have saved commands (Settings, Quick commands). Each saved command is also in the command palette as "Run: name", which works in local terminals too.
 - Downloads are smaller: releases are built with full link-time optimisation (on Linux the program went from 59 to 49 MB).
 - Check server (the button above an SSH pane, or "Server: what is wrong here?" in the palette) reads load, disks, memory, failed services, the busiest processes and recent errors from the server, and the model says what is wrong. Only reading commands are run.
 - A profile can be marked as a production server: it is red in the list and above the pane, and a command that deletes, stops or restarts something is asked about before it runs. It looks at the line you are on, so a script or an alias gets past it.

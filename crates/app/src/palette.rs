@@ -17,6 +17,8 @@ pub enum Action {
     AskAiQuestion,
     Welcome,
     ServerCheck,
+    /// Run the saved command with this number in the pane in front.
+    Quick(usize),
     ReadAloud,
     StopReading,
     AiExplain,

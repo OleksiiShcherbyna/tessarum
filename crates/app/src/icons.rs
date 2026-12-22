@@ -44,7 +44,7 @@ pub enum Icon {
     Filter,
     Grip,
     Dots,
-    Bulb,
+    Play,
     Layout,
     Sidebar,
     Agent,
@@ -90,7 +90,7 @@ impl Icon {
             Icon::Filter => '\u{eb52}',
             Icon::Grip => '\u{eb04}',
             Icon::Dots => '\u{ea7c}',
-            Icon::Bulb => '\u{ea61}',
+            Icon::Play => '\u{eb2c}',
             Icon::Layout => '\u{eb56}',
             Icon::Sidebar => '\u{eb6a}',
         }
