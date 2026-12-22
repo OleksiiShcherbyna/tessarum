@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `TESSARUM_STATS=1` makes a terminal started from a shell print, every 16 MB of output, where the time of receiving goes: the reading thread in `read` or waiting for room, the parser asleep, waiting or busy. For finding what limits speed on a given machine.
 - Pasting several lines no longer asks for confirmation when the program has asked for bracketed paste (shells, editors, AI assistants): it gets the text as one paste and runs nothing by itself. The question stays for control characters, a faked end of paste, and programs without bracketed paste. The question window is wider and scrolls for long text.
 - Reading the connection and parsing it now run on two threads. A pseudo-terminal hands over only about 1 KB per read on macOS, and the reader used to parse each piece before reading again, so the program on the other side waited. Now one thread only reads into a mailbox (at most 8 MB pending, then the program waits) and the parser takes everything that has arrived in one piece, which also lets long runs of lines take the direct road into the scrollback. File transfers (ZMODEM, trzsz) read through the same mailbox, so they see the bytes in order.
 - Lines of plain text (any character of the basic plane, wide ones included, default colours) in the scrollback are stored as 2 bytes a character instead of 24 and turn back into cells only when something writes to them. A file shown with `cat` goes through a session at about 400 MB/s (120 before) with the history growing.

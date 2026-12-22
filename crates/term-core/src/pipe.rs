@@ -9,6 +9,7 @@
 
 use std::io;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -42,8 +43,27 @@ struct Taken {
     head: usize,
 }
 
+/// Where the time goes, in nanoseconds; printed with `TESSARUM_STATS=1`.
+#[derive(Default)]
+struct Stats {
+    /// The reading thread inside `read`.
+    reading: AtomicU64,
+    /// The reading thread waiting for room in a full mailbox.
+    full: AtomicU64,
+    /// The parser asleep with nothing pending.
+    idle: AtomicU64,
+    /// The parser waiting for a small piece to grow.
+    growing: AtomicU64,
+    reads: AtomicU64,
+    bytes: AtomicU64,
+    takes: AtomicU64,
+}
+
 /// Bytes on their way from the reading thread to the parser.
 pub struct Mailbox {
+    stats: Stats,
+    report: Mutex<(Instant, [u64; 7], u64)>,
+    report_on: bool,
     state: Mutex<State>,
     taken: Mutex<Taken>,
     data: Condvar,
@@ -60,6 +80,9 @@ fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Mailbox {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
+            stats: Stats::default(),
+            report: Mutex::new((Instant::now(), [0; 7], 0)),
+            report_on: std::env::var_os("TESSARUM_STATS").is_some(),
             state: Mutex::new(State {
                 buf: Vec::new(),
                 closed: false,
@@ -80,12 +103,20 @@ impl Mailbox {
 
     /// Adds bytes; waits while too much is pending. False once the parser has gone.
     pub fn push(&self, bytes: &[u8]) -> bool {
+        self.stats.reads.fetch_add(1, Relaxed);
+        self.stats.bytes.fetch_add(bytes.len() as u64, Relaxed);
         let mut s = guard(&self.state);
-        while s.buf.len() > MAX_PENDING && !s.abandoned {
-            s = match self.space.wait(s) {
-                Ok(g) => g,
-                Err(p) => p.into_inner(),
-            };
+        if s.buf.len() > MAX_PENDING && !s.abandoned {
+            let t = Instant::now();
+            while s.buf.len() > MAX_PENDING && !s.abandoned {
+                s = match self.space.wait(s) {
+                    Ok(g) => g,
+                    Err(p) => p.into_inner(),
+                };
+            }
+            self.stats
+                .full
+                .fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
         }
         if s.abandoned {
             return false;
@@ -119,6 +150,43 @@ impl Mailbox {
         self.space.notify_all();
     }
 
+    /// Prints where the time went since the last line, once every 16 MiB.
+    fn maybe_report(&self) {
+        let now = [
+            self.stats.reading.load(Relaxed),
+            self.stats.full.load(Relaxed),
+            self.stats.idle.load(Relaxed),
+            self.stats.growing.load(Relaxed),
+            self.stats.reads.load(Relaxed),
+            self.stats.bytes.load(Relaxed),
+            self.stats.takes.load(Relaxed),
+        ];
+        let mut r = guard(&self.report);
+        if now[5] < r.2 + (16 << 20) {
+            return;
+        }
+        let wall = r.0.elapsed().as_nanos() as f64;
+        let d = |i: usize| (now[i] - r.1[i]) as f64;
+        let ms = |ns: f64| ns / 1e6;
+        let mb = d(5) / 1e6;
+        eprintln!(
+            "[tessarum stats] {:.0} MB in {:.0} ms = {:.0} MB/s | pty thread: in read {:.0} ms, blocked on a full mailbox {:.0} ms, {:.0} reads of {:.0} B | parser: asleep {:.0} ms, waiting for a piece to grow {:.0} ms, busy {:.0} ms, {:.0} takes of {:.0} KB",
+            mb,
+            ms(wall),
+            mb / (wall / 1e9),
+            ms(d(0)),
+            ms(d(1)),
+            d(4),
+            d(5) / d(4).max(1.0),
+            ms(d(2)),
+            ms(d(3)),
+            ms(wall - d(2) - d(3)),
+            d(6),
+            d(5) / d(6).max(1.0) / 1e3,
+        );
+        *r = (Instant::now(), now, now[5]);
+    }
+
     /// Copies pending bytes into `out`; blocks until there are some. 0 means the end.
     pub fn pop(&self, out: &mut [u8]) -> usize {
         loop {
@@ -140,6 +208,7 @@ impl Mailbox {
                     if s.buf.len() < GOOD_PIECE && s.burst >= BURST && !s.closed {
                         let deadline = Instant::now() + GROW_WAIT;
                         s.growing = true;
+                        let t = Instant::now();
                         loop {
                             let left = deadline.saturating_duration_since(Instant::now());
                             if left.is_zero() || s.buf.len() >= GOOD_PIECE || s.closed {
@@ -151,7 +220,11 @@ impl Mailbox {
                             };
                         }
                         s.growing = false;
+                        self.stats
+                            .growing
+                            .fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
                     }
+                    self.stats.takes.fetch_add(1, Relaxed);
                     let mut t = guard(&self.taken);
                     t.buf.clear();
                     t.head = 0;
@@ -165,11 +238,15 @@ impl Mailbox {
                     return 0;
                 }
                 s.idle = true;
+                let t = Instant::now();
                 s = match self.data.wait(s) {
                     Ok(g) => g,
                     Err(p) => p.into_inner(),
                 };
                 s.idle = false;
+                self.stats
+                    .idle
+                    .fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
             }
         }
     }
@@ -184,7 +261,11 @@ pub struct Mailed {
 
 impl Transport for Mailed {
     fn read(&self, buf: &mut [u8]) -> io::Result<usize> {
-        Ok(self.mailbox.pop(buf))
+        let n = self.mailbox.pop(buf);
+        if self.mailbox.report_on {
+            self.mailbox.maybe_report();
+        }
+        Ok(n)
     }
 
     fn write_all(&self, data: &[u8]) -> io::Result<()> {
@@ -222,7 +303,13 @@ pub fn start_reader(
         .spawn(move || {
             let mut buf = vec![0u8; 64 * 1024];
             loop {
-                match transport.read(&mut buf) {
+                let t = Instant::now();
+                let got = transport.read(&mut buf);
+                mailbox
+                    .stats
+                    .reading
+                    .fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
+                match got {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
                         if !mailbox.push(&buf[..n]) {
