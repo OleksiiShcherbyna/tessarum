@@ -217,21 +217,10 @@ impl<T: GridCell + Clone + Default> Row<T> {
         std::mem::swap(&mut top.occ, &mut bottom.occ);
         // `bottom` now has the full buffer with the old cells; `top` has the small old buffer.
         // A line of plain text is kept as text only.
-        let mut text: Vec<u16> = Vec::with_capacity(used);
-        let mut plain = true;
-        for c in &bottom.inner[..used] {
-            match c.to_plain() {
-                Some(cp) => text.push(cp),
-                None => {
-                    plain = false;
-                    break;
-                }
-            }
-        }
-        if plain {
+        if let Some(text) = T::to_text(&bottom.inner[..used]) {
             top.inner = Vec::new();
             top.occ = used;
-            top.text = Some(text.into_boxed_slice());
+            top.text = Some(text);
             return;
         }
         top.inner.clear();
@@ -253,7 +242,9 @@ impl<T: GridCell> Row<T> {
     #[cold]
     pub fn materialize(&mut self) {
         if let Some(text) = self.text.take() {
-            self.inner = text.iter().map(|cp| T::plain(*cp).clone()).collect();
+            self.inner = (0..text.len())
+                .map(|i| T::plain_at(&text, i).clone())
+                .collect();
             self.occ = self.inner.len();
         }
     }
@@ -287,7 +278,8 @@ impl<T: GridCell> Row<T> {
     #[inline]
     pub fn last(&self) -> Option<&T> {
         match &self.text {
-            Some(t) => t.last().map(|cp| T::plain(*cp)),
+            Some(t) if !t.is_empty() => Some(T::plain_at(t, t.len() - 1)),
+            Some(_) => None,
             None => self.inner.last(),
         }
     }
@@ -368,9 +360,10 @@ impl<T: GridCell> Index<Column> for Row<T> {
     fn index(&self, index: Column) -> &T {
         // A row of the history stores only its cells up to the last one with something in it.
         if let Some(text) = &self.text {
-            return match text.get(index.0) {
-                Some(cp) => T::plain(*cp),
-                None => T::blank(),
+            return if index.0 < text.len() {
+                T::plain_at(text, index.0)
+            } else {
+                T::blank()
             };
         }
         match self.inner.get(index.0) {

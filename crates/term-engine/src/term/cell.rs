@@ -258,28 +258,84 @@ const BLANK_CELL: Cell = Cell {
     extra: None,
 };
 
+/// Marks the second half of a wide character in a text line.
+const SPACER_MARK: u16 = 0xFFFF;
+
+static SPACER: Cell = Cell {
+    c: ' ',
+    fg: Color::Named(NamedColor::Foreground),
+    bg: Color::Named(NamedColor::Background),
+    flags: Flags::WIDE_CHAR_SPACER,
+    extra: None,
+};
+
+/// Shared cells for every character of the basic plane: narrow ones first, then wide ones.
+/// Built the first time a text line holding such a character is read.
+fn bmp_cells() -> &'static [Cell] {
+    static TABLE: std::sync::OnceLock<Box<[Cell]>> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        (0..0x2_0000u32)
+            .map(|i| Cell {
+                c: char::from_u32(i & 0xFFFF).unwrap_or(' '),
+                flags: if i >= 0x1_0000 {
+                    Flags::WIDE_CHAR
+                } else {
+                    Flags::empty()
+                },
+                ..BLANK_CELL
+            })
+            .collect()
+    })
+}
+
 impl GridCell for Cell {
     #[inline]
-    fn plain(cp: u16) -> &'static Self {
-        match PLAIN.get(usize::from(cp)) {
-            Some(cell) => cell,
-            None => &BLANK,
+    fn plain_at(text: &[u16], at: usize) -> &'static Self {
+        let cp = text[at];
+        if usize::from(cp) < PLAIN_LEN {
+            return &PLAIN[usize::from(cp)];
         }
+        if cp == SPACER_MARK {
+            return &SPACER;
+        }
+        let wide = text.get(at + 1) == Some(&SPACER_MARK);
+        let table = bmp_cells();
+        &table[usize::from(cp) + if wide { 0x1_0000 } else { 0 }]
     }
 
-    #[inline]
-    fn to_plain(&self) -> Option<u16> {
-        let cp = self.c as u32;
-        if (0x20..PLAIN_LEN as u32).contains(&cp)
-            && self.flags.is_empty()
-            && self.extra.is_none()
-            && self.bg == Color::Named(NamedColor::Background)
-            && self.fg == Color::Named(NamedColor::Foreground)
-        {
-            Some(cp as u16)
-        } else {
-            None
+    fn to_text(cells: &[Self]) -> Option<Box<[u16]>> {
+        let mut text: Vec<u16> = Vec::with_capacity(cells.len());
+        let mut i = 0;
+        while i < cells.len() {
+            let cell = &cells[i];
+            let cp = cell.c as u32;
+            if cell.extra.is_some()
+                || cell.bg != Color::Named(NamedColor::Background)
+                || cell.fg != Color::Named(NamedColor::Foreground)
+                || !(0x20..SPACER_MARK as u32).contains(&cp)
+            {
+                return None;
+            }
+            if cell.flags.is_empty() {
+                text.push(cp as u16);
+                i += 1;
+            } else if cell.flags == Flags::WIDE_CHAR
+                && cells.get(i + 1).is_some_and(|n| {
+                    n.flags == Flags::WIDE_CHAR_SPACER
+                        && n.c == ' '
+                        && n.extra.is_none()
+                        && n.bg == Color::Named(NamedColor::Background)
+                        && n.fg == Color::Named(NamedColor::Foreground)
+                })
+            {
+                text.push(cp as u16);
+                text.push(SPACER_MARK);
+                i += 2;
+            } else {
+                return None;
+            }
         }
+        Some(text.into_boxed_slice())
     }
 
     #[inline]

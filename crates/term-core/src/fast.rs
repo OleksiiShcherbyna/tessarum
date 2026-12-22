@@ -531,7 +531,7 @@ fn cells_of(run: &[u8]) -> usize {
     n
 }
 
-/// The code points of a line whose characters are all below U+0530 (ASCII, Latin, Cyrillic),
+/// The code points of a line of the basic plane (a wide character is followed by 0xFFFF),
 /// without the blanks at its end; `None` for anything else.
 fn plain_text(run: &[u8]) -> Option<Box<[u16]>> {
     let mut text: Vec<u16> = Vec::with_capacity(run.len());
@@ -540,12 +540,15 @@ fn plain_text(run: &[u8]) -> Option<Box<[u16]>> {
     } else {
         let mut i = 0;
         while i < run.len() {
-            let (c, len, _) = decode(run, i);
+            let (c, len, w) = decode(run, i);
             let cp = u32::from(c);
-            if cp >= 0x530 {
+            if cp >= 0xFFFF {
                 return None;
             }
             text.push(cp as u16);
+            if w == 2 {
+                text.push(0xFFFF);
+            }
             i += len;
         }
     }

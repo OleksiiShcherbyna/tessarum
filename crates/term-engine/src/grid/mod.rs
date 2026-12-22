@@ -37,13 +37,15 @@ pub trait GridCell: Sized + Clone + Default + 'static {
     /// Is this exactly the untouched cell (stricter than `is_empty`)?
     fn is_blank(&self) -> bool;
 
-    /// The shared cell for a plain character of a text line (default colours, no marks).
-    fn plain(_cp: u16) -> &'static Self {
+    /// The shared cell at `at` of a text line (see `Row`): `0xFFFF` is the second half of a
+    /// wide character, a code point followed by it is the wide character itself.
+    fn plain_at(_text: &[u16], _at: usize) -> &'static Self {
         Self::blank()
     }
 
-    /// The code point, when this cell is a plain character that [`plain`](Self::plain) knows.
-    fn to_plain(&self) -> Option<u16> {
+    /// A line of cells as text, when every cell is a plain character with default colours (or a
+    /// wide one with its second half).
+    fn to_text(_cells: &[Self]) -> Option<Box<[u16]>> {
         None
     }
 
