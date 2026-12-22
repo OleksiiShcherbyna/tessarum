@@ -28,6 +28,7 @@ Something failed and the message makes no sense. Select it and press **Explain**
 </p>
 
 - **Use what you already pay for.** A Claude or ChatGPT subscription works without any API key. Keys for Anthropic, OpenAI and OpenRouter work too.
+- **It knows where you are.** On a server over SSH the answer fits the server's system, not your computer's.
 - **Say what you want, get the command.** "Find the biggest files here" turns into a command typed at your prompt, for you to check.
 - **Your secrets stay with you.** Text leaves your computer only when you ask, and passwords, keys and tokens in the usual forms are blanked out first.
 
@@ -69,6 +70,8 @@ Extras are off until you turn them on in **Settings → Plugins**:
 | Read aloud (next release) | Speaks the selected text with your system's voice; on Linux it needs `espeak-ng`, `espeak` or Speech Dispatcher |
 
 You can also add your own plugins, written as WebAssembly. A plugin can do nothing until you allow it.
+
+**Several computers?** Point **Settings → Application** at a folder that Dropbox, iCloud Drive or Syncthing keeps in step, and send your settings, colour schemes and encrypted vault from one to another.
 
 ## Fast
 

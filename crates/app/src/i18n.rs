@@ -535,6 +535,14 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Не вдалося імпортувати: {}",
     ),
     ("Welcome screen", "Экран приветствия", "Екран привітання"),
+    ("Sync folder", "Папка синхронизации", "Тека синхронізації"),
+    (
+        "A folder that Dropbox, iCloud Drive or Syncthing keeps the same on your computers, such as ~/Dropbox/tessarum. Settings, colour schemes and the encrypted vault are copied there.",
+        "Папка, которую Dropbox, iCloud Drive или Syncthing держит одинаковой на ваших компьютерах, например ~/Dropbox/tessarum. Туда копируются настройки, цветовые схемы и зашифрованное хранилище паролей.",
+        "Тека, яку Dropbox, iCloud Drive або Syncthing тримає однаковою на ваших комп’ютерах, наприклад ~/Dropbox/tessarum. Туди копіюються налаштування, колірні схеми та зашифроване сховище паролів.",
+    ),
+    ("Send from here", "Отправить отсюда", "Надіслати звідси"),
+    ("Get to here", "Получить сюда", "Отримати сюди"),
     ("Explain", "Объяснить", "Пояснити"),
     ("Fix", "Исправить", "Виправити"),
     (

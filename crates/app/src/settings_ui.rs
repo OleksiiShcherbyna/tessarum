@@ -133,6 +133,9 @@ pub enum Msg {
     CheckAtStart(bool),
     CheckUpdates,
     InstallUpdate,
+    SyncFolder(String),
+    /// Copy the settings to the sync folder (`true`) or take them from it.
+    SyncNow(bool),
     Edit(text_editor::Action),
     SaveRaw,
     ReloadRaw,
@@ -384,6 +387,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         | Msg::ProfileSave
         | Msg::ProfileAgent(_)
         | Msg::CheckUpdates
+        | Msg::SyncNow(_)
         | Msg::InstallUpdate
         | Msg::ProfileX11(_)
         | Msg::ProfilePersist(_)
@@ -508,6 +512,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         }
         Msg::RestoreSession(v) => config.window.restore_session = Some(*v),
         Msg::CheckAtStart(v) => config.window.check_updates = Some(*v),
+        Msg::SyncFolder(v) => config.sync_folder = (!v.is_empty()).then(|| v.clone()),
         // The page itself and the vault are handled by the window.
         _ => {}
     }
@@ -531,6 +536,11 @@ fn muted(fg: Color) -> Color {
 /// Every setting on the pages, for the search box: section, title, extra words (config keys and
 /// synonyms).
 pub const INDEX: &[(Section, &str, &str)] = &[
+    (
+        Section::Application,
+        "Sync folder",
+        "sync dropbox icloud syncthing sync_folder",
+    ),
     (
         Section::Application,
         "Look for updates at start",
@@ -1498,6 +1508,29 @@ fn page_for<'a>(
                     "Asks GitHub whether a newer version is out. Nothing is installed without your click.",
                     toggler(config.window.check_updates != Some(false))
                         .on_toggle(Msg::CheckAtStart),
+                ),
+                setting(
+                    fg,
+                    "Sync folder",
+                    "A folder that Dropbox, iCloud Drive or Syncthing keeps the same on your computers, such as ~/Dropbox/tessarum. Settings, colour schemes and the encrypted vault are copied there.",
+                    column![
+                        text_input(
+                            "~/Dropbox/tessarum",
+                            config.sync_folder.as_deref().unwrap_or_default()
+                        )
+                        .on_input(Msg::SyncFolder)
+                        .width(240),
+                        row![
+                            button(text(crate::i18n::tr("Send from here")).size(13))
+                                .style(kit::secondary)
+                                .on_press(Msg::SyncNow(true)),
+                            button(text(crate::i18n::tr("Get to here")).size(13))
+                                .style(kit::secondary)
+                                .on_press(Msg::SyncNow(false)),
+                        ]
+                        .spacing(6),
+                    ]
+                    .spacing(6),
                 ),
                 setting(
                     fg,

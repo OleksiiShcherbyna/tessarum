@@ -33,10 +33,16 @@ with one command, join steps with && . Prefer safe, non-destructive forms.";
 type Request = (&'static str, Vec<(&'static str, &'static str)>, String);
 
 /// What the model is asked, as JSON, and the path and extra header the provider wants.
-fn request(provider: &str, model: &str, question: bool, prompt: &str) -> Option<Request> {
+fn request(
+    provider: &str,
+    model: &str,
+    question: bool,
+    machine: &str,
+    prompt: &str,
+) -> Option<Request> {
     let system = if question { QUESTION } else { SYSTEM };
     let max = if question { 700 } else { 300 };
-    let user = format!("System: {}\nRequest: {prompt}", std::env::consts::OS);
+    let user = format!("System: {machine}\nRequest: {prompt}");
     match provider {
         "anthropic" => Some((
             "/v1/messages",
@@ -152,13 +158,11 @@ pub async fn ask_cli(
     cli: Cli,
     program: std::path::PathBuf,
     question: bool,
+    machine: String,
     prompt: String,
 ) -> Result<String, String> {
     let system = if question { QUESTION } else { SYSTEM };
-    let input = format!(
-        "{system}\n\nSystem: {}\nRequest: {prompt}",
-        std::env::consts::OS
-    );
+    let input = format!("{system}\n\nSystem: {machine}\nRequest: {prompt}");
     tokio::task::spawn_blocking(move || {
         use std::io::Write;
         use std::process::{Command, Stdio};
@@ -206,6 +210,7 @@ pub async fn ask(
     model: String,
     question: bool,
     key: String,
+    machine: String,
     prompt: String,
 ) -> Result<String, String> {
     let model = if model.trim().is_empty() {
@@ -215,7 +220,7 @@ pub async fn ask(
     };
     let info = term_config::provider(provider).ok_or("unknown provider")?;
     let (path, extra, body) =
-        request(provider, &model, question, &prompt).ok_or("unknown provider")?;
+        request(provider, &model, question, &machine, &prompt).ok_or("unknown provider")?;
     let token = term_aigate::new_token().map_err(|_| "no randomness".to_string())?;
     let header = match info.header {
         term_config::KeyHeader::XApiKey => term_aigate::KeyHeader::XApiKey,
@@ -386,7 +391,14 @@ mod tests {
         else {
             return;
         };
-        let cmd = ask_cli(Cli::Claude, program, false, "list files by size".into()).await;
+        let cmd = ask_cli(
+            Cli::Claude,
+            program,
+            false,
+            "linux".into(),
+            "list files by size".into(),
+        )
+        .await;
         assert!(
             cmd.as_deref()
                 .is_ok_and(|c| c.contains("ls") || c.contains("du")),

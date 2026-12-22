@@ -912,6 +912,27 @@ fn search_id() -> iced::widget::Id {
     iced::widget::Id::new("search")
 }
 
+/// Asks a server what it is: the kernel and, on Linux, the distribution.
+const SERVER_SYSTEM: &str = "uname -srm; grep '^PRETTY_NAME=' /etc/os-release 2>/dev/null";
+
+/// The answer to [`SERVER_SYSTEM`] in one line. What the server says goes to a model, so it is
+/// kept short and to plain characters.
+fn server_system(answer: &str) -> Option<String> {
+    let mut lines = answer.lines();
+    let kernel = lines.next()?;
+    let distribution = lines.find_map(|l| l.strip_prefix("PRETTY_NAME="));
+    let all = match distribution {
+        Some(d) => format!("{}, {kernel}", d.trim_matches('"')),
+        None => kernel.to_string(),
+    };
+    let clean: String = all
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || " .,_-()/+".contains(*c))
+        .take(120)
+        .collect();
+    (!clean.trim().is_empty()).then(|| clean.trim().to_string())
+}
+
 /// Runs `work`, which blocks, away from the window.
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
@@ -2377,8 +2398,12 @@ impl App {
                     if let Some(a) = &mut self.ask_ai {
                         a.busy = true;
                     }
+                    let machine = self.machine_of(pane);
                     return Task::perform(
-                        crate::ai_ask::ask_cli(cli, program, question, prompt),
+                        async move {
+                            let machine = machine.await;
+                            crate::ai_ask::ask_cli(cli, program, question, machine, prompt).await
+                        },
                         move |r| Msg::AskAnswer(pane, question, from_screen, r),
                     );
                 }
@@ -2421,8 +2446,12 @@ impl App {
                 if let Some(a) = &mut self.ask_ai {
                     a.busy = true;
                 }
+                let machine = self.machine_of(pane);
                 return Task::perform(
-                    crate::ai_ask::ask(id, model, question, key, prompt),
+                    async move {
+                        let machine = machine.await;
+                        crate::ai_ask::ask(id, model, question, key, machine, prompt).await
+                    },
                     move |r| Msg::AskAnswer(pane, question, from_screen, r),
                 );
             }
@@ -3013,6 +3042,10 @@ impl App {
                 self.update_state = settings_ui::Update::Checking;
                 Some(check_for_update(false))
             }
+            settings_ui::Msg::SyncNow(send) => {
+                self.sync_settings(*send);
+                Some(Task::none())
+            }
             settings_ui::Msg::InstallUpdate => {
                 let settings_ui::Update::Available(found) = self.update_state.clone() else {
                     return Some(Task::none());
@@ -3450,6 +3483,37 @@ impl App {
 
     fn sftp_client(&self, pane: PaneId) -> Option<Arc<term_sftp::SftpClient>> {
         self.sftp.get(&pane)?.client.clone()
+    }
+
+    /// What the model is told about the computer the pane is on: this one, or for SSH the
+    /// server's system, asked from the server itself.
+    fn machine_of(&self, pane: PaneId) -> impl Future<Output = String> + Send + 'static {
+        let ssh = self.ssh_transport(pane);
+        let remote = self
+            .panes
+            .get(&pane)
+            .is_some_and(|p| matches!(p.kind.as_str(), "ssh" | "mosh" | "telnet" | "serial"));
+        async move {
+            let unknown = "a remote machine of unknown system";
+            let Some(t) = ssh else {
+                return if remote {
+                    unknown.to_string()
+                } else {
+                    std::env::consts::OS.to_string()
+                };
+            };
+            let answer = blocking(move || {
+                t.as_any()
+                    .and_then(|a| a.downcast_ref::<term_ssh::SshTransport>())
+                    .ok_or_else(String::new)?
+                    .exec(SERVER_SYSTEM)
+            })
+            .await;
+            match answer.ok().map(|a| server_system(&a)) {
+                Some(Some(system)) => format!("{system} (a server over SSH)"),
+                _ => unknown.to_string(),
+            }
+        }
     }
 
     fn ssh_transport(&self, pane: PaneId) -> Option<Arc<dyn term_api::Transport>> {
@@ -4988,6 +5052,8 @@ impl App {
     /// is all that leaves the computer.
     fn screen_text(&self, pane: PaneId) -> Option<String> {
         let p = self.panes.get(&pane)?;
+        // A selection is what the person chose to show, a log perhaps, so more of it is sent.
+        let mut limit = 6000;
         let picked = p
             .selection
             .filter(|sel| !sel.is_empty())
@@ -4996,12 +5062,15 @@ impl App {
                 p.session.text_in_range(a, b).ok()
             })
             .filter(|t| !t.trim().is_empty());
+        if picked.is_some() {
+            limit = 24_000;
+        }
         let text = picked.unwrap_or_else(|| {
             let lines: Vec<String> = p.snapshot.text().lines().map(str::to_string).collect();
             lines[lines.len().saturating_sub(80)..].join("\n")
         });
         let text = crate::redact::redact(&text);
-        let skip = text.chars().count().saturating_sub(6000);
+        let skip = text.chars().count().saturating_sub(limit);
         Some(text.chars().skip(skip).collect())
     }
 
@@ -8358,6 +8427,19 @@ mod tests {
         assert!(app.sidebar_pinned);
         let _ = app.update(Msg::SidebarPointer(Point::new(900.0, 300.0)));
         assert!(app.sidebar_pinned);
+    }
+
+    #[test]
+    fn a_servers_system_is_one_short_clean_line() {
+        let answer = "Linux 6.8.0 x86_64\nPRETTY_NAME=\"Ubuntu 24.04 LTS\"\n";
+        assert_eq!(
+            server_system(answer).as_deref(),
+            Some("Ubuntu 24.04 LTS, Linux 6.8.0 x86_64")
+        );
+        assert_eq!(server_system("FreeBSD 14").as_deref(), Some("FreeBSD 14"));
+        assert_eq!(server_system(""), None);
+        let long = "x".repeat(500);
+        assert_eq!(server_system(&long).map(|s| s.len()), Some(120));
     }
 
     #[test]
