@@ -1,6 +1,7 @@
 //! Tessarum: tabs, split panes, SSH, serial and SFTP in one window.
 #![cfg_attr(test, allow(clippy::expect_used))]
 
+mod agent_state;
 mod ai_ask;
 mod anim;
 mod answer;
@@ -18,6 +19,7 @@ mod persist;
 mod ports_panel;
 mod profile_form;
 mod quake;
+mod redact;
 mod settings_ui;
 mod sftp_panel;
 mod switch;

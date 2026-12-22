@@ -2248,7 +2248,7 @@ fn page_for<'a>(
             col = col.push(setting(
                 fg,
                 "Provider",
-                "Which key answers a question or a command asked from the palette. Auto takes the first one with a key.",
+                "Who answers a question or a command asked from the palette. Without a key, anthropic uses the Claude subscription (Claude Code) and openai the ChatGPT one (Codex). Auto takes the first that is there.",
                 pick_list(
                     std::iter::once("auto".to_string())
                         .chain(crate::ai_ask::PROVIDERS.iter().map(|p| p.to_string()))

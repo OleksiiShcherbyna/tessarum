@@ -2,7 +2,7 @@
 //! bullets and code blocks, with commands coloured like a shell would show them.
 
 use iced::widget::text::Span;
-use iced::widget::{button, column, container, rich_text, row, scrollable, span, text};
+use iced::widget::{button, column, container, rich_text, row, scrollable, span, text, text_input};
 use iced::{Background, Border, Color, Element, Fill, Font, Length, Theme};
 use term_ui::workspace::PaneId;
 
@@ -19,6 +19,8 @@ pub struct Card {
     pub title: Option<&'static str>,
     /// `None` while the model is thinking.
     pub body: Option<Result<String, String>>,
+    /// What was asked about, for a question that follows the answer.
+    pub context: String,
 }
 
 /// One piece of an answer.
@@ -274,6 +276,7 @@ pub fn glass_button<'a, M: Clone + 'a>(
 }
 
 /// The card. `on_type` types a command at the prompt, `on_copy` copies one.
+#[allow(clippy::too_many_arguments)] // The card's messages, each its own.
 pub fn view<'a, M: Clone + 'a>(
     card: &'a Card,
     tk: Tokens,
@@ -282,6 +285,9 @@ pub fn view<'a, M: Clone + 'a>(
     on_close: M,
     on_type: impl Fn(PaneId, String) -> M,
     on_copy: impl Fn(String) -> M,
+    follow: Option<&'a str>,
+    on_follow: impl Fn(String) -> M + 'a,
+    on_follow_go: M,
 ) -> Element<'a, M> {
     let title = if let Some(t) = card.title {
         crate::i18n::tr(t)
@@ -325,7 +331,27 @@ pub fn view<'a, M: Clone + 'a>(
             }
         }
     }
-    let panel = container(column![head, scrollable(body).height(Length::Shrink)].spacing(10))
+    let mut card_column = column![head, scrollable(body).height(Length::Shrink)].spacing(10);
+    if matches!(card.body, Some(Ok(_))) {
+        // One button until it is wanted: an open field would take the keys from the terminal.
+        card_column = card_column.push(match follow {
+            Some(typed) => Element::from(
+                text_input(crate::i18n::tr("Ask a follow-up, then press Enter"), typed)
+                    .id(iced::widget::Id::new("follow"))
+                    .size(13)
+                    .padding(8)
+                    .on_input(on_follow)
+                    .on_submit(on_follow_go),
+            ),
+            None => glass_button(
+                Icon::Agent,
+                crate::i18n::tr("Ask a follow-up").to_string(),
+                on_follow(String::new()),
+            )
+            .into(),
+        });
+    }
+    let panel = container(card_column)
         .padding(16)
         .max_width(560)
         .max_height(460)

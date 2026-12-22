@@ -3,6 +3,7 @@
 //! The window only talks to sessions through `term-api`: every shell is opened from the module
 //! registry, so SSH, serial and plugin-provided kinds will plug in the same way.
 
+use crate::agent_state::Stopped;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
@@ -305,6 +306,9 @@ enum Msg {
     /// Copies text.
     AiCopy(String),
     CloseAnswer,
+    /// The follow-up question under an answer is being typed.
+    AiFollow(String),
+    AiFollowGo,
     /// A click outside an open menu or box.
     Dismiss,
     /// A press that only has to be swallowed (on a window, so it does not reach the backdrop).
@@ -527,6 +531,14 @@ struct CommandPalette {
     query: String,
     selected: usize,
     items: Vec<palette::Item>,
+}
+
+/// What a tab's mark says about the assistant in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AgentMark {
+    Working,
+    Waiting,
+    Done,
 }
 
 /// The box of "Ask AI for a command".
@@ -784,6 +796,12 @@ struct App {
     ask_ai: Option<AskAi>,
     /// The last answer to a question, shown in a card until closed.
     ai_answer: Option<crate::answer::Card>,
+    /// The follow-up question being typed under that answer.
+    ai_follow: Option<String>,
+    /// Panes where an assistant is working right now.
+    agent_working: HashSet<PaneId>,
+    /// Panes where it stopped while their tab was not looked at.
+    agent_stopped: HashMap<PaneId, Stopped>,
     /// A settings switch was just pressed: run frames until its knob has arrived.
     switch_kick: bool,
     sidebar_hover: bool,
@@ -936,6 +954,9 @@ impl App {
             sidebar_pinned: false,
             ask_ai: None,
             ai_answer: None,
+            ai_follow: None,
+            agent_working: HashSet::new(),
+            agent_stopped: HashMap::new(),
             switch_kick: false,
             sidebar_hover: false,
             sidebar_filter: String::new(),
@@ -1471,6 +1492,8 @@ impl App {
         self.progress.remove(&pane);
         self.failed.remove(&pane);
         self.alerts.remove(&pane);
+        self.agent_working.remove(&pane);
+        self.agent_stopped.remove(&pane);
         self.reconnects.remove(&pane);
         self.transfers.remove(&pane);
         if self.search.as_ref().is_some_and(|s| s.pane == pane) {
@@ -1759,6 +1782,7 @@ impl App {
             || self.search.is_some()
             || self.rename.is_some()
             || self.ask_ai.is_some()
+            || self.ai_follow.is_some()
             || self.zsend.is_some()
             || self.unlock.is_some()
             || self.palette.is_some()
@@ -1787,6 +1811,10 @@ impl App {
             Msg::Term(pane, m) => return self.on_term(pane, m),
             Msg::Session(pane, SessionEvent::Wakeup) => {
                 self.dirty.insert(pane);
+                // Its question may be drawn after its spinner stops.
+                if self.agent_stopped.get(&pane) == Some(&Stopped::Done) && self.asks(pane) {
+                    self.agent_stopped.insert(pane, Stopped::Waiting);
+                }
                 let active = self.workspace.active_tab().map(|t| t.id);
                 if let Some(tab) = self
                     .workspace
@@ -1799,6 +1827,7 @@ impl App {
                 }
             }
             Msg::Session(pane, SessionEvent::Title(t)) => {
+                self.note_agent(pane, &t);
                 if !t.is_empty() {
                     self.workspace.set_title(pane, t.clone());
                     if self.workspace.active_pane() == Some(pane) {
@@ -2098,7 +2127,7 @@ impl App {
                         lines[lines.len().saturating_sub(80)..].join("\n")
                     }
                 };
-                let tail: String = tail
+                let tail: String = crate::redact::redact(&tail)
                     .chars()
                     .rev()
                     .take(6000)
@@ -2160,6 +2189,14 @@ impl App {
                     }
                     None => a.text.trim().to_string(),
                 };
+                let prompt = crate::redact::redact(&prompt);
+                // Kept with the answer, for a question that follows it.
+                let context = a.screen.clone().unwrap_or_else(|| a.text.clone());
+                if let Some(card) = &mut self.ai_answer
+                    && from_screen
+                {
+                    card.context = crate::redact::redact(&context);
+                }
                 let chosen = self.settings.config.ask_ai.provider.clone();
                 let model = self.settings.config.ask_ai.model.clone();
                 // The provider named in the settings, or else the first one with a key.
@@ -2186,15 +2223,17 @@ impl App {
                         })
                 });
                 if found.is_none()
-                    && chosen == "auto"
-                    && let Some(program) = claude_program(&self.settings.agents)
+                    && let Some((cli, program)) = crate::ai_ask::Cli::for_provider(&chosen)
+                        .iter()
+                        .find_map(|c| Some((*c, cli_program(*c, &self.settings.agents)?)))
                 {
-                    // No key, but Claude Code is installed: use its sign-in (a subscription).
+                    // No key, but Claude Code or Codex is installed: use its sign-in (a
+                    // subscription).
                     if let Some(a) = &mut self.ask_ai {
                         a.busy = true;
                     }
                     return Task::perform(
-                        crate::ai_ask::ask_cli(program, question, prompt),
+                        crate::ai_ask::ask_cli(cli, program, question, prompt),
                         move |r| Msg::AskAnswer(pane, question, from_screen, r),
                     );
                 }
@@ -2217,7 +2256,7 @@ impl App {
                     }
                     self.notice = Some(
                         crate::i18n::tr(
-                            "No API key yet. Add one here, or install Claude Code and sign in: it is then used without a key.",
+                            "No API key yet. Add one here, or sign in to Claude Code or Codex (ChatGPT): it is then used without a key.",
                         )
                         .to_string(),
                     );
@@ -2238,7 +2277,7 @@ impl App {
                 );
             }
             Msg::AskAnswer(pane, question, from_screen, result) => {
-                self.ask_ai = None;
+                let asked = self.ask_ai.take().map(|a| a.text).unwrap_or_default();
                 if from_screen {
                     // Into the card that is waiting; if it was closed meanwhile, the answer is dropped.
                     if let Some(card) = &mut self.ai_answer
@@ -2255,6 +2294,7 @@ impl App {
                             title: None,
                             fix: false,
                             body: Some(Ok(text)),
+                            context: crate::redact::redact(&asked),
                         });
                     }
                     // Typed at the prompt, not run: you read it and press Enter.
@@ -2269,7 +2309,18 @@ impl App {
                 self.send(pane, cmd.as_bytes());
             }
             Msg::AiCopy(text) => return clipboard::write(text),
-            Msg::CloseAnswer => self.ai_answer = None,
+            Msg::CloseAnswer => {
+                self.ai_answer = None;
+                self.ai_follow = None;
+            }
+            Msg::AiFollow(typed) => {
+                let open = self.ai_follow.is_some();
+                self.ai_follow = Some(typed);
+                if !open {
+                    return iced::widget::operation::focus(iced::widget::Id::new("follow"));
+                }
+            }
+            Msg::AiFollowGo => return self.follow_up(),
             Msg::Noop => {}
             Msg::Dismiss => {
                 self.profile_menu = false;
@@ -2689,6 +2740,7 @@ impl App {
                     let closed = self.pending_close.take().is_some()
                         || self.pending_paste.take().is_some()
                         || self.unlock.take().is_some()
+                        || self.ai_follow.take().is_some()
                         || self.quick_menu.take().is_some()
                         || self
                             .workspace
@@ -4390,6 +4442,7 @@ impl App {
         if let Some(t) = self.workspace.active_tab() {
             for p in t.root.panes() {
                 self.alerts.remove(&p);
+                self.agent_stopped.remove(&p);
             }
         }
         self.title = self
@@ -4529,6 +4582,83 @@ impl App {
         Task::none()
     }
 
+    /// Follows an assistant by the spinner it turns in the window title.
+    fn note_agent(&mut self, pane: PaneId, title: &str) {
+        if crate::agent_state::is_spinning(title) {
+            self.agent_working.insert(pane);
+            self.agent_stopped.remove(&pane);
+        } else if self.agent_working.remove(&pane) {
+            let visible = self
+                .workspace
+                .active_tab()
+                .is_some_and(|t| t.root.panes().contains(&pane))
+                && !self.settings_active;
+            if !visible {
+                let now = if self.asks(pane) {
+                    Stopped::Waiting
+                } else {
+                    Stopped::Done
+                };
+                self.agent_stopped.insert(pane, now);
+            }
+        }
+    }
+
+    /// Whether the screen of `pane` asks for an answer.
+    fn asks(&self, pane: PaneId) -> bool {
+        self.panes
+            .get(&pane)
+            .and_then(|p| p.session.snapshot().ok())
+            .is_some_and(|s| crate::agent_state::asks(&s.text()))
+    }
+
+    /// The mark of a tab for the assistant in it: waiting comes before finished, and finished
+    /// before working.
+    fn agent_mark(&self, panes: &[PaneId]) -> Option<AgentMark> {
+        let stopped = |s| panes.iter().any(|p| self.agent_stopped.get(p) == Some(&s));
+        if stopped(Stopped::Waiting) {
+            Some(AgentMark::Waiting)
+        } else if stopped(Stopped::Done) {
+            Some(AgentMark::Done)
+        } else if panes.iter().any(|p| self.agent_working.contains(p)) {
+            Some(AgentMark::Working)
+        } else {
+            None
+        }
+    }
+
+    /// Asks one more question about the answer on the card: the model gets what it was asked
+    /// about, its answer and the new question.
+    fn follow_up(&mut self) -> Task<Msg> {
+        let Some(typed) = self.ai_follow.as_deref().map(str::trim) else {
+            return Task::none();
+        };
+        if typed.is_empty() || self.ask_ai.is_some() {
+            return Task::none();
+        }
+        let typed = typed.to_string();
+        let Some(card) = &mut self.ai_answer else {
+            return Task::none();
+        };
+        let Some(Ok(answer)) = card.body.take() else {
+            return Task::none();
+        };
+        self.ai_follow = None;
+        card.fix = false;
+        let pane = card.pane;
+        let seen = format!("{}\n\nYour earlier answer:\n{answer}", card.context);
+        // A long talk keeps its latest part.
+        let skip = seen.chars().count().saturating_sub(12_000);
+        self.ask_ai = Some(AskAi {
+            pane,
+            text: typed,
+            busy: false,
+            question: true,
+            screen: Some(seen.chars().skip(skip).collect()),
+        });
+        self.update(Msg::AskGo)
+    }
+
     /// Opens the answer card and asks the model about `tail`: explain it, or give a fix.
     fn start_ai(&mut self, pane: PaneId, fix: bool, tail: String) -> Task<Msg> {
         let (text, label) = if fix {
@@ -4543,6 +4673,7 @@ impl App {
             )
         };
         tracing::debug!(label, "asking the model about the screen");
+        self.ai_follow = None;
         self.ask_ai = Some(AskAi {
             pane,
             text: text.to_string(),
@@ -4556,6 +4687,7 @@ impl App {
             title: None,
             fix,
             body: None,
+            context: String::new(),
         });
         self.update(Msg::AskGo)
     }
@@ -4570,8 +4702,9 @@ impl App {
             .rposition(|b| b.output.is_some() && !b.running)?;
         let command = p.session.command_text(i).ok().flatten().unwrap_or_default();
         let output = p.session.output_text(i).ok().flatten().unwrap_or_default();
-        // Only the tail of a long output leaves the computer.
-        let output: String = output
+        // Only the tail of a long output leaves the computer. Secrets are hidden before the
+        // cut, so half of one cannot slip through.
+        let output: String = crate::redact::redact(&output)
             .chars()
             .rev()
             .take(5000)
@@ -4583,6 +4716,7 @@ impl App {
             .exit
             .map(|c| format!("\n(exit code {c})"))
             .unwrap_or_default();
+        let command = crate::redact::redact(&command);
         Some(format!("$ {command}\n{output}{code}"))
     }
 
@@ -4714,6 +4848,7 @@ impl App {
             title: Some("Command blocks"),
             fix: false,
             body: Some(Ok(text)),
+            context: String::new(),
         });
     }
 
@@ -5151,6 +5286,9 @@ impl App {
                 Msg::CloseAnswer,
                 Msg::AiType,
                 Msg::AiCopy,
+                self.ai_follow.as_deref(),
+                Msg::AiFollow,
+                Msg::AiFollowGo,
             ));
         }
         if let Some(p) = &self.pending_paste {
@@ -5491,7 +5629,27 @@ impl App {
             if tab.pinned {
                 label = label.push(icon(Icon::Pin, 11.0).color(dim));
             }
-            if !selected && tab.root.panes().iter().any(|p| self.alerts.contains(p)) {
+            let mark = self.agent_mark(&tab.root.panes()).filter(|_| !selected);
+            if let Some(mark) = mark {
+                // An assistant: a ring while it works, a dot when it waits or has finished.
+                let tk = crate::tokens::Tokens::for_background(bg);
+                let (colour, filled) = match mark {
+                    AgentMark::Working => (tk.accent, false),
+                    AgentMark::Waiting => (tk.warning, true),
+                    AgentMark::Done => (tk.success, true),
+                };
+                label = label.push(container(text("")).width(8).height(8).style(move |_| {
+                    container::Style {
+                        background: filled.then_some(Background::Color(colour)),
+                        border: Border {
+                            radius: 4.0.into(),
+                            width: 1.5,
+                            color: colour,
+                        },
+                        ..container::Style::default()
+                    }
+                }));
+            } else if !selected && tab.root.panes().iter().any(|p| self.alerts.contains(p)) {
                 // A dot: something rang the bell in this tab while you were elsewhere.
                 let dot = crate::tokens::Tokens::for_background(bg).accent;
                 label = label.push(container(text("")).width(8).height(8).style(move |_| {
@@ -5645,7 +5803,19 @@ impl App {
                 ),
             };
             let stack_item: Element<'_, Msg> = Column::new().push(body).push(line).into();
-            let tip = tab.shown_title().to_string();
+            let tip = match mark {
+                Some(AgentMark::Waiting) => format!(
+                    "{}\n{}",
+                    tab.shown_title(),
+                    crate::i18n::tr("The assistant waits for your answer")
+                ),
+                Some(AgentMark::Done) => format!(
+                    "{}\n{}",
+                    tab.shown_title(),
+                    crate::i18n::tr("The assistant has finished")
+                ),
+                _ => tab.shown_title().to_string(),
+            };
             let stack_item: Element<'_, Msg> = if self.tab_drag.is_some() {
                 stack_item
             } else {
@@ -7141,29 +7311,31 @@ fn notice_is_error(text: &str) -> bool {
     .any(|w| t.contains(w))
 }
 
-/// The `claude` program: the one the agents page found, else on `PATH`, else where installers put
-/// it (a program started from the Dock does not get the `PATH` of a shell).
-fn claude_program(agents: &[term_config::Agent]) -> Option<PathBuf> {
+/// The `claude` or `codex` program: the one the agents page found, else on `PATH`, else where
+/// installers put it (a program started from the Dock does not get the `PATH` of a shell).
+fn cli_program(cli: crate::ai_ask::Cli, agents: &[term_config::Agent]) -> Option<PathBuf> {
+    let name = cli.program();
     let path = std::env::var_os("PATH");
     let named = agents
         .iter()
-        .find(|a| a.id == "claude" && a.installed)
+        .find(|a| a.id == name && a.installed)
         .map(|a| a.program.clone());
     if let Some(found) = named.and_then(|p| term_config::find_program(&p, path.as_deref())) {
         return Some(found);
     }
-    if let Some(found) = term_config::find_program("claude", path.as_deref()) {
+    if let Some(found) = term_config::find_program(name, path.as_deref()) {
         return Some(found);
     }
     let home = dirs::home_dir()?;
     [
         home.join(".local/bin"),
         home.join(".claude/local"),
+        home.join(".npm-global/bin"),
         PathBuf::from("/opt/homebrew/bin"),
         PathBuf::from("/usr/local/bin"),
     ]
     .iter()
-    .find_map(|d| term_config::find_program("claude", Some(d.as_os_str())))
+    .find_map(|d| term_config::find_program(name, Some(d.as_os_str())))
 }
 
 /// Looks for running containers and pods without holding the window up.
@@ -7788,6 +7960,7 @@ mod tests {
             title: None,
             fix: false,
             body: None,
+            context: String::new(),
         });
         let _ = app.update(Msg::Dismiss);
         assert!(!app.profile_menu && app.tab_menu.is_none() && app.ai_answer.is_none());
@@ -8180,6 +8353,7 @@ test result: \x1b[32mok\x1b[0m. 6 passed; 0 failed\n\
                 title: None,
                 fix: false,
                 body: Some(Ok("# Why it fails\nThe port `8080` is already **in use** by another process, so the server cannot start.\n\n- Find the process that holds it\n- Stop it, or start yours on another port\n\n```bash\nsudo lsof -i :8080 | grep LISTEN\nkill -9 $(lsof -t -i :8080) # stop it\nPORT=\"8081\" npm start\n```\nThen run it again.".into())),
+                context: String::new(),
             });
         }
         // PICTURE_SELECT=1 selects a few lines, to see the Explain and Fix buttons.

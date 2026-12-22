@@ -70,10 +70,86 @@ fn request(provider: &str, model: &str, question: bool, prompt: &str) -> Option<
     }
 }
 
-/// Asks through the `claude` program (Claude Code) that is already signed in with a subscription,
-/// so no API key is needed. It runs without tools and keeps no session, so the screen text it
-/// receives can only be answered, never acted on.
+/// A program that is already signed in with a subscription, so no API key is needed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cli {
+    /// `claude` (Claude Code), a Claude subscription.
+    Claude,
+    /// `codex` (Codex CLI), a ChatGPT subscription.
+    Codex,
+}
+
+impl Cli {
+    /// The program's name.
+    pub fn program(self) -> &'static str {
+        match self {
+            Cli::Claude => "claude",
+            Cli::Codex => "codex",
+        }
+    }
+
+    /// The programs to try for the provider chosen in the settings, in order.
+    pub fn for_provider(chosen: &str) -> &'static [Cli] {
+        match chosen {
+            "auto" => &[Cli::Claude, Cli::Codex],
+            "anthropic" => &[Cli::Claude],
+            "openai" => &[Cli::Codex],
+            _ => &[],
+        }
+    }
+
+    /// Arguments for one answer and nothing else. The screen text in the question is not ours,
+    /// so the program gets no tools to act with, keeps no session and reads the question from
+    /// its input.
+    fn args(self) -> &'static [&'static str] {
+        match self {
+            Cli::Claude => &["-p", "--tools", "", "--no-session-persistence"],
+            // Codex has no one switch for "no tools": no shell and no web search, a sandbox
+            // that cannot write or reach the network, and none of the person's own settings
+            // (which may name MCP servers) or rules.
+            Cli::Codex => &[
+                "exec",
+                "--ephemeral",
+                "--ignore-user-config",
+                "--ignore-rules",
+                "--skip-git-repo-check",
+                "--sandbox",
+                "read-only",
+                "-c",
+                "features.shell_tool=false",
+                "-c",
+                "features.unified_exec=false",
+                "-c",
+                "features.view_image=false",
+                "-c",
+                "features.apps=false",
+                "-c",
+                "features.plugins=false",
+                "-c",
+                "features.hooks=false",
+                "-c",
+                "features.browser_use=false",
+                "-c",
+                "features.computer_use=false",
+                "-c",
+                "features.in_app_browser=false",
+                "-c",
+                "features.image_generation=false",
+                "-c",
+                "features.multi_agent=false",
+                "-c",
+                "web_search=\"disabled\"",
+                "--color",
+                "never",
+                "-",
+            ],
+        }
+    }
+}
+
+/// Asks through `cli`, found at `program`.
 pub async fn ask_cli(
+    cli: Cli,
     program: std::path::PathBuf,
     question: bool,
     prompt: String,
@@ -86,8 +162,11 @@ pub async fn ask_cli(
     tokio::task::spawn_blocking(move || {
         use std::io::Write;
         use std::process::{Command, Stdio};
+        // In a folder of its own, with nothing in it to read.
+        let folder = tempfile::tempdir().map_err(|e| e.to_string())?;
         let mut child = Command::new(program)
-            .args(["-p", "--tools", "", "--no-session-persistence"])
+            .args(cli.args())
+            .current_dir(folder.path())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -106,9 +185,14 @@ pub async fn ask_cli(
             let err = String::from_utf8_lossy(&out.stderr);
             let err = err.trim();
             Err(if err.is_empty() {
-                "the claude program gave no answer (is it signed in?)".to_string()
+                format!(
+                    "the {} program gave no answer (is it signed in?)",
+                    cli.program()
+                )
             } else {
-                err.chars().take(300).collect()
+                // The reason is at the end: what comes before it is the program's own header.
+                let skip = err.chars().count().saturating_sub(300);
+                err.chars().skip(skip).collect()
             })
         }
     })
@@ -283,6 +367,16 @@ mod tests {
         assert!(parse_response(denied).is_err());
     }
 
+    #[test]
+    fn each_provider_has_its_own_subscription_program_without_tools() {
+        assert_eq!(Cli::for_provider("auto"), [Cli::Claude, Cli::Codex]);
+        assert_eq!(Cli::for_provider("openai"), [Cli::Codex]);
+        assert_eq!(Cli::for_provider("anthropic"), [Cli::Claude]);
+        assert!(Cli::for_provider("openrouter").is_empty());
+        assert!(Cli::Codex.args().contains(&"features.shell_tool=false"));
+        assert!(Cli::Codex.args().contains(&"--ignore-user-config"));
+    }
+
     /// Needs the `claude` program signed in; run by hand.
     #[tokio::test]
     #[ignore = "uses the network and a signed-in claude"]
@@ -292,7 +386,7 @@ mod tests {
         else {
             return;
         };
-        let cmd = ask_cli(program, false, "list files by size".into()).await;
+        let cmd = ask_cli(Cli::Claude, program, false, "list files by size".into()).await;
         assert!(
             cmd.as_deref()
                 .is_ok_and(|c| c.contains("ls") || c.contains("du")),

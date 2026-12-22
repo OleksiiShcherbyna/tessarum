@@ -452,9 +452,9 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Provider", "Провайдер", "Провайдер"),
     ("Model", "Модель", "Модель"),
     (
-        "Which key answers a question or a command asked from the palette. Auto takes the first one with a key.",
-        "Чей ключ отвечает на вопросы и команды из палитры. Auto берёт первый, у которого есть ключ.",
-        "Чий ключ відповідає на питання й команди з палітри. Auto бере перший, у якого є ключ.",
+        "Who answers a question or a command asked from the palette. Without a key, anthropic uses the Claude subscription (Claude Code) and openai the ChatGPT one (Codex). Auto takes the first that is there.",
+        "Кто отвечает на вопросы и команды из палитры. Без ключа anthropic работает по подписке Claude (Claude Code), а openai — по подписке ChatGPT (Codex). Auto берёт первое, что есть.",
+        "Хто відповідає на питання й команди з палітри. Без ключа anthropic працює за підпискою Claude (Claude Code), а openai — за підпискою ChatGPT (Codex). Auto бере перше, що є.",
     ),
     (
         "Empty uses a default for the provider. OpenRouter lists free models; their names end in :free.",
@@ -468,9 +468,25 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Опишіть, що хочете зробити",
     ),
     (
-        "No API key yet. Add one here, or install Claude Code and sign in: it is then used without a key.",
-        "Ключа API пока нет. Добавьте его здесь или установите Claude Code и войдите: тогда он используется без ключа.",
-        "Ключа API поки немає. Додайте його тут або встановіть Claude Code і увійдіть: тоді він використовується без ключа.",
+        "No API key yet. Add one here, or sign in to Claude Code or Codex (ChatGPT): it is then used without a key.",
+        "Ключа API пока нет. Добавьте его здесь или войдите в Claude Code или Codex (ChatGPT): тогда ключ не нужен.",
+        "Ключа API поки немає. Додайте його тут або увійдіть у Claude Code чи Codex (ChatGPT): тоді ключ не потрібен.",
+    ),
+    ("Ask a follow-up", "Уточнить", "Уточнити"),
+    (
+        "Ask a follow-up, then press Enter",
+        "Напишите уточняющий вопрос и нажмите Enter",
+        "Напишіть уточнювальне питання і натисніть Enter",
+    ),
+    (
+        "The assistant waits for your answer",
+        "Ассистент ждёт вашего ответа",
+        "Асистент чекає на вашу відповідь",
+    ),
+    (
+        "The assistant has finished",
+        "Ассистент закончил",
+        "Асистент закінчив",
     ),
     ("Ask AI: {}", "Вопрос ИИ: {}", "Питання до ШІ: {}"),
     (

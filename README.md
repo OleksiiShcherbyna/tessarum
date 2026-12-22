@@ -248,7 +248,7 @@ baud = 115200             # also: data_bits, parity, stop_bits, flow
 
 ### Explain, Fix and Ask AI
 
-Select a confusing piece of output and press **Explain** or **Fix** next to it: only the selected text is sent, and only when you press the button. **Ask AI** (command palette) turns a few words into a command typed at your prompt, never run for you, or answers a question. It uses an API key from the vault or the environment (Anthropic, OpenAI or OpenRouter), or, without one, a signed-in `claude` program with its tools switched off.
+Select a confusing piece of output and press **Explain** or **Fix** next to it: only the selected text is sent, and only when you press the button. **Ask AI** (command palette) turns a few words into a command typed at your prompt, never run for you, or answers a question. It uses an API key from the vault or the environment (Anthropic, OpenAI or OpenRouter), or, without one, a subscription you are already signed in to: Claude through the `claude` program with its tools switched off, or ChatGPT through `codex` (`codex login`) with no shell, no web search and a read-only sandbox. `Shift+Enter` starts a new line in Claude Code instead of sending.
 
 ### Agents
 

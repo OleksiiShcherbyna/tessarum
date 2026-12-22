@@ -51,6 +51,13 @@ fn function_key(n: u8, m: Modifiers) -> Option<Vec<u8>> {
 fn named(key: Named, m: Modifiers, modes: &Modes) -> Option<Vec<u8>> {
     let app = modes.app_cursor;
     Some(match key {
+        // A new line instead of "send": `ESC CR`, the same as Meta+Enter, which line editors and
+        // AI assistants take as such. Alt+Enter always says it. Shift+Enter says it only at a
+        // line editor (bracketed paste, not the alternate screen): full-screen editors would
+        // read the `ESC` as leaving insert mode, and plain readers would see a stray `ESC`.
+        Named::Enter if m.alt() || (m.shift() && modes.bracketed_paste && !modes.alt_screen) => {
+            vec![0x1b, b'\r']
+        }
         Named::Enter => vec![b'\r'],
         Named::Backspace => {
             if m.alt() {
@@ -225,6 +232,27 @@ mod tests {
 
     fn bytes(key: Key, text: Option<&str>, m: Modifiers) -> Option<Vec<u8>> {
         key_bytes(&key, text, m, &Modes::default())
+    }
+
+    #[test]
+    fn shift_enter_is_a_new_line_at_a_line_editor_and_enter_elsewhere() {
+        let enter = |m, modes: &Modes| key_bytes(&Key::Named(Named::Enter), None, m, modes);
+        let editor = Modes {
+            bracketed_paste: true,
+            ..Modes::default()
+        };
+        let vim = Modes {
+            alt_screen: true,
+            ..editor
+        };
+        assert_eq!(enter(Modifiers::empty(), &editor), Some(b"\r".to_vec()));
+        assert_eq!(enter(Modifiers::SHIFT, &editor), Some(b"\x1b\r".to_vec()));
+        assert_eq!(enter(Modifiers::SHIFT, &vim), Some(b"\r".to_vec()));
+        assert_eq!(
+            enter(Modifiers::SHIFT, &Modes::default()),
+            Some(b"\r".to_vec())
+        );
+        assert_eq!(enter(Modifiers::ALT, &vim), Some(b"\x1b\r".to_vec()));
     }
 
     #[test]

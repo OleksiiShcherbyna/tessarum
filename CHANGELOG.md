@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Passwords, keys and tokens are replaced with `[hidden]` in terminal text before it is sent to a model.
+- The answer card takes a follow-up question.
+- Tabs show what an assistant in them is doing: working, waiting for your answer, or finished.
+- Explain, Fix and Ask AI can use a ChatGPT subscription without an API key, through the Codex CLI (`codex login`), as they already use a Claude one through Claude Code. Choose the provider in Settings, AI agents.
+- Shift+Enter starts a new line in Claude Code and at shell prompts that take it, instead of sending; Alt (Option)+Enter does so everywhere.
 - Interface fixes. Titles on narrow tabs no longer run under the shortcut number. The command palette, the tab menu and the search switches are readable in light mode, and "Always light" picks the light scheme. Dialogs keep to their width, fit a small window and no longer let presses through to the tabs and panes behind them. The tab menu opens under its tab and scrolls when the window is short. The palette list follows the highlight. A paste goes to the pane it was asked for. Closing a tab drops its file and port panels. Escape closes the passphrase question, quick commands and the port window. Settings rows, the file panel and the connection strip fold in narrow windows and panes. With tabs on the left, right or bottom the macOS window buttons no longer lie over the content. Many more texts are translated into Russian and Ukrainian.
 - Faster output, most of all on macOS. The thread that reads a local shell asks again for a few microseconds before it sleeps: a pseudo-terminal hands over about 1 KB at a time, and waking up for each piece held a flood to about three quarters of what it can carry. Coloured and non-Latin lines are gone through once instead of several times, and the scans for picture and shell-integration sequences no longer stop at every `ESC`. On a MacBook (Apple M4, 230x60) plain ASCII went from about 270 to 410 MB/s, 16 colours from 200 to 330, true colour from 210 to 350, Unicode text from 235 to 430, numbered lines from 170 to 265.
 - Long runs of coloured lines go straight into the scrollback, like plain ones. On a Linux test machine a session takes 16-colour output about 20% faster (49 to about 60 MB/s) and true-colour output about 15% faster (52 to 60); not yet measured on macOS.
