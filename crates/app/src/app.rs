@@ -313,6 +313,7 @@ enum Msg {
     /// there is a new version.
     UpdateFound(Result<Option<term_update::Found>, String>, bool),
     UpdateInstalled(Result<String, String>),
+    Welcome(crate::welcome::Act),
     /// Speak the selected text of a pane.
     ReadAloud(PaneId),
     AiDetailEdit(text_editor::Action),
@@ -842,6 +843,8 @@ struct App {
     ai_follow: Option<String>,
     /// The box for writing more about a piece of text, before it is sent.
     ai_detail: Option<AiDetail>,
+    /// The welcome card is shown; holds what the last import on it did.
+    welcome: Option<String>,
     /// Where looking for a newer version stands.
     update_state: settings_ui::Update,
     /// The voice reading selected text.
@@ -964,6 +967,8 @@ impl App {
                 &[&e.to_string()],
             ));
         }
+        // Never opened before: no settings file yet. Asked before anything writes one.
+        let first_start = !cfg!(test) && paths.as_ref().is_some_and(|p| !p.config().exists());
         let (settings, problems) = match &paths {
             Some(p) => {
                 let mut l = load(p, None);
@@ -1019,6 +1024,7 @@ impl App {
             ai_follow: None,
             ai_detail: None,
             speaker: crate::speak::Speaker::default(),
+            welcome: None,
             update_state: settings_ui::Update::default(),
             agent_working: HashSet::new(),
             agent_stopped: HashMap::new(),
@@ -1097,6 +1103,7 @@ impl App {
         if cfg!(test) {
             app.paths = None;
         }
+        app.welcome = first_start.then(String::new);
         if let Ok(exe) = std::env::current_exe() {
             term_update::clean_up(&exe);
         }
@@ -2235,6 +2242,7 @@ impl App {
                     Err(why) => settings_ui::Update::Failed(why),
                 };
             }
+            Msg::Welcome(act) => return self.on_welcome(act),
             Msg::ReadAloud(pane) => {
                 let picked = self.panes.get(&pane).and_then(|p| {
                     let (a, b) = p.selection.filter(|s| !s.is_empty())?.ordered();
@@ -2875,6 +2883,7 @@ impl App {
             Msg::SearchClose => self.search = None,
             Msg::Escape => {
                 self.speaker.stop();
+                self.welcome = None;
                 // One press closes what is on top, and nothing else.
                 if let Some(m) = self.pending_mcp.take() {
                     let _ = m.reply.send(Err("the person declined".to_string()));
@@ -2940,6 +2949,57 @@ impl App {
         self.settings_active = true;
         self.search = None;
         self.profile_menu = false;
+    }
+
+    /// The buttons of the welcome card.
+    fn on_welcome(&mut self, act: crate::welcome::Act) -> Task<Msg> {
+        use crate::welcome::Act;
+        match act {
+            Act::Done => self.welcome = None,
+            Act::Scheme(name) => {
+                self.settings.config.appearance.scheme = name;
+                self.save_config();
+            }
+            Act::SetUpAi => {
+                self.welcome = None;
+                self.open_settings();
+                if let Some(page) = &mut self.settings_page {
+                    page.section = settings_ui::Section::Agents;
+                }
+            }
+            Act::Import => {
+                return Task::perform(
+                    async {
+                        rfd::AsyncFileDialog::new()
+                            .pick_file()
+                            .await
+                            .map(|f| f.path().to_path_buf())
+                    },
+                    |path| Msg::Welcome(Act::Imported(path)),
+                );
+            }
+            Act::Imported(Some(path)) => {
+                let done = std::fs::read_to_string(&path)
+                    .map_err(|e| e.to_string())
+                    .and_then(|t| term_config::import_yaml(&t).map_err(|e| e.to_string()))
+                    .map(|imported| imported.merge_into(&mut self.settings.config));
+                let text = match done {
+                    Ok((profiles, keys)) => {
+                        self.save_config();
+                        crate::i18n::trf(
+                            "Imported profiles: {}, shortcuts: {}.",
+                            &[&profiles.to_string(), &keys.to_string()],
+                        )
+                    }
+                    Err(why) => crate::i18n::trf("Cannot import: {}", &[&why]),
+                };
+                if let Some(w) = &mut self.welcome {
+                    *w = text;
+                }
+            }
+            Act::Imported(None) => {}
+        }
+        Task::none()
     }
 
     /// The buttons that look for a newer version and install it.
@@ -3925,6 +3985,11 @@ impl App {
             hint: "ai.ask".into(),
             action: palette::Action::AskAi,
         });
+        items.push(palette::Item {
+            title: crate::i18n::tr("Welcome screen").to_string(),
+            hint: "app.welcome".into(),
+            action: palette::Action::Welcome,
+        });
         if self.settings.config.features.read_aloud {
             items.push(palette::Item {
                 title: "Read the selection aloud".into(),
@@ -3995,6 +4060,10 @@ impl App {
             }
             palette::Action::AskAi => self.open_ask(false),
             palette::Action::AskAiQuestion => self.open_ask(true),
+            palette::Action::Welcome => {
+                self.welcome = Some(String::new());
+                Task::none()
+            }
             palette::Action::ReadAloud => match self.workspace.active_pane() {
                 Some(pane) => self.update(Msg::ReadAloud(pane)),
                 None => Task::none(),
@@ -5556,6 +5625,18 @@ impl App {
         }
         if let Some(p) = &self.palette {
             layers.push(palette_view(p, window));
+        }
+        if let Some(imported) = &self.welcome {
+            let card = crate::welcome::view(
+                crate::welcome::Facts {
+                    ssh_hosts: self.settings.ssh_hosts.len(),
+                    scheme: &self.settings.config.appearance.scheme,
+                    ai: self.answers_now(),
+                    imported: (!imported.is_empty()).then_some(imported.as_str()),
+                },
+                Msg::Welcome,
+            );
+            layers.push(modal(crate::tokens::vscroll(card), 520.0));
         }
         if let Some(u) = &self.unlock {
             layers.push(unlock_dialog(u));

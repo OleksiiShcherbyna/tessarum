@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A welcome card the first time Tessarum is opened: your servers (with import from another terminal), colours and AI. The command palette opens it again ("Welcome screen").
 - Updates from inside the application. It asks GitHub at start whether a newer version is out (Settings, Application, can be turned off) and installs it on your click; it starts with the next launch. Only a release signed with the project's key is accepted. A copy installed from the `.deb` package cannot replace itself. Works from the release after this one on.
 - A pinned server list no longer covers the terminal: the panes move beside it.
 - The server list tints the server of the pane in front.

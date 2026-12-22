@@ -1,0 +1,102 @@
+//! The card shown the first time Tessarum is opened: servers, colours and AI in one place.
+
+use iced::widget::{button, column, row, text};
+use iced::{Element, Fill};
+
+use crate::i18n::{tr, trf};
+
+/// The colour schemes offered on the card; the rest are in Settings.
+const SCHEMES: [&str; 6] = [
+    "tokyo-night",
+    "catppuccin-mocha",
+    "dracula",
+    "nord",
+    "gruvbox-dark",
+    "light",
+];
+
+/// What a button of the card does.
+#[derive(Debug, Clone)]
+pub enum Act {
+    Scheme(String),
+    Import,
+    Imported(Option<std::path::PathBuf>),
+    SetUpAi,
+    Done,
+}
+
+/// What the card says.
+pub struct Facts<'a> {
+    /// Hosts found in `~/.ssh/config`.
+    pub ssh_hosts: usize,
+    /// The scheme in use.
+    pub scheme: &'a str,
+    /// Who answers Explain and Fix now.
+    pub ai: String,
+    /// What the last import did.
+    pub imported: Option<&'a str>,
+}
+
+/// The inside of the card.
+pub fn view<'a, M: Clone + 'a>(facts: Facts<'a>, msg: fn(Act) -> M) -> Element<'a, M> {
+    let plain = |label: &'static str, act: Act| {
+        button(text(tr(label)).size(13))
+            .padding([6, 12])
+            .style(crate::kit::secondary)
+            .on_press(msg(act))
+    };
+    let have = term_config::builtin_schemes();
+    let schemes = SCHEMES
+        .iter()
+        .filter(|name| have.iter().any(|s| s.name == **name))
+        .fold(row![].spacing(6), |all, name| {
+            let chosen = *name == facts.scheme;
+            all.push(
+                button(text(*name).size(12))
+                    .padding([5, 10])
+                    .style(move |theme, status| {
+                        if chosen {
+                            crate::kit::primary(theme, status)
+                        } else {
+                            crate::kit::secondary(theme, status)
+                        }
+                    })
+                    .on_press(msg(Act::Scheme((*name).to_string()))),
+            )
+        });
+    let servers = if facts.ssh_hosts == 0 {
+        tr("Add them in the server list on the left, or bring them from another terminal.")
+            .to_string()
+    } else {
+        trf(
+            "{} from your .ssh/config are already in the server list on the left.",
+            &[&facts.ssh_hosts.to_string()],
+        )
+    };
+    let mut all = column![
+        text(tr("Welcome to Tessarum")).size(22),
+        text(tr("Your servers")).size(15),
+        text(servers).size(13),
+        plain("Import from another terminal", Act::Import),
+    ]
+    .spacing(8);
+    if let Some(done) = facts.imported {
+        all = all.push(text(done).size(12));
+    }
+    all.push(text(tr("Colours")).size(15))
+        .push(schemes.wrap())
+        .push(text("AI").size(15))
+        .push(text(facts.ai).size(13))
+        .push(plain("Set up AI", Act::SetUpAi))
+        .push(
+            row![
+                iced::widget::space().width(Fill),
+                button(text(tr("Start")).size(14))
+                    .padding([7, 18])
+                    .style(crate::kit::primary)
+                    .on_press(msg(Act::Done)),
+            ]
+            .width(Fill),
+        )
+        .into()
+}

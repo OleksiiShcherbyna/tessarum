@@ -26,6 +26,7 @@ mod sftp_panel;
 mod speak;
 mod switch;
 mod tokens;
+mod welcome;
 
 fn main() -> iced::Result {
     tracing_subscriber::fmt()
