@@ -728,69 +728,13 @@ fn shown_autolock(minutes: u32) -> String {
 }
 
 /// A switch: a quiet track with a grey knob when off, the accent with a white knob when on.
-/// What other terminals offer as plugins, and whether we already have it built in. The ones we
-/// do not have stay switched off and cannot be turned on yet. The third part is `built`, `soon`
-/// or the id of a switch under `[features]`.
-const CATALOG: [(&str, &str, &str); 26] = [
-    (
-        "Quick commands",
-        "Saved commands sent to a session with one click.",
-        "built",
-    ),
-    (
-        "Keyword highlight",
-        "Colours text that matches a word or a pattern.",
-        "built",
-    ),
-    (
-        "Workspaces",
-        "Saves the open tabs and splits and brings them back.",
-        "built",
-    ),
-    (
-        "File manager (SFTP)",
-        "Browse and copy files on a server.",
-        "built",
-    ),
-    (
-        "Serial, Telnet, SSH",
-        "Connections to devices and servers.",
-        "built",
-    ),
-    (
-        "Password vault",
-        "Passwords and key passphrases under one passphrase.",
-        "built",
-    ),
-    (
-        "AI agents",
-        "Coding agents in named tabs, with keys kept on this computer.",
-        "built",
-    ),
-    (
-        "Input to many sessions",
-        "Type once and send to several terminals at the same time.",
-        "built",
-    ),
-    (
-        "Save output to a file",
-        "Streams what a terminal or serial port prints into a text file.",
-        "built",
-    ),
+/// The extra features of the Plugins page: title, what it does, and the id of its switch under
+/// `[features]`. What is always there is not listed: there is nothing to turn on.
+const CATALOG: [(&str, &str, &str); 7] = [
     (
         "Server load",
         "Load, CPU, memory and disk of the SSH server in the status bar. Linux servers only.",
         "server_load",
-    ),
-    (
-        "tmux integration",
-        "Set tmux = \"name\" on a local or SSH profile: every tmux pane opens as a tab of its own.",
-        "built",
-    ),
-    (
-        "Session sidebar",
-        "A panel with saved connections that slides in at the left edge.",
-        "built",
     ),
     (
         "Confirm before closing",
@@ -818,49 +762,9 @@ const CATALOG: [(&str, &str, &str); 26] = [
         "keep_scrollback",
     ),
     (
-        "Drop files into a session",
-        "Drag a file onto an SSH session to upload it.",
-        "built",
-    ),
-    (
         "Control from agents (MCP)",
         "An agent can list and read terminals; typing needs your yes each time. Add the command tessarum mcp to the agent as an MCP server.",
         "mcp",
-    ),
-    (
-        "Remote desktop (RDP)",
-        "Windows and Linux desktops through SSH or directly.",
-        "soon",
-    ),
-    (
-        "X11 forwarding",
-        "Shows windows of graphical programs from a server.",
-        "soon",
-    ),
-    (
-        "Eternal Terminal",
-        "Sessions that survive a lost connection.",
-        "soon",
-    ),
-    (
-        "File transfer in the session (trzsz)",
-        "trz and tsz send files through the terminal, also in tmux and over SSH. Not directories.",
-        "built",
-    ),
-    (
-        "Connect all at start",
-        "Opens every restored connection in the background on start.",
-        "built",
-    ),
-    (
-        "Background picture",
-        "A picture behind the terminal text.",
-        "built",
-    ),
-    (
-        "Read output aloud",
-        "Speaks terminal output with an offline voice.",
-        "soon",
     ),
 ];
 
@@ -1406,7 +1310,7 @@ fn profile_editor<'a>(
             fg,
             crate::i18n::tr("Use the SSH agent"),
             "",
-            iced::widget::toggler(form.agent).on_toggle(Msg::ProfileAgent),
+            toggler(form.agent).on_toggle(Msg::ProfileAgent),
         ));
     }
     if let Some(e) = &form.error {
@@ -1642,7 +1546,7 @@ fn page_for<'a>(
                 fg,
                 "Blur behind the window",
                 "Blurs the desktop showing through a see-through window. Takes effect the next time the app starts. Works on macOS and on KDE Wayland; elsewhere it does nothing.",
-                iced::widget::toggler(a.blur).on_toggle(Msg::Blur),
+                toggler(a.blur).on_toggle(Msg::Blur),
             ),
             setting(
                 fg,
@@ -2099,7 +2003,7 @@ fn page_for<'a>(
                             .width(Fill),
                     ),
                     row![
-                    iced::widget::toggler(state.qc_enter).on_toggle(Msg::QcEnter),
+                    toggler(state.qc_enter).on_toggle(Msg::QcEnter),
                     text(crate::i18n::tr("Enter")).size(13),
                     button(text(crate::i18n::tr("Add command")).size(14)).on_press(Msg::QcAdd),
                     ]
@@ -2411,35 +2315,13 @@ fn page_for<'a>(
                 ));
                 col = col.push(setting(fg, "Plugin", "", text(line).size(12)));
             }
-            col = col.push(group("Built in"));
-            for (title, hint, _) in CATALOG.iter().filter(|c| c.2 == "built") {
-                col = col.push(setting(
-                    fg,
-                    crate::i18n::tr(title),
-                    crate::i18n::tr(hint),
-                    kit::badge(crate::i18n::tr("Built in").to_string(), kit::Tone::Good),
-                ));
-            }
             col = col.push(group("Extra features"));
-            for (title, hint, id) in CATALOG
-                .iter()
-                .filter(|c| term_config::Features::IDS.contains(&c.2))
-            {
-                let id: &'static str = id;
+            for (title, hint, id) in CATALOG {
                 col = col.push(setting(
                     fg,
                     crate::i18n::tr(title),
                     crate::i18n::tr(hint),
                     toggler(config.features.get(id)).on_toggle(move |on| Msg::Feature(id, on)),
-                ));
-            }
-            col = col.push(group("Not available yet"));
-            for (title, hint, _) in CATALOG.iter().filter(|c| c.2 == "soon") {
-                col = col.push(setting(
-                    fg,
-                    crate::i18n::tr(title),
-                    crate::i18n::tr(hint),
-                    toggler(false),
                 ));
             }
             col.into()

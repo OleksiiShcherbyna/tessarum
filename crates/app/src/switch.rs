@@ -173,4 +173,11 @@ mod tests {
         begin_page(200);
         assert_eq!(shown(true), 1.0);
     }
+
+    #[test]
+    fn the_settings_use_this_switch_and_no_other() {
+        for file in [include_str!("app.rs"), include_str!("settings_ui.rs")] {
+            assert!(!file.contains("widget::toggler"), "use switch::switch");
+        }
+    }
 }

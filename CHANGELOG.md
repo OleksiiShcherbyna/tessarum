@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Settings, Plugins lists only what can be switched on and off. The "Built in" entries and the switches of features that do not exist yet are gone.
+- Every switch in the settings looks and moves the same (three were of another kind).
 - Fixed: agents such as `claude` were not found when Tessarum was opened from the Dock or a desktop menu, so Settings, AI agents was empty.
 - Settings, AI agents says who answers Explain, Fix and Ask AI right now.
 - Fixed on macOS: the shell is started as a login shell, as other Mac terminals do. When Tessarum was opened from the Dock, programs installed with Homebrew were "command not found".
