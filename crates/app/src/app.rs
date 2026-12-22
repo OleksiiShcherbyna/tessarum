@@ -5781,41 +5781,77 @@ impl App {
             } else {
                 Icon::Terminal
             };
+            // The second line only when there is one: an empty line kept under a lone name
+            // would push the name above its icon.
+            let mut words = column![
+                text(
+                    self.agent_of(&name)
+                        .map_or_else(|| name.clone(), |a| a.name.clone())
+                )
+                .size(14)
+            ]
+            .spacing(1)
+            .width(Fill);
+            if !detail.is_empty() {
+                words = words.push(text(detail).size(11).color(MUTED));
+            }
+            // A short bar in the accent marks where you are.
+            let mark = container(text(""))
+                .width(3)
+                .height(22)
+                .style(move |_: &Theme| container::Style {
+                    background: current.then_some(Background::Color(accent)),
+                    border: Border {
+                        radius: 2.0.into(),
+                        ..Border::default()
+                    },
+                    ..container::Style::default()
+                });
             let open = button(
-                row![
-                    icon(glyph, 13.0).color(if current { accent } else { MUTED }),
-                    column![
-                        text(
-                            self.agent_of(&name)
-                                .map_or_else(|| name.clone(), |a| a.name.clone())
-                        )
-                        .size(14),
-                        text(detail).size(11).color(MUTED)
+                container(
+                    row![
+                        mark,
+                        icon(glyph, 13.0).color(if current { accent } else { MUTED }),
+                        words,
                     ]
-                    .spacing(1)
-                    .width(Fill),
-                ]
-                .spacing(10)
-                .align_y(iced::Center),
+                    .spacing(9)
+                    .align_y(iced::Center),
+                )
+                .center_y(Fill),
             )
             .width(Fill)
-            .padding([7, 10])
+            .height(44)
+            .padding(iced::Padding::ZERO.left(2).right(10))
             .style(move |_: &Theme, status| {
                 let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-                let tint = if current {
-                    Some(Color {
-                        a: if hovered { 0.22 } else { 0.15 },
-                        ..accent
-                    })
+                // The current one: the accent fading out to the right, inside a thin line.
+                let fill = if current {
+                    let strong = if hovered { 0.28 } else { 0.20 };
+                    Some(Background::Gradient(
+                        iced::gradient::Linear::new(iced::Radians(std::f32::consts::FRAC_PI_2))
+                            .add_stop(
+                                0.0,
+                                Color {
+                                    a: strong,
+                                    ..accent
+                                },
+                            )
+                            .add_stop(1.0, Color { a: 0.04, ..accent })
+                            .into(),
+                    ))
                 } else {
-                    hovered.then_some(Color { a: 0.08, ..fg })
+                    hovered.then_some(Background::Color(Color { a: 0.08, ..fg }))
                 };
                 button::Style {
-                    background: tint.map(Background::Color),
+                    background: fill,
                     text_color: fg,
                     border: Border {
-                        radius: 8.0.into(),
-                        ..Border::default()
+                        color: Color {
+                            a: if current { 0.22 } else { 0.0 },
+                            ..accent
+                        },
+                        width: 1.0,
+                        radius: 10.0.into(),
                     },
                     ..button::Style::default()
                 }
