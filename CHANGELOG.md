@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed: AI agents, local shells and containers were listed under "Imported from .ssh/config". The agents have their own heading, and the rest are under "On this computer".
 - Find in all tabs (palette, Ctrl/Cmd+Shift+P): the matching lines of every pane in one list; a click goes there with the words marked.
 - A saved command can have blanks: `docker logs --tail {?lines} {?container}` asks for them, shows the command as it will be typed, and runs it once all are filled.
 - Fixed: while the question about a command on a production server was open, typed keys still reached the terminal.

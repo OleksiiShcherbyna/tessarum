@@ -6085,6 +6085,19 @@ impl App {
         stack(layers).into()
     }
 
+    /// The heading of a profile that is not one of your own, by where it comes from.
+    fn found_under(&self, name: &str) -> Option<&'static str> {
+        if self.settings.config.profiles.contains_key(name) {
+            None
+        } else if self.settings.ssh_hosts.contains_key(name) {
+            Some(FROM_SSH_CONFIG)
+        } else if name.starts_with(term_config::AGENT_PROFILE_PREFIX) {
+            Some(AI_AGENTS)
+        } else {
+            Some(ON_THIS_COMPUTER)
+        }
+    }
+
     /// The servers sidebar: your profiles by group, with a filter. Names and groups are the ones
     /// you gave in the profile editor.
     fn sidebar_view(&self, look: &Look) -> Element<'_, Msg> {
@@ -6097,14 +6110,16 @@ impl App {
         let all = self.picker_matches(&query);
         let mut groups: std::collections::BTreeMap<String, Vec<(String, String, String)>> =
             std::collections::BTreeMap::new();
-        let mut imported: Vec<(String, String, String)> = Vec::new();
+        let mut found: std::collections::BTreeMap<&str, Vec<(String, String, String)>> =
+            std::collections::BTreeMap::new();
         for e in all {
-            match self.settings.config.profiles.get(&e.0) {
-                Some(p) => groups
-                    .entry(p.group.clone().unwrap_or_default())
-                    .or_default()
-                    .push(e),
-                None => imported.push(e),
+            match self.found_under(&e.0) {
+                Some(heading) => found.entry(heading).or_default().push(e),
+                None => {
+                    let group = self.settings.config.profiles.get(&e.0);
+                    let group = group.and_then(|p| p.group.clone()).unwrap_or_default();
+                    groups.entry(group).or_default().push(e);
+                }
             }
         }
         let heading = |t: String| -> Element<'_, Msg> {
@@ -6244,12 +6259,12 @@ impl App {
                 list = list.push(item(e, true));
             }
         }
-        if !imported.is_empty() {
-            list = list.push(heading(
-                crate::i18n::tr("Imported from .ssh/config").to_string(),
-            ));
-            for e in imported {
-                list = list.push(item(e, false));
+        for title in [FROM_SSH_CONFIG, AI_AGENTS, ON_THIS_COMPUTER] {
+            if let Some(entries) = found.remove(title) {
+                list = list.push(heading(crate::i18n::tr(title).to_string()));
+                for e in entries {
+                    list = list.push(item(e, false));
+                }
             }
         }
         let header = row![
@@ -7209,14 +7224,13 @@ impl App {
             .filter(|(n, _, _)| n.starts_with(term_config::AGENT_PROFILE_PREFIX))
             .cloned()
             .collect();
-        let imported: Vec<_> = all
-            .iter()
-            .filter(|(n, _, _)| {
-                !self.settings.config.profiles.contains_key(n)
-                    && !n.starts_with(term_config::AGENT_PROFILE_PREFIX)
-            })
-            .cloned()
-            .collect();
+        let found = |heading: &str| -> Vec<(String, String, String)> {
+            all.iter()
+                .filter(|(n, _, _)| self.found_under(n) == Some(heading))
+                .cloned()
+                .collect()
+        };
+        let (imported, local) = (found(FROM_SSH_CONFIG), found(ON_THIS_COMPUTER));
         for (group, entries) in by_group {
             list = list.push(if group.is_empty() {
                 heading("Profiles")
@@ -7235,10 +7249,12 @@ impl App {
                 list = list.push(row_for(n, d, k, false));
             }
         }
-        if !imported.is_empty() {
-            list = list.push(heading("Imported from .ssh/config"));
-            for (n, d, k) in imported {
-                list = list.push(row_for(n, d, k, false));
+        for (title, entries) in [(FROM_SSH_CONFIG, imported), (ON_THIS_COMPUTER, local)] {
+            if !entries.is_empty() {
+                list = list.push(heading(title));
+                for (n, d, k) in entries {
+                    list = list.push(row_for(n, d, k, false));
+                }
             }
         }
         if all.is_empty() {
@@ -8671,6 +8687,11 @@ fn danger_dialog(d: &Danger) -> Element<'_, Msg> {
     )
 }
 
+const FROM_SSH_CONFIG: &str = "Imported from .ssh/config";
+const AI_AGENTS: &str = "AI agents";
+/// Shells and containers found here.
+const ON_THIS_COMPUTER: &str = "On this computer";
+
 /// A saved command with blanks, and what is being written into them.
 struct QuickForm {
     pane: PaneId,
@@ -9328,6 +9349,22 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn only_hosts_of_the_ssh_config_are_listed_as_imported_from_it() {
+        let (mut app, _) = App::boot();
+        app.settings
+            .ssh_hosts
+            .insert("web".into(), term_config::Profile::default());
+        assert_eq!(app.found_under("web"), Some(FROM_SSH_CONFIG));
+        assert_eq!(app.found_under("agent:claude"), Some(AI_AGENTS));
+        assert_eq!(app.found_under("zsh"), Some(ON_THIS_COMPUTER));
+        app.settings
+            .config
+            .profiles
+            .insert("mine".into(), term_config::Profile::default());
+        assert_eq!(app.found_under("mine"), None);
+    }
+
+    #[test]
     fn a_question_about_a_command_keeps_the_keys_from_the_terminal() {
         let (mut app, _) = App::boot();
         app.paths = None;
@@ -9478,6 +9515,38 @@ pub(super) mod tests {
                 mode: term_ui::selection::Mode::Simple,
             });
             p.selection_done = true;
+        }
+        // Servers that look like someone's, under made-up names.
+        app.welcome = None;
+        for (name, host, group, production) in [
+            ("web", "web.example.com", "Production", true),
+            ("database", "db.example.com", "Production", true),
+            ("staging", "staging.example.com", "Staging", false),
+            ("build box", "build.example.com", "Staging", false),
+        ] {
+            app.settings.config.profiles.insert(
+                name.into(),
+                term_config::Profile {
+                    kind: "ssh".into(),
+                    host: Some(host.into()),
+                    group: Some(group.into()),
+                    production: production.then_some(true),
+                    ..term_config::Profile::default()
+                },
+            );
+        }
+        if std::env::var_os("PICTURE_BLANKS").is_some() {
+            app.quick_form = Some(QuickForm {
+                pane: first,
+                title: "Container logs".into(),
+                command: "docker logs --tail {?lines} {?container}".into(),
+                enter: true,
+                names: vec!["lines".into(), "container".into()],
+                values: vec!["50".into(), "shop-api".into()],
+            });
+        }
+        if std::env::var_os("PICTURE_FIND").is_some() {
+            app.find_everywhere("cart".into());
         }
         app.paths = None;
         app.hover_tab = Some(1);
