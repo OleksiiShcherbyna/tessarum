@@ -2154,7 +2154,7 @@ fn page_for<'a>(
                 setting(
                     fg,
                     "Quick commands",
-                    "Commands you send to a session from the Commands button above an SSH pane, or from the command palette in any pane. They are typed for you, as if from the keyboard.",
+                    "Commands you send to a session from the Commands button above an SSH pane, or from the command palette in any pane. They are typed for you, as if from the keyboard. A part written as {?name} is asked for before the command runs.",
                     text(""),
                 ),
                 container(rules).padding(16).width(Fill).style(kit::card),

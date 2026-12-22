@@ -133,6 +133,16 @@ fn scenes() -> Vec<Scene> {
                 command: "sudo systemctl stop postgresql && sudo rm -rf /var/lib/postgresql".into(),
             });
         }),
+        ("blanks", |app, pane| {
+            app.quick_form = Some(QuickForm {
+                pane,
+                title: "Container logs".into(),
+                command: "docker logs --tail {?lines} {?container}".into(),
+                enter: true,
+                names: vec!["lines".into(), "container".into()],
+                values: vec!["50".into(), String::new()],
+            });
+        }),
         ("welcome", |app, _| app.welcome = Some(String::new())),
         ("unlock", |app, _| {
             app.unlock = Some(Unlock {

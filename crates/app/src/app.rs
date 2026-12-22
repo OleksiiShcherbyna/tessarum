@@ -391,6 +391,10 @@ enum Msg {
     DividerHover(Option<usize>),
     QuickMenu(PaneId),
     QuickRun(PaneId, usize),
+    /// A blank of the command being filled in.
+    QuickValue(usize, String),
+    QuickSubmit,
+    QuickCancel,
     NewTabProfile(String),
     PickerInput(String),
     PickerSubmit,
@@ -935,6 +939,8 @@ struct App {
     fullscreen: bool,
     /// The pane whose quick commands menu is open.
     quick_menu: Option<PaneId>,
+    /// A saved command waiting for its blanks.
+    quick_form: Option<QuickForm>,
     plugins: Vec<term_plugin::Plugin>,
     vault: Option<term_vault::Vault>,
     unlock: Option<Unlock>,
@@ -1119,6 +1125,7 @@ impl App {
             broadcast: false,
             fullscreen: false,
             quick_menu: None,
+            quick_form: None,
             plugins: Vec::new(),
             vault: None,
             unlock: None,
@@ -2068,6 +2075,9 @@ impl App {
             || self.zsend.is_some()
             || self.unlock.is_some()
             || self.palette.is_some()
+            || self.danger.is_some()
+            || self.welcome.is_some()
+            || self.quick_form.is_some()
             || self.settings_active
     }
 
@@ -2942,15 +2952,38 @@ impl App {
             Msg::QuickRun(p, i) => {
                 self.quick_menu = None;
                 if let Some(q) = self.settings.config.quick_commands.get(i).cloned() {
-                    let mut bytes = q.command.into_bytes();
-                    if q.enter {
-                        bytes.push(b'\r');
-                    }
-                    if !self.held_back(p, &bytes) {
-                        self.send(p, &bytes);
+                    let names = crate::vars::names(&q.command);
+                    if names.is_empty() {
+                        self.run_quick(p, &q.command, q.enter);
+                    } else {
+                        self.quick_form = Some(QuickForm {
+                            pane: p,
+                            title: q.name,
+                            values: vec![String::new(); names.len()],
+                            names,
+                            command: q.command,
+                            enter: q.enter,
+                        });
+                        return iced::widget::operation::focus(blank_id(0));
                     }
                 }
             }
+            Msg::QuickValue(i, value) => {
+                if let Some(v) = self.quick_form.as_mut().and_then(|f| f.values.get_mut(i)) {
+                    *v = value;
+                }
+            }
+            Msg::QuickSubmit => {
+                // Every blank has to be filled: an empty one in `rm -r {?folder}/*` would name
+                // the whole disk.
+                if self.quick_form.as_ref().is_some_and(QuickForm::ready)
+                    && let Some(f) = self.quick_form.take()
+                {
+                    let command = crate::vars::fill(&f.command, &f.names, &f.values);
+                    self.run_quick(f.pane, &command, f.enter);
+                }
+            }
+            Msg::QuickCancel => self.quick_form = None,
             Msg::TabAction(i, action) => {
                 self.tab_menu = None;
                 return self.tab_action(i, action);
@@ -3113,7 +3146,8 @@ impl App {
                 if let Some(m) = self.pending_mcp.take() {
                     let _ = m.reply.send(Err("the person declined".to_string()));
                 } else {
-                    let closed = self.pending_close.take().is_some()
+                    let closed = self.quick_form.take().is_some()
+                        || self.pending_close.take().is_some()
                         || self.pending_paste.take().is_some()
                         || self.unlock.take().is_some()
                         || self.ai_follow.take().is_some()
@@ -5135,6 +5169,20 @@ impl App {
         Ok(path)
     }
 
+    /// Types a saved command into the pane, unless the pane is gone.
+    fn run_quick(&mut self, pane: PaneId, command: &str, enter: bool) {
+        if !self.panes.contains_key(&pane) {
+            return;
+        }
+        let mut bytes = command.as_bytes().to_vec();
+        if enter {
+            bytes.push(b'\r');
+        }
+        if !self.held_back(pane, &bytes) {
+            self.send(pane, &bytes);
+        }
+    }
+
     fn paste(&mut self, pane: PaneId, text: &str) {
         // A setting turned on long ago looks like a broken paste: say that it was applied.
         if self.settings.config.terminal.paste_newlines_as_spaces && text.trim().contains('\n') {
@@ -6001,6 +6049,9 @@ impl App {
                 Msg::Welcome,
             );
             layers.push(modal(crate::tokens::vscroll(card), 520.0));
+        }
+        if let Some(f) = &self.quick_form {
+            layers.push(quick_dialog(f));
         }
         if let Some(d) = &self.danger {
             layers.push(danger_dialog(d));
@@ -8600,6 +8651,65 @@ fn danger_dialog(d: &Danger) -> Element<'_, Msg> {
     )
 }
 
+/// A saved command with blanks, and what is being written into them.
+struct QuickForm {
+    pane: PaneId,
+    title: String,
+    command: String,
+    enter: bool,
+    names: Vec<String>,
+    values: Vec<String>,
+}
+
+impl QuickForm {
+    fn ready(&self) -> bool {
+        self.values.iter().all(|v| !v.trim().is_empty())
+    }
+}
+
+fn blank_id(i: usize) -> iced::widget::Id {
+    iced::widget::Id::from(format!("blank-{i}"))
+}
+
+fn quick_dialog(f: &QuickForm) -> Element<'_, Msg> {
+    let mut fields = Column::new().spacing(8);
+    for (i, (name, value)) in f.names.iter().zip(&f.values).enumerate() {
+        fields = fields.push(
+            column![
+                text(name.clone()).size(12).color(MUTED),
+                crate::kit::text_input(name, value)
+                    .id(blank_id(i))
+                    .on_input(move |v| Msg::QuickValue(i, v))
+                    .on_submit(Msg::QuickSubmit)
+                    .size(13)
+                    .padding([6, 10]),
+            ]
+            .spacing(4),
+        );
+    }
+    modal(
+        column![
+            text(f.title.clone()).size(18),
+            fields,
+            // What will be typed, as it stands now.
+            text(crate::vars::fill(&f.command, &f.names, &f.values))
+                .size(13)
+                .font(iced::Font::MONOSPACE),
+            row![
+                button(text(crate::i18n::tr("Cancel")))
+                    .style(crate::kit::secondary)
+                    .on_press(Msg::QuickCancel),
+                button(text(crate::i18n::tr("Run")))
+                    .style(crate::kit::primary)
+                    .on_press_maybe(f.ready().then_some(Msg::QuickSubmit)),
+            ]
+            .spacing(10),
+        ]
+        .spacing(12),
+        520.0,
+    )
+}
+
 fn close_dialog(c: &Closing) -> Element<'_, Msg> {
     let mut many = false;
     let what = match c {
@@ -9192,6 +9302,23 @@ mod tests {
         assert!(app.sftp.is_empty() && app.ports.is_empty());
         assert!(app.alerts.is_empty());
         assert!(app.tab_menu.is_none() && app.rename.is_none());
+    }
+
+    #[test]
+    fn a_question_about_a_command_keeps_the_keys_from_the_terminal() {
+        let (mut app, _) = App::boot();
+        app.paths = None;
+        app.welcome = None;
+        app.settings_active = false;
+        assert!(!app.overlay_open());
+        let pane = app.workspace.active_pane().expect("pane");
+        app.danger = Some(Danger {
+            pane,
+            bytes: b"\r".to_vec(),
+            server: "db".into(),
+            command: "reboot".into(),
+        });
+        assert!(app.overlay_open());
     }
 
     #[test]

@@ -27,6 +27,7 @@ mod sftp_panel;
 mod speak;
 mod switch;
 mod tokens;
+mod vars;
 mod welcome;
 
 fn main() -> iced::Result {

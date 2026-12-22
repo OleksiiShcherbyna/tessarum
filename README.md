@@ -44,7 +44,7 @@ Open Claude Code, Codex, Gemini CLI and others in a tab with one click. Each tab
 
 ## Your servers, one click away
 
-Keep your servers in groups, connect through a jump host, forward ports in a small window, and move files by clicking them. A server can have a line of its own to run once you are in, such as `cd /var/www`. Long jobs keep running when the Wi-Fi drops, and the tab reconnects by itself. Mosh, telnet and serial ports are there too.
+Keep your servers in groups, connect through a jump host, forward ports in a small window, and move files by clicking them. A server can have a line of its own to run once you are in, such as `cd /var/www`. Commands you save run with a click, and can ask for a part of themselves first: `docker logs {?container}`. Long jobs keep running when the Wi-Fi drops, and the tab reconnects by itself. Mosh, telnet and serial ports are there too.
 
 Graphical programs on a server can open their windows on your screen (X11 forwarding). Turn it on in the SSH profile, on the **Advanced** tab, and only for servers you trust. It needs an X server on your computer: XQuartz on macOS, or XWayland, which Wayland desktops on Linux normally have. Programs that speak only Wayland are not forwarded.
 

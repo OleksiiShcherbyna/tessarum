@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A saved command can have blanks: `docker logs --tail {?lines} {?container}` asks for them, shows the command as it will be typed, and runs it once all are filled.
+- Fixed: while the question about a command on a production server was open, typed keys still reached the terminal.
 - An SSH profile can have a line that is typed once connected, such as `cd /var/www` or `sudo -i` (profile, General). In a session kept on the server it runs when the session is made, not on every reconnect.
 - The starting folder and the environment are no longer offered for SSH and mosh profiles: they were never sent to the server.
 - Every floating window looks the same: menus, the lists of the selects, port forwarding, search, dialogs and the AI card have the dark surface and thin line of the server list.

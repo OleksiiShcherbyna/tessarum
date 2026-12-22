@@ -1346,9 +1346,9 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Використовувати SSH-агент",
     ),
     (
-        "Commands you send to a session from the Commands button above an SSH pane, or from the command palette in any pane. They are typed for you, as if from the keyboard.",
-        "Команды, которые вы отправляете в сессию кнопкой «Команды» над SSH-панелью или из палитры команд в любой панели. Они вводятся за вас, как с клавиатуры.",
-        "Команди, які ви надсилаєте в сесію кнопкою «Команди» над SSH-панеллю або з палітри команд у будь-якій панелі. Вони вводяться за вас, як з клавіатури.",
+        "Commands you send to a session from the Commands button above an SSH pane, or from the command palette in any pane. They are typed for you, as if from the keyboard. A part written as {?name} is asked for before the command runs.",
+        "Команды, которые вы отправляете в сессию кнопкой «Команды» над SSH-панелью или из палитры команд в любой панели. Они вводятся за вас, как с клавиатуры. Часть вида {?имя} приложение спросит перед запуском.",
+        "Команди, які ви надсилаєте в сесію кнопкою «Команди» над SSH-панеллю або з палітри команд у будь-якій панелі. Вони вводяться за вас, як з клавіатури. Частину вигляду {?назва} застосунок запитає перед запуском.",
     ),
     ("Commands", "Команды", "Команди"),
     (
