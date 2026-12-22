@@ -81,6 +81,10 @@ pub struct Profile {
     /// could then reach your display while you are on it.
     #[serde(default)]
     pub forward_x11: Option<bool>,
+    /// A server where mistakes are costly: it is marked in red, and a command that deletes,
+    /// stops or restarts something is asked about before it runs.
+    #[serde(default)]
+    pub production: Option<bool>,
     /// Program that starts the Mosh server on the far side (`mosh` profiles). Empty: `mosh-server`.
     #[serde(default)]
     pub mosh_server: Option<String>,
@@ -563,6 +567,7 @@ impl Profile {
             identity_agent: None,
             forward_agent: None,
             forward_x11: None,
+            production: None,
             mosh_server: None,
             mosh_locale: None,
             forwards: Vec::new(),
@@ -603,6 +608,7 @@ impl Default for Config {
                 identity_agent: None,
                 forward_agent: None,
                 forward_x11: None,
+                production: None,
                 mosh_server: None,
                 mosh_locale: None,
                 forwards: Vec::new(),

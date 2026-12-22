@@ -16,6 +16,7 @@ pub enum Action {
     AskAi,
     AskAiQuestion,
     Welcome,
+    ServerCheck,
     ReadAloud,
     StopReading,
     AiExplain,

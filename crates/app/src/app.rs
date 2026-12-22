@@ -314,6 +314,13 @@ enum Msg {
     UpdateFound(Result<Option<term_update::Found>, String>, bool),
     UpdateInstalled(Result<String, String>),
     Welcome(crate::welcome::Act),
+    /// Collect the state of the server of a pane and have the model read it.
+    ServerCheck(PaneId),
+    ServerChecked(PaneId, Result<String, String>),
+    /// Open all servers of a group in one tab.
+    OpenGroup(String),
+    ConfirmDanger,
+    CancelDanger,
     /// Speak the selected text of a pane.
     ReadAloud(PaneId),
     AiDetailEdit(text_editor::Action),
@@ -847,6 +854,8 @@ struct App {
     ai_detail: Option<AiDetail>,
     /// The welcome card is shown; holds what the last import on it did.
     welcome: Option<String>,
+    /// A command held back until the person says yes.
+    danger: Option<Danger>,
     /// Where looking for a newer version stands.
     update_state: settings_ui::Update,
     /// The voice reading selected text.
@@ -1047,6 +1056,7 @@ impl App {
             ai_follow: None,
             ai_detail: None,
             speaker: crate::speak::Speaker::default(),
+            danger: None,
             welcome: None,
             update_state: settings_ui::Update::default(),
             agent_working: HashSet::new(),
@@ -1765,6 +1775,99 @@ impl App {
         }
     }
 
+    /// Is the pane on a server marked as production?
+    fn is_production(&self, pane: PaneId) -> bool {
+        self.panes
+            .get(&pane)
+            .and_then(|p| self.settings.config.profiles.get(&p.profile))
+            .is_some_and(|p| p.production == Some(true))
+    }
+
+    /// Keeps `bytes` back and asks first, if they would run a dangerous command on a production
+    /// server (in this pane, or in any pane they are broadcast to).
+    fn held_back(&mut self, pane: PaneId, bytes: &[u8]) -> bool {
+        if !bytes.iter().any(|b| *b == b'\r' || *b == b'\n') {
+            return false;
+        }
+        let targets = match self.workspace.active_tab() {
+            Some(tab) if self.broadcast && tab.root.panes().contains(&pane) => tab.root.panes(),
+            _ => vec![pane],
+        };
+        let typed = String::from_utf8_lossy(bytes);
+        let found = targets
+            .into_iter()
+            .filter(|id| self.is_production(*id))
+            .find_map(|id| {
+                let p = self.panes.get(&id)?;
+                // A full-screen program takes Enter for something else.
+                if p.snapshot.modes.alt_screen {
+                    return None;
+                }
+                let line = cursor_line(&p.snapshot);
+                let command = format!("{line}{typed}");
+                crate::guard::dangerous(&command)
+                    .then(|| (p.profile.clone(), command.trim().to_string()))
+            });
+        let Some((server, command)) = found else {
+            return false;
+        };
+        self.danger = Some(Danger {
+            pane,
+            bytes: bytes.to_vec(),
+            server,
+            command,
+        });
+        true
+    }
+
+    /// Opens every server of a group side by side in one tab.
+    fn open_group(&mut self, group: &str) {
+        let names: Vec<String> = self
+            .settings
+            .config
+            .profiles
+            .iter()
+            .filter(|(_, p)| p.group.as_deref() == Some(group))
+            .map(|(n, _)| n.clone())
+            .collect();
+        let Some(first) = names.first() else {
+            return;
+        };
+        self.new_tab(first, None);
+        let mut opened = Vec::from_iter(self.workspace.active_pane());
+        for (i, name) in names.iter().enumerate().take(GROUP_PANES).skip(1) {
+            // Halve the panes in turn, so that they stay alike in size.
+            let half = 1 << i.ilog2();
+            let Some(target) = opened.get(i - half).copied() else {
+                break;
+            };
+            self.workspace.focus_pane(target);
+            let split = if i.ilog2() % 2 == 0 {
+                Split::Columns
+            } else {
+                Split::Rows
+            };
+            let Some(pane) = self.workspace.split_active(split) else {
+                break;
+            };
+            if let Err(e) = self.spawn_pane(pane, name, None) {
+                self.notice = Some(crate::i18n::trf(
+                    "Cannot open `{}`: {}",
+                    &[name, &e.to_string()],
+                ));
+                self.workspace.close_pane(pane);
+                break;
+            }
+            opened.push(pane);
+        }
+        if names.len() > GROUP_PANES {
+            self.notice = Some(crate::i18n::trf(
+                "Opened the first {} servers of the group.",
+                &[&GROUP_PANES.to_string()],
+            ));
+        }
+    }
+
     fn send(&mut self, pane: PaneId, bytes: &[u8]) {
         if self.broadcast
             && let Some(tab) = self.workspace.active_tab()
@@ -2268,6 +2371,45 @@ impl App {
                 };
             }
             Msg::Welcome(act) => return self.on_welcome(act),
+            Msg::ServerCheck(pane) => {
+                let Some(t) = self.ssh_transport(pane) else {
+                    self.notice = Some(
+                        crate::i18n::tr("This works in a tab connected over SSH.").to_string(),
+                    );
+                    return Task::none();
+                };
+                self.notice = Some(crate::i18n::tr("Looking at the server...").to_string());
+                return Task::perform(
+                    blocking(move || {
+                        t.as_any()
+                            .and_then(|a| a.downcast_ref::<term_ssh::SshTransport>())
+                            .ok_or_else(String::new)?
+                            .exec(SERVER_CHECK)
+                    }),
+                    move |r| Msg::ServerChecked(pane, r),
+                );
+            }
+            Msg::ServerChecked(pane, result) => match result {
+                Ok(report) if self.panes.contains_key(&pane) => {
+                    self.notice = None;
+                    let report: String = report.chars().take(12_000).collect();
+                    return self.ask_about(pane, CHECK_QUESTION.to_string(), true, report);
+                }
+                Ok(_) => {}
+                Err(why) => {
+                    self.notice = Some(crate::i18n::trf("Cannot look at the server: {}", &[&why]));
+                }
+            },
+            Msg::OpenGroup(group) => {
+                self.sidebar_hover = false;
+                self.open_group(&group);
+            }
+            Msg::ConfirmDanger => {
+                if let Some(d) = self.danger.take() {
+                    self.send(d.pane, &d.bytes);
+                }
+            }
+            Msg::CancelDanger => self.danger = None,
             Msg::ReadAloud(pane) => {
                 let picked = self.panes.get(&pane).and_then(|p| {
                     let (a, b) = p.selection.filter(|s| !s.is_empty())?.ordered();
@@ -2757,7 +2899,9 @@ impl App {
                     if q.enter {
                         bytes.push(b'\r');
                     }
-                    self.send(p, &bytes);
+                    if !self.held_back(p, &bytes) {
+                        self.send(p, &bytes);
+                    }
                 }
             }
             Msg::TabAction(i, action) => {
@@ -2915,6 +3059,7 @@ impl App {
             }
             Msg::SearchClose => self.search = None,
             Msg::Escape => {
+                self.danger = None;
                 self.speaker.stop();
                 self.welcome = None;
                 // One press closes what is on top, and nothing else.
@@ -3195,6 +3340,12 @@ impl App {
                 return;
             }
             S::Feature("read_aloud", false) => self.speaker.stop(),
+            S::ProfileProduction(on) => {
+                if let Some(f) = &mut page.profile_form {
+                    f.production = *on;
+                }
+                return;
+            }
             S::ProfileX11(on) => {
                 if let Some(f) = &mut page.profile_form {
                     f.x11 = *on;
@@ -4058,6 +4209,11 @@ impl App {
             hint: "app.welcome".into(),
             action: palette::Action::Welcome,
         });
+        items.push(palette::Item {
+            title: crate::i18n::tr("Server: what is wrong here?").to_string(),
+            hint: "server.check".into(),
+            action: palette::Action::ServerCheck,
+        });
         if self.settings.config.features.read_aloud {
             items.push(palette::Item {
                 title: "Read the selection aloud".into(),
@@ -4132,6 +4288,10 @@ impl App {
                 self.welcome = Some(String::new());
                 Task::none()
             }
+            palette::Action::ServerCheck => match self.workspace.active_pane() {
+                Some(pane) => self.update(Msg::ServerCheck(pane)),
+                None => Task::none(),
+            },
             palette::Action::ReadAloud => match self.workspace.active_pane() {
                 Some(pane) => self.update(Msg::ReadAloud(pane)),
                 None => Task::none(),
@@ -4885,7 +5045,9 @@ impl App {
         if let Some(p) = self.panes.get_mut(&pane) {
             p.selection = None;
         }
-        self.send(pane, &bytes);
+        if !self.held_back(pane, &bytes) {
+            self.send(pane, &bytes);
+        }
     }
 
     /// The width of a tab in the horizontal strip, with the tabs open now.
@@ -5257,7 +5419,9 @@ impl App {
                         self.dirty.insert(pane);
                     }
                 }
-                self.send(pane, &bytes);
+                if !self.held_back(pane, &bytes) {
+                    self.send(pane, &bytes);
+                }
             }
             TermMessage::OpenLink(line, col) => {
                 let url = self
@@ -5729,6 +5893,9 @@ impl App {
             );
             layers.push(modal(crate::tokens::vscroll(card), 520.0));
         }
+        if let Some(d) = &self.danger {
+            layers.push(danger_dialog(d));
+        }
         if let Some(u) = &self.unlock {
             layers.push(unlock_dialog(u));
         }
@@ -5776,6 +5943,12 @@ impl App {
                     editable: bool|
          -> Element<'_, Msg> {
             let current = here.as_deref() == Some(name.as_str());
+            let production = self
+                .settings
+                .config
+                .profiles
+                .get(&name)
+                .is_some_and(|p| p.production == Some(true));
             let glyph = if kind == "ssh" {
                 Icon::Server
             } else {
@@ -5811,7 +5984,13 @@ impl App {
                 container(
                     row![
                         mark,
-                        icon(glyph, 13.0).color(if current { accent } else { MUTED }),
+                        icon(glyph, 13.0).color(if production {
+                            crate::tokens::DANGER
+                        } else if current {
+                            accent
+                        } else {
+                            MUTED
+                        }),
                         words,
                     ]
                     .spacing(9)
@@ -5880,7 +6059,16 @@ impl App {
             }
         }
         for (group, entries) in groups {
-            list = list.push(heading(group));
+            list = list.push(
+                row![
+                    container(heading(group.clone())).width(Fill),
+                    button(text(crate::i18n::tr("Open all")).size(11))
+                        .padding([2, 8])
+                        .style(flat(fg))
+                        .on_press(Msg::OpenGroup(group)),
+                ]
+                .align_y(iced::alignment::Vertical::Bottom),
+            );
             for e in entries {
                 list = list.push(item(e, true));
             }
@@ -6987,6 +7175,27 @@ impl App {
                 .padding([3, 8])
                 .style(flat(fg))
                 .on_press(Msg::Reconnect(id)),
+            );
+        }
+        if self.is_production(id) {
+            r = r.push(
+                text(crate::i18n::tr("PRODUCTION"))
+                    .size(11)
+                    .color(crate::tokens::DANGER),
+            );
+        }
+        if p.kind == "ssh" && !p.ended {
+            r = r.push(
+                button(
+                    Row::new()
+                        .push(icon(Icon::Agent, 11.0))
+                        .push(word("Check server"))
+                        .spacing(6)
+                        .align_y(iced::Center),
+                )
+                .padding([3, 8])
+                .style(flat(fg))
+                .on_press(Msg::ServerCheck(id)),
             );
         }
         if p.kind == "ssh" && !p.ended {
@@ -8170,6 +8379,72 @@ fn mcp_dialog(m: &McpSend, window: Size) -> Element<'_, Msg> {
         ]
         .spacing(12),
         560.0,
+    )
+}
+
+/// A command that waits for a yes, and where it would run.
+struct Danger {
+    pane: PaneId,
+    bytes: Vec<u8>,
+    server: String,
+    command: String,
+}
+
+/// The most servers of a group opened at once.
+const GROUP_PANES: usize = 8;
+
+/// What is read from a server to say how it is doing. Nothing here changes anything.
+const SERVER_CHECK: &str = "echo '## uptime and load'; uptime; \
+echo '## disks'; df -h 2>/dev/null | head -15; \
+echo '## memory'; free -h 2>/dev/null; \
+echo '## failed services'; systemctl --failed --no-legend --no-pager 2>/dev/null | head -20; \
+echo '## busiest processes'; ps -eo pid,pcpu,pmem,comm --sort=-pcpu 2>/dev/null | head -8; \
+echo '## recent errors'; journalctl -p err -n 40 --no-pager 2>/dev/null | cut -c1-220";
+
+/// What the model is asked about it.
+const CHECK_QUESTION: &str = "Say how this server is doing. Name what is wrong, most serious \
+first, and for each thing one command that looks into it further. If nothing is wrong, say so \
+in one line. The text below was read from the server.";
+
+/// The text of the line the cursor is on.
+fn cursor_line(snapshot: &Snapshot) -> String {
+    let Some(cursor) = snapshot.cursor.as_ref() else {
+        return String::new();
+    };
+    let from = cursor.row * snapshot.cols;
+    let line: String = snapshot
+        .cells
+        .iter()
+        .skip(from)
+        .take(snapshot.cols)
+        .map(|c| c.ch)
+        .collect();
+    line.trim_end().to_string()
+}
+
+fn danger_dialog(d: &Danger) -> Element<'_, Msg> {
+    modal(
+        column![
+            text(crate::i18n::trf("Run this on {}?", &[&d.server])).size(18),
+            text(d.command.clone())
+                .size(13)
+                .font(iced::Font::MONOSPACE),
+            text(crate::i18n::tr(
+                "This server is marked as production, and the command deletes, stops or restarts something."
+            ))
+            .size(13),
+            row![
+                button(text(crate::i18n::tr("Cancel")))
+                    .style(button::secondary)
+                    .on_press(Msg::CancelDanger),
+                button(text(crate::i18n::tr("Run it")))
+                    .style(button::danger)
+                    .on_press(Msg::ConfirmDanger),
+            ]
+            .spacing(10),
+        ]
+        .spacing(12),
+        520.0,
     )
 }
 

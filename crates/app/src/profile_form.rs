@@ -60,6 +60,8 @@ pub struct ProfileForm {
     pub forwards: String,
     /// SSH: ask the agent for keys first.
     pub agent: bool,
+    /// Ask before dangerous commands here.
+    pub production: bool,
     /// SSH: show windows of the server's programs on this display.
     pub x11: bool,
     /// SSH: keep the work on the server when the connection drops.
@@ -113,6 +115,7 @@ impl ProfileForm {
                 .join(", "),
             forwards: p.forwards.join(", "),
             agent: p.agent.unwrap_or(true),
+            production: p.production.unwrap_or(false),
             x11: p.forward_x11.unwrap_or(false),
             persist: p.persist.unwrap_or(false),
             vault_passphrase: p.vault_passphrase.clone().unwrap_or_default(),
@@ -278,6 +281,7 @@ impl ProfileForm {
                     p.jump = opt(&self.jump);
                     p.agent = (!self.agent).then_some(false);
                     p.forward_x11 = self.x11.then_some(true);
+                    p.production = self.production.then_some(true);
                     p.persist = self.persist.then_some(true);
                     p.forwards = self
                         .forwards

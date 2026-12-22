@@ -124,6 +124,7 @@
           "parity": null,
           "persist": null,
           "port": null,
+          "production": null,
           "program": null,
           "scheme": null,
           "stop_bits": null,
@@ -654,6 +655,14 @@
           "default": null,
           "maximum": 65535,
           "minimum": 0
+        },
+        "production": {
+          "description": "A server where mistakes are costly: it is marked in red, and a command that deletes,\nstops or restarts something is asked about before it runs.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
         },
         "program": {
           "description": "Program to run (local profiles). Empty: the login shell.",

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Check server (the button above an SSH pane, or "Server: what is wrong here?" in the palette) reads load, disks, memory, failed services, the busiest processes and recent errors from the server, and the model says what is wrong. Only reading commands are run.
+- A profile can be marked as a production server: it is red in the list and above the pane, and a command that deletes, stops or restarts something is asked about before it runs. It looks at the line you are on, so a script or an alias gets past it.
+- "Open all" beside a group opens its servers (up to 8) side by side; with broadcast on, one command goes to all of them.
+
 ## 0.2.2 (2026-12-22)
 
 - Explain, Fix and Ask AI in an SSH tab tell the model which system the server runs (asked from the server with `uname` and `/etc/os-release`), not the system of your computer. A selection of up to 24,000 characters is sent, so a long log fits.

@@ -8,6 +8,7 @@ mod answer;
 mod app;
 mod fonts;
 mod gallery;
+mod guard;
 mod history;
 mod i18n;
 mod icons;

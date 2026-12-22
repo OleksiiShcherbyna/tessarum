@@ -166,6 +166,7 @@ pub enum Msg {
     ProfileSave,
     ProfileAgent(bool),
     ProfileX11(bool),
+    ProfileProduction(bool),
     ProfilePersist(bool),
     ProfileTab(bool),
     /// Window opacity, in percent.
@@ -390,6 +391,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         | Msg::SyncNow(_)
         | Msg::InstallUpdate
         | Msg::ProfileX11(_)
+        | Msg::ProfileProduction(_)
         | Msg::ProfilePersist(_)
         | Msg::ProfileTab(_)
         | Msg::ProfileDelete
@@ -1394,6 +1396,16 @@ fn profile_editor<'a>(
                 "Runs the shell in tmux (or screen) on the server and reconnects by itself, back into the same session.",
             ),
             toggler(form.persist).on_toggle(Msg::ProfilePersist),
+        ));
+    }
+    if (form.kind == "ssh" || form.kind == "mosh") && !form.advanced {
+        col = col.push(setting(
+            fg,
+            crate::i18n::tr("Production server"),
+            crate::i18n::tr(
+                "Marked in red. Commands that delete, stop or restart something are asked about before they run.",
+            ),
+            toggler(form.production).on_toggle(Msg::ProfileProduction),
         ));
     }
     if (form.kind == "ssh" || form.kind == "mosh") && form.advanced {
