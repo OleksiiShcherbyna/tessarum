@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.1/Tessarum-0.2.1-macos-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-5b9dff?style=for-the-badge&logo=apple&logoColor=white"></a>
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.1/Tessarum-0.2.1-windows-x86_64.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-5b9dff?style=for-the-badge"></a>
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.1/tessarum_0.2.1_amd64.deb"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-5b9dff?style=for-the-badge&logo=linux&logoColor=white"></a>
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.2/Tessarum-0.2.2-macos-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-5b9dff?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.2/Tessarum-0.2.2-windows-x86_64.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-5b9dff?style=for-the-badge"></a>
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.2/tessarum_0.2.2_amd64.deb"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-5b9dff?style=for-the-badge&logo=linux&logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -46,7 +46,7 @@ Open Claude Code, Codex, Gemini CLI and others in a tab with one click. Each tab
 
 Keep your servers in groups, connect through a jump host, forward ports in a small window, and move files by clicking them. Long jobs keep running when the Wi-Fi drops, and the tab reconnects by itself. Mosh, telnet and serial ports are there too.
 
-Graphical programs on a server can open their windows on your screen (X11 forwarding, coming in the next release). Turn it on in the SSH profile, on the **Advanced** tab, and only for servers you trust. It needs an X server on your computer: XQuartz on macOS, or XWayland, which Wayland desktops on Linux normally have. Programs that speak only Wayland are not forwarded.
+Graphical programs on a server can open their windows on your screen (X11 forwarding). Turn it on in the SSH profile, on the **Advanced** tab, and only for servers you trust. It needs an X server on your computer: XQuartz on macOS, or XWayland, which Wayland desktops on Linux normally have. Programs that speak only Wayland are not forwarded.
 
 <p align="center">
   <img src="assets/readme/ports-window.png" width="520" alt="Adding a port forwarding">
@@ -67,7 +67,7 @@ Extras are off until you turn them on in **Settings → Plugins**:
 | Backups of settings | Keeps the last twenty dated copies of your settings |
 | Keep scrollback on clear | Clear moves the screen into history instead of erasing it |
 | Control from agents (MCP) | An agent can list and read your terminals, and needs your yes each time it types |
-| Read aloud (next release) | Speaks the selected text with your system's voice; on Linux it needs `espeak-ng`, `espeak` or Speech Dispatcher |
+| Read aloud | Speaks the selected text with your system's voice; on Linux it needs `espeak-ng`, `espeak` or Speech Dispatcher |
 
 You can also add your own plugins, written as WebAssembly. A plugin can do nothing until you allow it.
 
@@ -101,14 +101,14 @@ Built in Rust as one native program, with no browser inside. It keeps up with fl
 2. **Install.**
    - **macOS** (Apple silicon): open the `.dmg` and drag Tessarum to Applications. The first time, right click it and choose **Open**: the app is not notarized by Apple yet.
    - **Windows:** unzip and run `tessarum.exe`.
-   - **Linux:** `sudo apt install ./tessarum_0.2.1_amd64.deb`, or unpack the [`.tar.gz`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.1/Tessarum-0.2.1-linux-x86_64.tar.gz).
+   - **Linux:** `sudo apt install ./tessarum_0.2.2_amd64.deb`, or unpack the [`.tar.gz`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.2/Tessarum-0.2.2-linux-x86_64.tar.gz).
 3. **Turn on AI** (optional). Sign in to [Claude Code](https://claude.com/claude-code) or Codex (`codex login`), or add an API key in **Settings → AI agents**.
 
 Coming from another terminal? `tessarum --import path/to/config.yaml` brings your profiles and shortcuts.
 
 ## Good to know
 
-Tessarum is young (version 0.2), so you may meet rough edges. Please [tell us](https://github.com/OleksiiShcherbyna/tessarum/issues) when you do. From the next release on, the app tells you when a new version is out and installs it when you click (**Settings → Application**). It accepts only releases signed with the project's key. The check at start asks GitHub and can be turned off.
+Tessarum is young (version 0.2), so you may meet rough edges. Please [tell us](https://github.com/OleksiiShcherbyna/tessarum/issues) when you do. From version 0.2.2 the app tells you when a new version is out and installs it when you click (**Settings → Application**). It accepts only releases signed with the project's key. The check at start asks GitHub and can be turned off.
 
 To build from source: `cargo build --release -p tessarum`. What changed is in the [changelog](CHANGELOG.md).
 

@@ -1,11 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.2.2 (2026-12-22)
 
 - Explain, Fix and Ask AI in an SSH tab tell the model which system the server runs (asked from the server with `uname` and `/etc/os-release`), not the system of your computer. A selection of up to 24,000 characters is sent, so a long log fits.
 - Settings, Application has the sync folder with buttons to send and get, which so far were in the config file and the command palette.
 - A welcome card the first time Tessarum is opened: your servers (with import from another terminal), colours and AI. The command palette opens it again ("Welcome screen").
-- Updates from inside the application. It asks GitHub at start whether a newer version is out (Settings, Application, can be turned off) and installs it on your click; it starts with the next launch. Only a release signed with the project's key is accepted. A copy installed from the `.deb` package cannot replace itself. Works from the release after this one on.
+- Updates from inside the application. It asks GitHub at start whether a newer version is out (Settings, Application, can be turned off) and installs it on your click; it starts with the next launch. Only a release signed with the project's key is accepted. A copy installed from the `.deb` package cannot replace itself. Versions before 0.2.2 have to be updated by hand once.
 - A pinned server list no longer covers the terminal: the panes move beside it, sliding there without redrawing the programs in them on every step.
 - The server list marks the server of the pane in front with a bar and a soft fade of the accent colour. Names without an address line up with their icons.
 - The filter of the server list and the other fields of the window have rounded corners, like the rest.
