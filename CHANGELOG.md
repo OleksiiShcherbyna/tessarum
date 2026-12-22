@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The menu of saved commands is drawn over the terminal instead of under it, where it could hardly be read, and scrolls when the list is long.
+- Twenty sample commands that only read are added once, to try the menu with.
 - Long names in the server list are cut at the edge instead of wrapping into the next row, and servers from `.ssh/config` are listed without "(.ssh/config)" after each name.
 - macOS: the red, yellow and green window buttons are in the middle of the tab strip.
 - The server list marks the server in front with the soft fill alone, without the bar beside it.

@@ -91,6 +91,29 @@ fn traffic_lights() -> f32 {
 fn strip_lead() -> f32 {
     traffic_lights() + 30.0
 }
+/// Commands for trying the menu of saved commands: name and what is typed. All only read.
+const SAMPLE_COMMANDS: [(&str, &str); 20] = [
+    ("Disk space", "df -h"),
+    ("Memory", "free -h"),
+    ("Load", "uptime"),
+    ("Processes", "ps aux | head -15"),
+    ("Who is here", "who"),
+    ("System", "uname -a"),
+    ("Release", "cat /etc/os-release"),
+    ("Addresses", "ip -br a"),
+    ("Ports", "ss -tulpn"),
+    ("Failed services", "systemctl --failed"),
+    ("Recent errors", "journalctl -p err -n 30 --no-pager"),
+    ("Kernel log", "dmesg | tail -20"),
+    ("Biggest folders", "du -sh * | sort -h | tail -10"),
+    ("Files", "ls -lah"),
+    ("Containers", "docker ps"),
+    ("Images", "docker images"),
+    ("Pods", "kubectl get pods"),
+    ("Git state", "git status"),
+    ("Git history", "git log --oneline -10"),
+    ("Logins", "last -n 10"),
+];
 /// Made-up servers for trying the sidebar groups: name, host (documentation addresses, which
 /// lead nowhere) and user.
 const SAMPLE_SERVERS: [(&str, &str, &str); 6] = [
@@ -1119,6 +1142,7 @@ impl App {
         // the sidebar shows groups. A marker file keeps them from coming back after deleting.
         #[cfg(not(test))]
         app.add_sample_servers_once();
+        app.add_sample_commands_once();
         let fresh = std::env::args().any(|a| a == "--fresh")
             || app.secondary
             || app.settings.config.window.restore_session == Some(false);
@@ -4384,6 +4408,47 @@ impl App {
         }
     }
 
+    #[cfg(test)]
+    fn add_sample_commands_once(&mut self) {}
+
+    /// Adds [`SAMPLE_COMMANDS`] the first time only, to try the menu with. A name that is taken
+    /// is skipped.
+    #[cfg(not(test))]
+    fn add_sample_commands_once(&mut self) {
+        let Some(marker) = self
+            .paths
+            .as_ref()
+            .map(|p| p.root().join("sample-commands-added"))
+        else {
+            return;
+        };
+        if marker.exists() {
+            return;
+        }
+        for (name, command) in SAMPLE_COMMANDS {
+            let taken = self
+                .settings
+                .config
+                .quick_commands
+                .iter()
+                .any(|q| q.name == name);
+            if !taken {
+                self.settings
+                    .config
+                    .quick_commands
+                    .push(term_config::QuickCommand {
+                        name: name.into(),
+                        command: command.into(),
+                        enter: true,
+                    });
+            }
+        }
+        self.save_config();
+        if let Err(e) = std::fs::write(&marker, b"") {
+            tracing::warn!("cannot write {}: {e}", marker.display());
+        }
+    }
+
     /// Adds the made-up servers of [`SAMPLE_SERVERS`] to the settings, in the group Devops.
     /// Nothing is overwritten: a name that is taken is skipped.
     fn add_sample_servers(&mut self) {
@@ -7459,16 +7524,24 @@ impl App {
                     .into(),
                 );
             }
+            // Drawn with the cards over the panes: pushed here into `layers` it lay under this
+            // pane's own background and text.
             if self.quick_menu == Some(id) {
                 let mut menu = Column::new().spacing(2);
+                let line = iced::widget::text::Wrapping::None;
                 for (i, q) in self.settings.config.quick_commands.iter().enumerate() {
                     menu = menu.push(
                         button(
-                            row![
-                                text(q.name.clone()).size(13),
-                                text(q.command.clone()).size(11).color(MUTED),
-                            ]
-                            .spacing(12),
+                            container(
+                                row![
+                                    text(q.name.clone()).size(13).width(130).wrapping(line),
+                                    text(q.command.clone()).size(11).color(MUTED).wrapping(line),
+                                ]
+                                .spacing(12)
+                                .align_y(iced::Center),
+                            )
+                            .width(Fill)
+                            .clip(true),
                         )
                         .width(Fill)
                         .padding([6, 10])
@@ -7476,13 +7549,17 @@ impl App {
                         .on_press(Msg::QuickRun(id, i)),
                     );
                 }
-                layers.push(
-                    pin(container(menu)
-                        .padding(6)
-                        .width(320)
-                        .style(crate::tokens::raised))
-                    .x((r.x + r.w - 330.0).max(r.x))
-                    .y(r.y)
+                let width = 420.0_f32.min(r.w - 16.0).max(1.0);
+                floating.push(
+                    pin(iced::widget::opaque(
+                        container(crate::tokens::vscroll(menu).height(Length::Shrink))
+                            .padding(6)
+                            .width(width)
+                            .max_height((r.h - 16.0).max(40.0))
+                            .style(crate::tokens::raised),
+                    ))
+                    .x((r.x + r.w - width - 8.0).max(r.x))
+                    .y(r.y + 4.0)
                     .into(),
                 );
             }
