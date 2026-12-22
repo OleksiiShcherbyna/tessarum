@@ -365,6 +365,8 @@ enum Msg {
     Away(bool),
     /// An assistant's spinner stopped a moment ago while the window was away.
     AgentSettled(PaneId),
+    /// A copy of a project was made for an agent, or could not be: the agent's profile.
+    CopyMade(String, Result<crate::worktree::Copy, String>),
     /// The words to find in all tabs.
     EverywhereInput(String),
     /// Go to a found line, by its place in the list.
@@ -1571,6 +1573,17 @@ impl App {
         self.panes.get(&id)?.session.cwd()
     }
 
+    /// The folder of the pane in front, when it is on this computer and under git.
+    fn project_folder(&self) -> Option<PathBuf> {
+        let pane = self.panes.get(&self.workspace.active_pane()?)?;
+        if matches!(pane.kind.as_str(), "ssh" | "mosh" | "telnet" | "serial") {
+            return None;
+        }
+        pane.session
+            .cwd()
+            .filter(|d| crate::worktree::in_repository(d))
+    }
+
     fn active_profile(&self) -> String {
         self.workspace
             .active_pane()
@@ -2112,6 +2125,23 @@ impl App {
                 }
             }
             Msg::Away(away) => self.away = away,
+            Msg::CopyMade(profile, made) => match made {
+                Ok(copy) => {
+                    let said = crate::i18n::trf(
+                        "New copy of the project: {} (branch {}). Changes not yet committed stayed where they were.",
+                        &[&copy.path.display().to_string(), &copy.branch],
+                    );
+                    let task = self.begin(Pending::NewTab(profile, Some(copy.path)));
+                    self.notice = Some(said);
+                    return task;
+                }
+                Err(e) => {
+                    self.notice = Some(crate::i18n::trf(
+                        "Cannot make a copy of the project: {}",
+                        &[&e],
+                    ));
+                }
+            },
             Msg::AgentSettled(pane) => {
                 // The spinner may have started again in the meantime.
                 if self.away
@@ -4320,6 +4350,16 @@ impl App {
                 });
             }
         }
+        // In a project under git, an agent can have a copy of its own.
+        if self.project_folder().is_some() {
+            for a in &self.settings.agents {
+                items.push(palette::Item {
+                    title: crate::i18n::trf("Agent in its own copy of the project: {}", &[&a.name]),
+                    hint: format!("agent.copy.{}", a.id),
+                    action: palette::Action::AgentCopy(a.id.clone()),
+                });
+            }
+        }
         for (tab, label) in self.agent_tabs() {
             items.push(palette::Item {
                 title: crate::i18n::trf("Send selection to {}", &[&label]),
@@ -4413,6 +4453,21 @@ impl App {
                 None => Task::none(),
             },
             palette::Action::Profile(name) => self.begin(Pending::NewTab(name, None)),
+            palette::Action::AgentCopy(id) => {
+                let profile = self
+                    .settings
+                    .agents
+                    .iter()
+                    .find(|a| a.id == id)
+                    .map(term_config::Agent::profile_name);
+                match (self.project_folder(), profile) {
+                    (Some(dir), Some(profile)) => Task::perform(
+                        blocking(move || crate::worktree::make(&dir, &id)),
+                        move |made| Msg::CopyMade(profile.clone(), made),
+                    ),
+                    _ => Task::none(),
+                }
+            }
             palette::Action::AgentHere(id) => {
                 if let Some(pane) = pane {
                     self.agent_here(pane, &id);

@@ -11,6 +11,8 @@ pub enum Action {
     ToAgent(u64),
     /// Start this agent (by id) in the active SSH pane.
     AgentHere(String),
+    /// An agent in its own copy of the project: the agent's id.
+    AgentCopy(String),
     AskAi,
     AskAiQuestion,
     Welcome,

@@ -30,6 +30,7 @@ mod switch;
 mod tokens;
 mod vars;
 mod welcome;
+mod worktree;
 
 fn main() -> iced::Result {
     tracing_subscriber::fmt()
