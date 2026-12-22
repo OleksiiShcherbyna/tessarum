@@ -1288,6 +1288,17 @@ impl App {
                 );
             }
             cfg.env.extend(keys);
+            // The agent, and what it starts, is looked for where it was found. Added here and
+            // not to the profile, which can be saved into the settings file.
+            if cfg!(unix)
+                && let Some(path) = term_config::search_path(
+                    std::env::var_os("PATH").as_deref(),
+                    dirs::home_dir().as_deref(),
+                )
+                .and_then(|p| p.into_string().ok())
+            {
+                cfg.env.entry("PATH".into()).or_insert(path);
+            }
         }
         if !cfg.env.is_empty() {
             let env: toml::Table = cfg

@@ -148,19 +148,7 @@ impl Settings {
         self.agent_profiles = self
             .agents
             .iter()
-            .map(|a| {
-                let mut profile = a.profile();
-                // The agent, and what it starts, is looked for where it was found.
-                if cfg!(unix)
-                    && let Some(path) = path.as_ref().and_then(|p| p.to_str())
-                {
-                    profile
-                        .env
-                        .entry("PATH".into())
-                        .or_insert_with(|| path.to_string());
-                }
-                (a.profile_name(), profile)
-            })
+            .map(|a| (a.profile_name(), a.profile()))
             .collect();
     }
 
