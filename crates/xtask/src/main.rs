@@ -117,11 +117,16 @@ fn mac() -> Result<()> {
     }
     let root = root()?;
     let version = version(&root)?;
-    run(
-        &root,
-        "cargo",
-        &["build", "--release", "--locked", "-p", "tessarum"],
-    )?;
+    // A Mac of one processor can build for the other: the release does when GitHub has no
+    // Apple silicon machine to give. Not CARGO_BUILD_TARGET, which would build this tool too.
+    let triple = std::env::var("TESSARUM_TARGET")
+        .ok()
+        .filter(|t| !t.is_empty());
+    let mut build = vec!["build", "--release", "--locked", "-p", "tessarum"];
+    if let Some(triple) = &triple {
+        build.extend(["--target", triple]);
+    }
+    run(&root, "cargo", &build)?;
     let target = std::env::var("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|_| root.join("target"));
@@ -131,7 +136,11 @@ fn mac() -> Result<()> {
     fs::create_dir_all(app.join("Contents/MacOS"))?;
     fs::create_dir_all(app.join("Contents/Resources"))?;
     let exe = app.join("Contents/MacOS/tessarum");
-    fs::copy(target.join("release/tessarum"), &exe)?;
+    let built = match &triple {
+        Some(triple) => target.join(triple),
+        None => target,
+    };
+    fs::copy(built.join("release/tessarum"), &exe)?;
     fs::set_permissions(&exe, fs::Permissions::from_mode(0o755))?;
 
     // The icon: one 1024 px picture scaled to every size macOS asks for. Optional until one exists.
@@ -184,7 +193,8 @@ fn mac() -> Result<()> {
         &["--force", "--deep", "--sign", "-", &app.to_string_lossy()],
     )?;
 
-    let arch = if std::env::consts::ARCH == "aarch64" {
+    let wanted = triple.as_deref().and_then(|t| t.split('-').next());
+    let arch = if wanted.unwrap_or(std::env::consts::ARCH) == "aarch64" {
         "arm64"
     } else {
         "x86_64"
