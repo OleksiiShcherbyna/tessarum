@@ -38,7 +38,7 @@ One native program with a GPU window and a Rust terminal engine. It starts at on
 <td width="50%" valign="top">
 
 ### Built for servers
-Groups of connections, jump hosts, local, remote and dynamic port forwarding, an SFTP panel with progress, and hosts picked up from your OpenSSH config.
+Groups of connections, jump hosts, local, remote and dynamic port forwarding, an SFTP panel with progress, and hosts picked up from your OpenSSH config. Also Mosh, telnet and serial ports.
 
 </td>
 </tr>
@@ -60,17 +60,21 @@ Coding agents in one click, on your machine or on a server, with your key never 
 <td valign="top">
 
 ### Secure by default
-An encrypted vault, paste guard, program clipboard writes off, host key checks, sandboxed plugins, and no `unsafe` code in the application.
+An encrypted vault, paste guard, program clipboard writes off, host key checks, sandboxed plugins. `unsafe` code is denied, with one small macOS window module as the exception.
 
 </td>
 <td valign="top">
 
 ### Yours to shape
-40+ colour schemes, every surface coloured from the scheme, a flat icon, thin line icons, smooth animations, three languages, shortcuts you record by pressing them.
+42 colour schemes, every surface coloured from the scheme, a flat icon, thin line icons, smooth animations, three languages, shortcuts you record by pressing them.
 
 </td>
 </tr>
 </table>
+
+## Contents
+
+[Download](#download) · [A look around](#a-look-around) · [Build from source](#build-from-source) · [Shortcuts](#shortcuts) · [Terminal](#terminal) · [Tabs, panes and windows](#tabs-panes-and-windows) · [Connections](#connections) · [AI](#ai) · [Vault](#vault) · [Settings](#settings) · [Extra features and plugins](#extra-features-and-plugins) · [Speed](#speed) · [Project](#project)
 
 ## Download
 
@@ -84,7 +88,7 @@ Every release has a build for each system and a `SHA256SUMS.txt` to check them.
 
 All versions are on the [Releases page](https://github.com/OleksiiShcherbyna/tessarum/releases); what changed in each is in the [changelog](CHANGELOG.md).
 
-> **Status: early (0.1.x).** The terminal, tabs and panes, SSH, SFTP, telnet, serial, the vault, themes and plugins work, and CI builds and tests on Linux, Windows and macOS. Targets: cold start under 150 ms, under 80 MB with one tab, input latency under 16 ms.
+> **Status: early (0.1.x).** It is young software: expect rough edges and report them. This page describes the `main` branch, which can be ahead of the latest release; the [changelog](CHANGELOG.md) lists what is not released yet under Unreleased. The app does not update itself.
 
 ## A look around
 
@@ -94,7 +98,7 @@ All versions are on the [Releases page](https://github.com/OleksiiShcherbyna/tes
   <img src="assets/readme/ports-window.png" width="560" alt="Add port forwarding: local, remote and dynamic">
 </p>
 
-Shells installed on the machine (zsh, fish, PowerShell, Git Bash, each WSL distribution) and running Docker containers and Kubernetes pods are listed in the picker without any setup. Open a server from the sidebar or the picker (or just type `user@host`). The **Ports** window adds local, remote and dynamic (SOCKS) forwards in a few clicks. The **SFTP** panel browses, downloads (click a name, choose where), uploads files and whole folders, and shows a soft progress card while they move, red if one fails.
+Shells installed on the machine (zsh, fish, PowerShell, Git Bash, each WSL distribution) and running Docker containers and Kubernetes pods are listed in the picker without any setup. Open a server from the sidebar or the picker (or just type `user@host`). The **Ports** window adds local, remote and dynamic (SOCKS) forwards in a few clicks. The **SFTP** panel browses, downloads (click a name, choose where), uploads files and whole folders, and shows a progress card while they move, red if one fails.
 
 <p align="center">
   <img src="assets/readme/transfer-card.png" width="420" alt="The transfer card">
@@ -122,38 +126,23 @@ Agents found on your machine open in the folder you are in, in a named tab. On a
   <img src="assets/readme/hotkeys.png" width="860" alt="Hotkeys you record by pressing the keys">
 </p>
 
-The pictures are drawn by the real interface code without a display; the window shows scripted output, no shell runs in it. `GALLERY_OUT=assets/readme cargo test -p tessarum -- --ignored pictures_for_the_readme picture_of_the_window`.
+## Build from source
 
-## Quick start
+You need Rust 1.100 or newer. On Linux also install the development packages for xkbcommon, Wayland, X11-xcb and Vulkan (on Debian and Ubuntu: `pkg-config libxkbcommon-dev libwayland-dev libx11-xcb-dev libvulkan-dev`).
 
 ```sh
 git clone https://github.com/OleksiiShcherbyna/tessarum
 cd tessarum
 cargo run --release
-```
-
-```sh
-cargo build --release          # target/release/tessarum
 cargo test --workspace
 ```
 
-### macOS app (by hand)
-
-On a Mac with Rust and the Xcode command line tools:
-
-```sh
-cargo xtask mac                # dist/Tessarum.app and dist/Tessarum-<version>-macos-<arch>.dmg
-```
-
-The release workflow builds Windows and Linux (x86_64) and macOS (Apple silicon); other targets build from source with `cargo build --release`.
-
-Update and install in one line (clone into `~/Downloads/tessarum` once):
-
-```sh
-cd ~/Downloads/tessarum && git pull && cargo xtask install-mac
-```
-
-It pulls, builds, quits the running Tessarum, replaces `/Applications/Tessarum.app` and opens it.
+| Command | What it makes |
+|---|---|
+| `cargo build --release` | `target/release/tessarum` |
+| `cargo xtask mac` | on a Mac: `dist/Tessarum.app` and a `.dmg` |
+| `cargo xtask install-mac` | on a Mac: pulls, builds, replaces `/Applications/Tessarum.app` and opens it |
+| `cargo xtask deb` | on Linux: `dist/tessarum_<version>_<arch>.deb` |
 
 Without a Mac: GitHub → Actions → **macOS app** → Run workflow; the `.dmg` appears under the run's Artifacts. The app is ad-hoc signed, so on first start use right click → Open.
 
@@ -177,39 +166,91 @@ Without a Mac: GitHub → Actions → **macOS app** → Run workflow; the `.dmg`
 
 Every shortcut can be changed in Settings, Hotkeys: click one and press the keys you want. Tabs and panes are restored on start; run `tessarum --fresh` to ignore the saved session.
 
-## Command blocks
+## Terminal
 
-When your shell writes the standard command marks (`ESC ] 133`), Tessarum knows where each command starts, where its output is and how it ended. You can jump between commands (Cmd+Up / Cmd+Down), copy the output of the last command from the palette, and a failed command shows a chip with **Explain** and **Fix** that send the command and its output (the tail) to the model. Open the palette and choose **Set up command blocks** for the few lines to add to bash, zsh or fish; on a server, add them there.
+- **Text.** Ligatures, wide characters, box drawing and Powerline separators drawn to fill the cell exactly, a bundled symbols font, choice of font, weight, line spacing and padding.
+- **Scrollback and search.** 100,000 lines by default. Search by plain text, whole word or regular expression, with case on or off. Save the scrollback or the screen output to a private file.
+- **Selection and paste.** Word and line selection, copy on select, right or middle click paste. A paste that could run something by itself asks first: control characters, a faked end of paste, or several lines into a program without bracketed paste.
+- **Links.** Cmd+click (Ctrl+click) opens web addresses and explicit links; only `http`, `https`, `ftp` and `mailto`.
+- **Progress and bell.** Progress reported by package managers and build tools fills a bar under the tab; a bell or a finished long command marks a background tab.
+- **Highlight rules.** `[[highlight]]` (a regular expression, a colour, bold) recolours matching text on screen without touching it.
 
-## Pictures in the terminal
+### Command blocks
 
-Programs that show pictures in the terminal work: the Kitty graphics protocol (PNG and raw pixels, in pieces, with the replies programs wait for), inline images of the iTerm2 kind (PNG, JPEG, GIF) and Sixel. A picture sits in cells, so it scrolls with the text and goes away when the screen is cleared. Only data sent through the connection is read: a program cannot make Tessarum open a file on your disk, and the size of one picture and of everything kept is limited.
+When your shell writes the standard command marks (`ESC ] 133`), Tessarum knows where each command starts, where its output is and how it ended. Jump between commands, copy the output of the last one, and get **Explain** and **Fix** on a failed command. Choose **Set up command blocks** in the palette for the few lines to add to bash, zsh or fish; on a server, add them there.
 
-## Windows
+With command blocks set up, Tessarum also remembers the commands that worked and shows the rest of the newest matching one in grey after the cursor; press Right arrow to take it. Commands that look like they carry a secret, or start with a space, are never stored.
 
-`Ctrl+Shift+O` (`Cmd+N` on a Mac) opens another window in the folder you are in, and the tab menu has Open in new window for a tab's profile and folder. Each window has its own tabs and sessions; settings are shared. Only the first window restores and saves the tabs of the last run, so closing a second one does not change them.
+### Pictures
 
-## Quick window shortcut
+The Kitty graphics protocol, inline images (PNG, JPEG, GIF, the `OSC 1337` form) and Sixel work. A picture sits in cells, scrolls with the text and goes away when the screen is cleared. Only data sent through the connection is read, never a file on your disk, and sizes are limited.
 
-Add `quake_hotkey = "ctrl+Backquote"` to the `[window]` table of the config (any combination, such as `cmd+shift+KeyT`). Pressed in any program, it hides Tessarum or brings it back. It works on Windows, macOS and X11; Wayland does not allow shortcuts like this.
+### Recording
 
-## Mosh
+**Start or stop recording** in the palette writes what the program prints to a `.cast` file (asciicast v2, readable only by you) in the `recordings` folder next to the config. A red chip stays on the pane until you press Stop. Keys you type are not recorded.
 
-Choose the kind **mosh** for a profile to keep a session alive across Wi-Fi changes, sleep and lost packets. Tessarum signs in over SSH, starts `mosh-server` on the server (it must be installed there) and then talks to it over UDP. The Mosh protocol is implemented inside Tessarum in Rust; no `mosh` program is needed on your machine. Open UDP ports 60000 to 61000 on the server's firewall. Two optional settings: `mosh_server` (the program or its path) and `mosh_locale` (default `en_US.UTF-8`, which must exist on the server).
+## Tabs, panes and windows
 
-## Settings on several machines
+- Tabs can be renamed, coloured, pinned, duplicated, reopened after closing and dragged into another order. Panes split side by side or stacked; one can be maximized, and you can type into all panes of a tab at once.
+- Tabs and panes are restored on start (`tessarum --fresh` skips it). **Workspaces** save a set of tabs and splits under a name.
+- The **servers sidebar** (button left of the tabs, or the pointer at the left edge) lists your profiles by group, with a filter.
+- **Quick commands** (`[[quick_commands]]`) are sent to a session from the button in the pane bar.
+- **New window** (Ctrl+Shift+O, Cmd+N) opens another window. Only the first one restores and saves the tabs of the last run.
+- **Quick window shortcut:** `quake_hotkey = "ctrl+Backquote"` under `[window]` hides or shows Tessarum from any program. Windows, macOS and X11; Wayland does not allow it.
 
-Put `sync_folder = "~/Dropbox/tessarum"` (any folder that a sync service keeps in step) in the config file. **Sync: send settings to the folder** copies the settings, colour schemes and the encrypted vault there; **Sync: get settings from the folder** brings them to another machine. The incoming settings are checked first, your old file is backed up, and a vault that already exists on the machine is not replaced. Tessarum does not talk to any server for this.
+## Connections
 
-## Suggestions while typing
+The picker next to `+` lists your profiles, hosts from `~/.ssh/config`, shells found on the machine (zsh, fish, PowerShell, Git Bash, each WSL distribution), running Docker containers and Kubernetes pods. Or type `[user@]host[:port]` and press Enter. Profiles are edited in Settings or in `config.toml`, and can be grouped and coloured.
 
-With command blocks set up, Tessarum remembers the commands that worked and shows the rest of the newest matching one in grey after the cursor; press the Right arrow to take it. Commands that look like they carry a secret are never stored, and a command typed with a leading space is not either.
+### SSH
 
-## Recording a session
+```toml
+[profiles.work]
+kind = "ssh"
+host = "server.example.com"
+user = "ann"
+identity = ["~/.ssh/id_ed25519"]
+forwards = ["8080:localhost:80"]   # local port 8080 reaches port 80 on the server
+jump = "ann@gateway.example.com"   # optional: go through this server first
+forward_agent = false              # true lets the server use your local agent
+```
 
-Choose **Start or stop recording** in the palette. Tessarum writes everything the program prints to a `.cast` file in the `recordings` folder next to the config (asciicast v2, readable only by you), and a red Recording chip stays on the pane until you press Stop. Keys you type are not recorded, so a password typed at a prompt never lands in the file.
+- **Host keys** are checked strictly: a new host shows its fingerprint and asks, a changed key is refused.
+- **Login** with keys, the SSH agent (also the Windows agent and Pageant, or `identity_agent`), keyboard-interactive codes or a password. What you type is not stored.
+- **Ports** button: local, remote and dynamic (SOCKS) forwards.
+- **SFTP** button: browse, download and upload files and folders (interrupted transfers continue), make folders, delete.
+- **Keep working when the connection drops** (`persist`, on for new profiles): the shell runs in tmux or screen on the server, and the tab reconnects by itself into the same session.
+- **tmux control mode** (`tmux = "name"`): every tmux pane becomes a tab.
 
-## AI agents
+### Mosh
+
+Choose the kind **mosh** to keep a session alive across Wi-Fi changes, sleep and lost packets. Tessarum signs in over SSH, starts `mosh-server` there (it must be installed on the server) and talks to it over UDP; no `mosh` program is needed on your machine. Open UDP ports 60000 to 61000 on the server's firewall. Optional: `mosh_server`, `mosh_locale` (default `en_US.UTF-8`).
+
+### Telnet and serial
+
+```toml
+[profiles.switch]
+kind = "telnet"           # everything, passwords included, travels unencrypted
+host = "192.168.1.2"
+port = 23
+
+[profiles.board]
+kind = "serial"
+device = "/dev/ttyUSB0"   # COM3 on Windows, /dev/cu.usbserial-... on macOS
+baud = 115200             # also: data_bits, parity, stop_bits, flow
+```
+
+### File transfer inside the session
+
+`rz` / `sz` (ZMODEM) and `trz` / `tsz` work: received files go to Downloads and are never overwritten; to send, drop files on the window. `trz` / `tsz` also work through tmux and carry plain files, not folders.
+
+## AI
+
+### Explain, Fix and Ask AI
+
+Select a confusing piece of output and press **Explain** or **Fix** next to it: only the selected text is sent, and only when you press the button. **Ask AI** (command palette) turns a few words into a command typed at your prompt, never run for you, or answers a question. It uses an API key from the vault or the environment (Anthropic, OpenAI or OpenRouter), or, without one, a signed-in `claude` program with its tools switched off.
+
+### Agents
 
 Command line AI agents show up by themselves when their program is on `PATH`: in the profile picker under "AI agents" and in the command palette as "Agent: name". An agent opens in the folder of the current pane, in a tab named and coloured after it. Select text in any pane, then run "Send selection to <agent>" from the palette to paste it into that agent (no Enter, so you can add your question).
 
@@ -240,53 +281,9 @@ enabled = false            # hide one
 
 Agents run as ordinary programs with your account's rights; Tessarum adds nothing to what they can do.
 
-## Settings
+### Control from an agent (MCP)
 
-On first run Tessarum writes a commented `config.toml` (in the user config folder under `tessarum/`, mode 0600). Edit it while the app runs: changes apply at once, and a broken edit keeps the last good settings and shows the problem with file, line and column. Your own colour schemes go into the `schemes/` folder next to it (`.toml`, and the scheme files of other terminals). Shortcuts are changed in `[keys]`.
-
-The Settings tab has pages for the look (colour schemes with a system, dark or light mode, a search and a sample of each), the terminal, the window, hotkeys, profiles (default profile, new and edit forms, hosts from `~/.ssh/config`), the vault, plugins, SSH and the raw file. Highlight rules (`[[highlight]]`: a regular expression, a colour, bold) recolour matching text on screen without touching the text. The button next to `+` opens a profile picker: type to filter, or type `[user@]host[:port]` and press Enter to connect over SSH. Quick commands (`[[quick_commands]]`: a name, a one-line command, Enter or not) are sent to a session from the lightbulb button in the pane bar; profiles can be grouped and coloured. Commands from the palette (and bindable in `[keys]`): maximize a pane, type into all panes of a tab, full screen (F11), save the scrollback to a file. The Workspaces page saves and brings back a set of tabs and splits.
-
-## SSH
-
-Add a profile to `config.toml` and pick it from the dropdown menu next to `+`:
-
-```toml
-[profiles.work]
-kind = "ssh"
-host = "server.example.com"
-user = "ann"
-identity = ["~/.ssh/id_ed25519"]
-forwards = ["8080:localhost:80"]   # local port 8080 reaches port 80 on the server
-jump = "ann@gateway.example.com"   # optional: go through this server first
-```
-
-`tessarum --gallery` opens a page with every interface component, for looking at colours and shapes side by side.
-
-Editors can validate and complete `config.toml` with `schema/tessarum.schema.json`.
-
-Hosts in your `~/.ssh/config` are offered too, as `name (.ssh/config)`.
-
-The first connection shows the server's fingerprint and asks; a changed key is refused. Passwords and passphrases are typed into the terminal and never stored. The SFTP button above an SSH pane opens a file panel: browse, download, drop files to upload, make folders, delete. The Ports button opens a window to add local, remote and dynamic forwards. The vault locks itself after 15 idle minutes (`[vault] autolock_minutes`).
-
-## Telnet
-
-For routers and old equipment. Everything, passwords included, travels unencrypted.
-
-```toml
-[profiles.switch]
-kind = "telnet"
-host = "192.168.1.2"
-port = 23            # default
-```
-
-## Serial ports
-
-```toml
-[profiles.board]
-kind = "serial"
-device = "/dev/ttyUSB0"   # COM3 on Windows, /dev/cu.usbserial-... on macOS
-baud = 115200             # also: data_bits, parity, stop_bits, flow
-```
+Off by default (`mcp` in `[features]`). Give an agent `tessarum mcp` as its MCP server and it can list your terminals and read what one shows. Typing into a terminal asks for your yes every time.
 
 ## Vault
 
@@ -299,9 +296,40 @@ host = "server.example.com"
 vault_password = "work"      # entry name; the password never appears in this file
 ```
 
-## Command palette and plugins
+The vault locks itself after 15 idle minutes (`[vault] autolock_minutes`) and can be exported to a copy under its own passphrase.
 
-`Cmd+Shift+P` (`Ctrl+Shift+P`) lists every command, profile and plugin command; type a few letters to narrow it.
+## Settings
+
+On first run Tessarum writes a commented `config.toml` (in the user config folder under `tessarum/`, mode 0600). Edit it while the app runs: changes apply at once, and a broken edit keeps the last good settings and shows the file, line and column. Editors can validate it with [`schema/tessarum.schema.json`](schema/tessarum.schema.json).
+
+The Settings tab (Cmd+, or Ctrl+Shift+,) has a search box and pages for everything in that file:
+
+- **Look:** 42 colour schemes and your own in `schemes/` (also the scheme files of other terminals), separate light and dark schemes that follow the system, transparency, blur (macOS, KDE Wayland), a background picture.
+- **Language:** English, Russian, Ukrainian.
+- **Hotkeys:** click a shortcut and press the new keys.
+- **Window:** tab position and width, status bar.
+
+**Several machines:** set `sync_folder` to a folder that a sync service keeps in step, then use **Sync: send** and **Sync: get** in the palette. Settings, colour schemes and the encrypted vault travel; incoming settings are checked first and the old file is backed up. Tessarum talks to no server for this.
+
+**Moving from another terminal:** `tessarum --import path/to/config.yaml` adds its profiles and shortcuts to yours. Passwords are not copied.
+
+## Extra features and plugins
+
+Switched off until you turn them on in Settings, Plugins (`[features]`):
+
+| Name | What it does |
+|---|---|
+| `confirm_close` | asks before closing a tab or pane |
+| `keep_scrollback` | keeps history when a program asks to erase it |
+| `auto_sudo` | types the vault entry `sudo` when sudo asks |
+| `one_time_codes` | types a one-time code from the vault entry `totp:<profile>` |
+| `server_load` | CPU, memory, disk and load of a Linux server in the status bar |
+| `backups` | dated copies of the settings file before each save |
+| `mcp` | control from an agent (see above) |
+
+### Plugins
+
+Plugins add commands to the palette (Cmd+Shift+P, Ctrl+Shift+P).
 
 A plugin is a folder in the `plugins` directory (next to `config.toml`) with `plugin.toml` and a WebAssembly file:
 
@@ -320,37 +348,45 @@ allow = ["notify"]           # terminal.write lets it type into the terminal
 
 Plugins run in a sandbox: no files, network or processes, 16 MB of memory, and a limit on work per call. The interface (exports `memory`, `alloc`, `init`, `on_command`; imports `register_command`, `log`, `send_text`, `notify` from the module `tessarum`) is described in `crates/term-plugin/src/lib.rs`.
 
-## Moving from another terminal
-
-`tessarum --import path/to/config.yaml` adds the profiles and shortcuts of another terminal's YAML config to yours. Passwords are not copied: put them in the vault (Settings, Vault) and refer to them with `vault_password`.
-
-## Layout
-
-Core, modules, plugins on one API (`term-api`): `term-core` (sessions, emulator, local shell) · `term-ui` (widget, keymap, panes) · `term-config` (settings and agents) · `term-api` (transport and module interfaces) · `term-ssh`, `term-sftp`, `term-serial`, `term-telnet`, `term-zmodem`, `term-vault`, `term-aigate` · `term-plugin` (WASM) · `app`. Dependencies point down only.
-
 ## Speed
 
-Measured on the emulator and shell side only (no window), release build, Linux:
-`cargo test --release -p term-core --test perf -- --ignored --nocapture`.
+Output through a whole session (no window), release build, a 6-core Linux server that was busy with other work, data arriving 1 KB at a time as from a macOS pseudo-terminal:
 
-| What | Result |
+| Output | MB/s |
 |---|---|
-| 100 MB of text through the emulator (`yes \| head -c 100000000`) | 3.0 s |
-| Key press to the echoed character on the screen model | 0.5 ms average, 3.2 ms worst |
-| Plain text, no scrolling, through the emulator | about 300 MB/s (100 before) |
-| Scrolling lines of text, history of 1,000-100,000 lines | 220-280 MB/s (55 before) |
-| Very short lines (a number per line) with a full 100,000-line history | 115-155 MB/s (30 before) |
-| One fresh session | 0.7 MB more than nothing |
-| 100,000 lines of scrollback, 120 columns, short lines (a number each) | about 30 MB (280 before), also after long lines; plain text lines take 2 bytes a character |
-| The same, every line filling the width | about 280 MB: lines keep only the cells that hold something |
+| Plain ASCII | 360-490 |
+| Unicode text | 130-150 |
+| Numbered lines (`seq`) | 105-120 |
+| 16 colours | about 60 |
+| True colour | about 60 |
 
-To compare terminals, run `cargo xtask throughput` inside each one: it prints five 64 MB streams (plain text, colours, true colour, Unicode, `seq`) and reports MB/s for each, the median of three runs.
+Coloured output is the slowest and the next thing to work on. There is no published comparison with other terminals; to make your own, run `cargo xtask throughput` inside each one. `TESSARUM_STATS=1` shows where the time of receiving goes.
 
-Also measured in a real window on a virtual screen: the window shows 0.5 s after the start, the first shell starts 0.23 s after the start, and drawing one frame of the grid takes 0.07 ms of our own code. Not measured: a comparison with other terminals, and drawing on a real graphics card. A full 100,000 line history is memory hungry; lower `scrollback` in Settings to trade history for memory.
+Earlier measurements: key press to the echoed character on the screen model 0.5 ms on average; window shown 0.5 s after start on a virtual screen; 100,000 short lines of scrollback take about 30 MB, full-width coloured lines much more (up to about 280 MB at 120 columns). Lower `scrollback` to save memory.
 
-## Releases
+```sh
+cargo test --release -p term-core --test perf -- --ignored --nocapture
+```
 
-On Linux, `cargo xtask deb` writes `dist/tessarum_<version>_<arch>.deb`. The `Release` workflow builds Windows and Linux (x86_64) and macOS (Apple silicon), runs the tests on each, and publishes the files with checksums as a GitHub release. Run it from the Actions tab with a version, or push a tag such as `v0.1.0`. The newest release is marked Latest.
+## Project
+
+Core, modules, plugins on one API (`term-api`). Dependencies point down only.
+
+| Crate | What is in it |
+|---|---|
+| `app` | the window and settings |
+| `term-ui` | terminal widget, keymap, panes |
+| `term-core`, `term-engine` | sessions, local shell, the emulator and screen model |
+| `term-config` | settings, schemes, agents |
+| `term-api` | transport and module interfaces |
+| `term-ssh`, `term-sftp`, `term-mosh`, `term-telnet`, `term-serial` | connections |
+| `term-zmodem`, `term-trzsz`, `term-tmux` | protocols inside a session |
+| `term-vault`, `term-aigate`, `term-mcp`, `term-plugin`, `term-update` | vault, key gate, MCP, WASM plugins, update checks |
+| `xtask` | build helpers |
+
+**Developer extras:** `tessarum --gallery` shows every interface component; `tessarum --schema` prints the config schema. The pictures above are drawn by the real interface code without a display: `GALLERY_OUT=assets/readme cargo test -p tessarum -- --ignored pictures_for_the_readme picture_of_the_window`.
+
+**Releases:** the `Release` workflow builds, tests and publishes files with checksums. Run it from the Actions tab with a version, or push a tag such as `v0.2.0`.
 
 ## License
 
