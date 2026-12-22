@@ -60,7 +60,7 @@ Coding agents in one click, on your machine or on a server, with your key never 
 <td valign="top">
 
 ### Secure by default
-An encrypted vault, paste guard, program clipboard writes off, host key checks, sandboxed plugins. `unsafe` code is denied, with one small macOS window module as the exception.
+An encrypted vault, paste guard, program clipboard writes off, host key checks, sandboxed plugins. `unsafe` code is denied, except in a small macOS window module and two spots in the emulator core.
 
 </td>
 <td valign="top">
