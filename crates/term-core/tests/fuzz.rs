@@ -77,6 +77,8 @@ fn the_transfer_detectors_survive_soup() {
     }
 }
 
+// The soup is made by `/bin/sh`, which Windows does not have.
+#[cfg(unix)]
 #[test]
 fn a_session_survives_soup_with_pictures_in_it() {
     use std::time::{Duration, Instant};
