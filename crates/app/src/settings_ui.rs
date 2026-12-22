@@ -1192,7 +1192,7 @@ pub fn view<'a>(
     container(row![
         sidebar,
         kit::vline(),
-        container(body).width(Fill).height(Fill).center_x(Fill)
+        container(body).width(Fill).height(Fill)
     ])
     .width(Fill)
     .height(Fill)

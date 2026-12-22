@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Settings pages start beside the side bar instead of floating in the middle of a wide window.
+
 - X11 forwarding: windows of graphical programs on an SSH server appear on your computer (`forward_x11 = true`, or the switch on a profile's Advanced tab). Needs an X server here (XQuartz on macOS). The server gets a made-up display key; the real one never leaves your computer. Tested against the test SSH server, not yet with a real X server.
 - Read aloud (Settings, Plugins, off by default): a Read button by selected text and palette commands speak it with the system's own voice. Escape stops it.
 - Settings, Plugins lists only what can be switched on and off. The "Built in" entries and the switches of features that do not exist yet are gone.
