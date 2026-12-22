@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Find in all tabs (palette, Ctrl/Cmd+Shift+P): the matching lines of every pane in one list; a click goes there with the words marked.
 - A saved command can have blanks: `docker logs --tail {?lines} {?container}` asks for them, shows the command as it will be typed, and runs it once all are filled.
 - Fixed: while the question about a command on a production server was open, typed keys still reached the terminal.
 - An SSH profile can have a line that is typed once connected, such as `cd /var/www` or `sudo -i` (profile, General). In a session kept on the server it runs when the session is made, not on every reconnect.

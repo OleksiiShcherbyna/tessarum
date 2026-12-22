@@ -395,6 +395,10 @@ enum Msg {
     QuickValue(usize, String),
     QuickSubmit,
     QuickCancel,
+    /// The words to find in all tabs.
+    EverywhereInput(String),
+    /// Go to a found line, by its place in the list.
+    EverywhereGo(usize),
     NewTabProfile(String),
     PickerInput(String),
     PickerSubmit,
@@ -941,6 +945,8 @@ struct App {
     quick_menu: Option<PaneId>,
     /// A saved command waiting for its blanks.
     quick_form: Option<QuickForm>,
+    /// The box that looks through every tab.
+    everywhere: Option<find_all::Everywhere>,
     plugins: Vec<term_plugin::Plugin>,
     vault: Option<term_vault::Vault>,
     unlock: Option<Unlock>,
@@ -1126,6 +1132,7 @@ impl App {
             fullscreen: false,
             quick_menu: None,
             quick_form: None,
+            everywhere: None,
             plugins: Vec::new(),
             vault: None,
             unlock: None,
@@ -2078,6 +2085,7 @@ impl App {
             || self.danger.is_some()
             || self.welcome.is_some()
             || self.quick_form.is_some()
+            || self.everywhere.is_some()
             || self.settings_active
     }
 
@@ -2984,6 +2992,8 @@ impl App {
                 }
             }
             Msg::QuickCancel => self.quick_form = None,
+            Msg::EverywhereInput(q) => self.find_everywhere(q),
+            Msg::EverywhereGo(i) => self.go_to_hit(i),
             Msg::TabAction(i, action) => {
                 self.tab_menu = None;
                 return self.tab_action(i, action);
@@ -3147,6 +3157,7 @@ impl App {
                     let _ = m.reply.send(Err("the person declined".to_string()));
                 } else {
                     let closed = self.quick_form.take().is_some()
+                        || self.everywhere.take().is_some()
                         || self.pending_close.take().is_some()
                         || self.pending_paste.take().is_some()
                         || self.unlock.take().is_some()
@@ -4281,6 +4292,11 @@ impl App {
             });
         }
         items.push(palette::Item {
+            title: crate::i18n::tr("Find in all tabs").to_string(),
+            hint: "find.all".into(),
+            action: palette::Action::FindEverywhere,
+        });
+        items.push(palette::Item {
             title: "Ask AI for a command".into(),
             hint: "ai.ask".into(),
             action: palette::Action::AskAi,
@@ -4371,6 +4387,7 @@ impl App {
                 self.send_to_agent(agent);
                 Task::none()
             }
+            palette::Action::FindEverywhere => self.open_everywhere(),
             palette::Action::AskAi => self.open_ask(false),
             palette::Action::AskAiQuestion => self.open_ask(true),
             palette::Action::Welcome => {
@@ -6049,6 +6066,9 @@ impl App {
                 Msg::Welcome,
             );
             layers.push(modal(crate::tokens::vscroll(card), 520.0));
+        }
+        if let Some(found) = &self.everywhere {
+            layers.push(self.everywhere_box(found));
         }
         if let Some(f) = &self.quick_form {
             layers.push(quick_dialog(f));
@@ -8901,12 +8921,15 @@ fn config_events(w: &ConfigWatch) -> impl iced::futures::Stream<Item = Msg> + us
     })
 }
 
+#[path = "find_all.rs"]
+mod find_all;
+
 #[cfg(test)]
 #[path = "pictures.rs"]
 mod pictures;
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     #[test]
     fn tabs_narrow_to_leave_room_for_the_buttons() {
         assert_eq!(tab_width_for(1400.0, 3), TAB_WIDTH);
@@ -9229,7 +9252,7 @@ mod tests {
     }
 
     /// Puts a screen that shows `script` into `pane`, sized for the rectangle it will fill.
-    fn show(app: &mut App, pane: PaneId, size: (u16, u16), script: &str) {
+    pub(in crate::app) fn show(app: &mut App, pane: PaneId, size: (u16, u16), script: &str) {
         let scheme = app.settings.scheme_for("shell").clone();
         let config = SessionConfig {
             cols: size.0,

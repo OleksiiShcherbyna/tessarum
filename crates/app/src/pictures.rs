@@ -143,6 +143,16 @@ fn scenes() -> Vec<Scene> {
                 values: vec!["50".into(), String::new()],
             });
         }),
+        ("find-all", |app, pane| {
+            app.everywhere = Some(find_all::Everywhere {
+                query: "error".into(),
+                more: false,
+                hits: ["error: disk is full", "nginx: [error] 2026/12/22 connect() failed (111: Connection refused) while connecting to upstream, client: 10.0.0.1, server: example.com"]
+                    .into_iter()
+                    .map(|t| find_all::Hit { pane, line: 0, tab: "production database".into(), text: t.into() })
+                    .collect(),
+            });
+        }),
         ("welcome", |app, _| app.welcome = Some(String::new())),
         ("unlock", |app, _| {
             app.unlock = Some(Unlock {

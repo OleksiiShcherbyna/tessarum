@@ -19,6 +19,8 @@ pub enum Action {
     ServerCheck,
     /// Run the saved command with this number in the pane in front.
     Quick(usize),
+    /// Look for words in every tab.
+    FindEverywhere,
     ReadAloud,
     StopReading,
     AiExplain,
