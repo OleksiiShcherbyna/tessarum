@@ -350,17 +350,19 @@ Plugins run in a sandbox: no files, network or processes, 16 MB of memory, and a
 
 ## Speed
 
-Output through a whole session (no window), release build, a 6-core Linux server that was busy with other work, data arriving 1 KB at a time as from a macOS pseudo-terminal:
+How fast a terminal takes a stream of output, in MB/s (more is better). MacBook Air (Apple M4, 16 GB, macOS 15.8, on battery), release builds, 22 December 2026:
 
-| Output | MB/s |
-|---|---|
-| Plain ASCII | 360-490 |
-| Unicode text | 130-150 |
-| Numbered lines (`seq`) | 105-120 |
-| 16 colours | about 60 |
-| True colour | about 60 |
+| Output | Tessarum | Ghostty 1.4.0 |
+|---|---|---|
+| Plain ASCII | 408 | 401 |
+| 16 colours | 333 | 309 |
+| True colour | 352 | 187 |
+| Unicode (Cyrillic, CJK, box drawing) | 431 | 414 |
+| Numbered lines (`seq`) | 264 | 159 |
 
-Coloured output is the slowest and the next thing to work on. There is no published comparison with other terminals; to make your own, run `cargo xtask throughput` inside each one. `TESSARUM_STATS=1` shows where the time of receiving goes.
+The streams are those of `cargo xtask throughput`, 64 MB each, median of three runs, three passes alternating between the two terminals. Unlike that command, each run here ends by asking for the cursor position, so the time counts until everything is read by the terminal and not only until it is written. The windows were close in size but not equal (Tessarum 230x60, Ghostty 209x61), each terminal ran with a separate copy of its settings and was in front. The differences of a few percent (ASCII, Unicode) are about a tie, and another machine can give other figures. This measures taking in output only, not key latency or drawing.
+
+`TESSARUM_STATS=1` shows where the time of receiving goes. Linux and Windows have not been measured since the latest speed work.
 
 Earlier measurements: key press to the echoed character on the screen model 0.5 ms on average; window shown 0.5 s after start on a virtual screen; 100,000 short lines of scrollback take about 30 MB, full-width coloured lines much more (up to about 280 MB at 120 columns). Lower `scrollback` to save memory.
 
