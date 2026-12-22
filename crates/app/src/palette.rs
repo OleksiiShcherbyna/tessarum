@@ -13,6 +13,8 @@ pub enum Action {
     AgentHere(String),
     /// An agent in its own copy of the project: the agent's id.
     AgentCopy(String),
+    /// The agent that does a task on the server, one command at a time.
+    ServerAgent,
     AskAi,
     AskAiQuestion,
     Welcome,

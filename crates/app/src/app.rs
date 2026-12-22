@@ -317,6 +317,9 @@ enum Msg {
     Welcome(crate::welcome::Act),
     /// Collect the state of the server of a pane and have the model read it.
     ServerCheck(PaneId),
+    /// A task on a server, step by step.
+    ServerAgentOpen(PaneId),
+    ServerAgent(server_agent::Msg2),
     ServerChecked(PaneId, Result<String, String>),
     /// Open all servers of a group in one tab.
     OpenGroup(String),
@@ -917,6 +920,7 @@ struct App {
     quick_menu: Option<PaneId>,
     /// A saved command waiting for its blanks.
     quick_form: Option<QuickForm>,
+    server_agent: Option<server_agent::Run>,
     /// The window is not in front: what happens is said through the system.
     away: bool,
     /// When each pane last had a notification, so that one cannot flood the screen.
@@ -1111,6 +1115,7 @@ impl App {
             fullscreen: false,
             quick_menu: None,
             quick_form: None,
+            server_agent: None,
             away: false,
             told: HashMap::new(),
             #[cfg(test)]
@@ -1571,6 +1576,48 @@ impl App {
     fn active_cwd(&self) -> Option<PathBuf> {
         let id = self.workspace.active_pane()?;
         self.panes.get(&id)?.session.cwd()
+    }
+
+    /// Who answers questions: the provider named in the settings or the first with a key (in the
+    /// vault, else in the environment), else a signed-in Claude Code or Codex.
+    fn who_answers(&self) -> Option<Who> {
+        let chosen = self.settings.config.ask_ai.provider.clone();
+        let providers = || {
+            crate::ai_ask::PROVIDERS
+                .iter()
+                .filter(|id| chosen == "auto" || chosen == **id)
+        };
+        let found = providers().find_map(|id| {
+            self.vault
+                .as_ref()
+                .and_then(|v| v.get(&term_config::ai_vault_entry(id)))
+                .map(|k| (*id, k.to_string()))
+        });
+        let found = found.or_else(|| {
+            providers().find_map(|id| {
+                let env = term_config::provider(id)?.key_env;
+                std::env::var(env)
+                    .ok()
+                    .filter(|k| !k.trim().is_empty())
+                    .map(|k| (*id, k))
+            })
+        });
+        match found {
+            // A model named for another provider would fail; only use it for the chosen one.
+            Some((id, key)) => Some(Who::Key {
+                id,
+                key,
+                model: if chosen == "auto" {
+                    String::new()
+                } else {
+                    self.settings.config.ask_ai.model.clone()
+                },
+            }),
+            // No key, but Claude Code or Codex is installed: use its sign-in (a subscription).
+            None => crate::ai_ask::Cli::for_provider(&chosen)
+                .iter()
+                .find_map(|c| Some(Who::Cli(*c, cli_program(*c, &self.settings.agents)?))),
+        }
     }
 
     /// The folder of the pane in front, when it is on this computer and under git.
@@ -2074,6 +2121,7 @@ impl App {
             || self.danger.is_some()
             || self.welcome.is_some()
             || self.quick_form.is_some()
+            || self.server_agent.is_some()
             || self.everywhere.is_some()
             || self.settings_active
     }
@@ -2497,6 +2545,8 @@ impl App {
                 };
             }
             Msg::Welcome(act) => return self.on_welcome(act),
+            Msg::ServerAgentOpen(pane) => return self.open_server_agent(pane),
+            Msg::ServerAgent(m) => return self.on_server_agent(m),
             Msg::ServerCheck(pane) => {
                 let Some(t) = self.ssh_transport(pane) else {
                     self.notice = Some(
@@ -2631,51 +2681,7 @@ impl App {
                 {
                     card.context = crate::redact::redact(&context);
                 }
-                let chosen = self.settings.config.ask_ai.provider.clone();
-                let model = self.settings.config.ask_ai.model.clone();
-                // The provider named in the settings, or else the first one with a key.
-                let found = crate::ai_ask::PROVIDERS
-                    .iter()
-                    .filter(|id| chosen == "auto" || chosen == **id)
-                    .find_map(|id| {
-                        self.vault
-                            .as_ref()
-                            .and_then(|v| v.get(&term_config::ai_vault_entry(id)))
-                            .map(|k| (*id, k.to_string()))
-                    });
-                // Not in the vault: the key may be set in the environment of this program.
-                let found = found.or_else(|| {
-                    crate::ai_ask::PROVIDERS
-                        .iter()
-                        .filter(|id| chosen == "auto" || chosen == **id)
-                        .find_map(|id| {
-                            let env = term_config::provider(id)?.key_env;
-                            std::env::var(env)
-                                .ok()
-                                .filter(|k| !k.trim().is_empty())
-                                .map(|k| (*id, k))
-                        })
-                });
-                if found.is_none()
-                    && let Some((cli, program)) = crate::ai_ask::Cli::for_provider(&chosen)
-                        .iter()
-                        .find_map(|c| Some((*c, cli_program(*c, &self.settings.agents)?)))
-                {
-                    // No key, but Claude Code or Codex is installed: use its sign-in (a
-                    // subscription).
-                    if let Some(a) = &mut self.ask_ai {
-                        a.busy = true;
-                    }
-                    let machine = self.machine_of(pane);
-                    return Task::perform(
-                        async move {
-                            let machine = machine.await;
-                            crate::ai_ask::ask_cli(cli, program, question, machine, prompt).await
-                        },
-                        move |r| Msg::AskAnswer(pane, question, from_screen, r),
-                    );
-                }
-                let Some((id, key)) = found else {
+                let Some(who) = self.who_answers() else {
                     let asked = self.ask_ai.take();
                     self.ai_answer = None;
                     if self.vault.is_none() && self.vault_exists() && from_screen {
@@ -2705,12 +2711,6 @@ impl App {
                     );
                     return Task::none();
                 };
-                // A model named for another provider would fail; only use it for the chosen one.
-                let model = if chosen == "auto" {
-                    String::new()
-                } else {
-                    model
-                };
                 if let Some(a) = &mut self.ask_ai {
                     a.busy = true;
                 }
@@ -2718,7 +2718,7 @@ impl App {
                 return Task::perform(
                     async move {
                         let machine = machine.await;
-                        crate::ai_ask::ask(id, model, question, key, machine, prompt).await
+                        who.ask(question.into(), machine, prompt).await
                     },
                     move |r| Msg::AskAnswer(pane, question, from_screen, r),
                 );
@@ -3217,7 +3217,8 @@ impl App {
                 if let Some(m) = self.pending_mcp.take() {
                     let _ = m.reply.send(Err("the person declined".to_string()));
                 } else {
-                    let closed = self.quick_form.take().is_some()
+                    let closed = self.server_agent.take().is_some()
+                        || self.quick_form.take().is_some()
                         || self.everywhere.take().is_some()
                         || self.pending_close.take().is_some()
                         || self.pending_paste.take().is_some()
@@ -4387,6 +4388,11 @@ impl App {
             hint: "server.check".into(),
             action: palette::Action::ServerCheck,
         });
+        items.push(palette::Item {
+            title: crate::i18n::tr("Server: agent that does a task step by step").to_string(),
+            hint: "server.agent".into(),
+            action: palette::Action::ServerAgent,
+        });
         // The command itself is the hint, so typing part of it finds it too.
         for (i, q) in self.settings.config.quick_commands.iter().enumerate() {
             items.push(palette::Item {
@@ -4485,6 +4491,10 @@ impl App {
                 self.welcome = Some(String::new());
                 Task::none()
             }
+            palette::Action::ServerAgent => match self.workspace.active_pane() {
+                Some(pane) => self.update(Msg::ServerAgentOpen(pane)),
+                None => Task::none(),
+            },
             palette::Action::ServerCheck => match self.workspace.active_pane() {
                 Some(pane) => self.update(Msg::ServerCheck(pane)),
                 None => Task::none(),
@@ -6112,6 +6122,9 @@ impl App {
         if let Some(f) = &self.quick_form {
             layers.push(quick_dialog(f));
         }
+        if let Some(run) = &self.server_agent {
+            layers.push(self.server_agent_box(run));
+        }
         if let Some(d) = &self.danger {
             layers.push(danger_dialog(d));
         }
@@ -7452,6 +7465,20 @@ impl App {
             r = r.push(
                 button(
                     Row::new()
+                        .push(icon(Icon::Terminal, 11.0))
+                        .push(word("Agent"))
+                        .spacing(6)
+                        .align_y(iced::Center),
+                )
+                .padding([3, 10])
+                .style(flat(fg))
+                .on_press(Msg::ServerAgentOpen(id)),
+            );
+        }
+        if p.kind == "ssh" && !p.ended {
+            r = r.push(
+                button(
+                    Row::new()
                         .push(icon(Icon::Agent, 11.0))
                         .push(word("Check server"))
                         .spacing(6)
@@ -8733,6 +8760,34 @@ const AI_AGENTS: &str = "AI agents";
 /// Shells and containers found here.
 const ON_THIS_COMPUTER: &str = "On this computer";
 
+/// Who answers a question to a model.
+enum Who {
+    Cli(crate::ai_ask::Cli, PathBuf),
+    Key {
+        id: &'static str,
+        key: String,
+        model: String,
+    },
+}
+
+impl Who {
+    async fn ask(
+        self,
+        mode: crate::ai_ask::Mode,
+        machine: String,
+        prompt: String,
+    ) -> Result<String, String> {
+        match self {
+            Who::Cli(cli, program) => {
+                crate::ai_ask::ask_cli(cli, program, mode, machine, prompt).await
+            }
+            Who::Key { id, key, model } => {
+                crate::ai_ask::ask(id, model, mode, key, machine, prompt).await
+            }
+        }
+    }
+}
+
 /// A saved command with blanks, and what is being written into them.
 struct QuickForm {
     pane: PaneId,
@@ -8985,6 +9040,9 @@ fn config_events(w: &ConfigWatch) -> impl iced::futures::Stream<Item = Msg> + us
 
 #[path = "find_all.rs"]
 mod find_all;
+
+#[path = "server_agent.rs"]
+mod server_agent;
 
 #[cfg(test)]
 #[path = "pictures.rs"]

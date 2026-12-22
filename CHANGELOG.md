@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- An agent on the server (the Agent button above an SSH pane, or the palette): write a task, and the model proposes one command at a time. Each runs only when you press the button, on a channel of its own, and what it printed goes back to the model with secrets blanked out. Commands that delete, stop or restart are marked.
 - Security keys (YubiKey and other FIDO2 keys) work through the SSH agent: add the key with `ssh-add`. A key file of such a key now says so instead of failing without a word.
 - SSH certificates. A key file with a certificate beside it (`id_ed25519-cert.pub`) and certificates held by the SSH agent sign you in. A server that shows a certificate signed by an authority from an `@cert-authority` line of `known_hosts` is trusted without asking.
 - An agent can work in its own copy of a project (palette, "Agent in its own copy of the project"): a git worktree beside the repository on a new branch, so two agents do not write over each other. Nothing is removed for you; `git worktree remove` when you are done.

@@ -162,6 +162,22 @@ fn scenes() -> Vec<Scene> {
                     .collect(),
             });
         }),
+        ("server-agent", |app, pane| {
+            app.server_agent = Some(server_agent::Run {
+                pane,
+                task: "find out why the site does not open".into(),
+                words: String::new(),
+                steps: vec![server_agent::Step {
+                    command: "systemctl is-active nginx".into(),
+                    outcome: server_agent::Outcome::Printed("inactive\n[exit 3]\n".into()),
+                }],
+                state: server_agent::State::Proposed {
+                    say: "Nginx is not running. Starting it should bring the site back.".into(),
+                    command: "sudo -n systemctl restart nginx && systemctl is-active nginx".into(),
+                },
+                waiting: 1,
+            });
+        }),
         ("welcome", |app, _| app.welcome = Some(String::new())),
         ("unlock", |app, _| {
             app.unlock = Some(Unlock {
