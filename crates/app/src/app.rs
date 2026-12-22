@@ -92,6 +92,7 @@ fn strip_lead() -> f32 {
     traffic_lights() + 30.0
 }
 /// Commands for trying the menu of saved commands: name and what is typed. All only read.
+#[cfg(not(test))]
 const SAMPLE_COMMANDS: [(&str, &str); 20] = [
     ("Disk space", "df -h"),
     ("Memory", "free -h"),
