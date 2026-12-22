@@ -663,6 +663,8 @@ enum AnimKey {
     Divider(usize),
     Picker,
     Sidebar,
+    /// How far the panes have moved aside for the pinned side bar.
+    Dock,
 }
 
 /// Width of a tab in the horizontal strip.
@@ -1919,6 +1921,8 @@ impl App {
                 0.0
             },
         );
+        self.anim
+            .aim(AnimKey::Dock, if self.sidebar_pinned { 1.0 } else { 0.0 });
         task
     }
 
@@ -5501,12 +5505,30 @@ impl App {
             }
             _ => responsive(move |size| self.panes_view(size)).into(),
         };
-        let panes: Element<'_, Msg> = if self.sidebar_pinned {
-            container(panes)
-                .padding(iced::Padding::ZERO.left(SIDEBAR_W))
-                .width(Fill)
-                .height(Fill)
-                .into()
+        // Pinning gives the panes their new width at once and only slides them there: a size
+        // that changed with every frame would have the programs in them redraw all the way.
+        let shift = SIDEBAR_W * self.anim.get(AnimKey::Dock);
+        let panes: Element<'_, Msg> = if self.sidebar_pinned || shift > 0.0 {
+            let ground = look.bg;
+            let filled = move |_: &Theme| container::Style {
+                background: Some(Background::Color(ground)),
+                ..container::Style::default()
+            };
+            // The settings simply take what is left; the panes keep one width while they slide.
+            let settings = self.settings_page.is_some() && self.settings_active;
+            let (width, rest) = if settings {
+                (Fill, Length::Shrink)
+            } else {
+                (Length::Fixed(self.area().w), Fill)
+            };
+            row![
+                container(text("")).width(shift).height(Fill).style(filled),
+                container(panes).width(width).height(Fill),
+                container(text("")).width(rest).height(Fill).style(filled),
+            ]
+            .width(Fill)
+            .height(Fill)
+            .into()
         } else {
             panes
         };
