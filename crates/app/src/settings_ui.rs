@@ -161,6 +161,7 @@ pub enum Msg {
     ProfileField(crate::profile_form::Key, String),
     ProfileSave,
     ProfileAgent(bool),
+    ProfileX11(bool),
     ProfilePersist(bool),
     ProfileTab(bool),
     /// Window opacity, in percent.
@@ -381,6 +382,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         | Msg::ProfileField(..)
         | Msg::ProfileSave
         | Msg::ProfileAgent(_)
+        | Msg::ProfileX11(_)
         | Msg::ProfilePersist(_)
         | Msg::ProfileTab(_)
         | Msg::ProfileDelete
@@ -730,7 +732,7 @@ fn shown_autolock(minutes: u32) -> String {
 /// A switch: a quiet track with a grey knob when off, the accent with a white knob when on.
 /// The extra features of the Plugins page: title, what it does, and the id of its switch under
 /// `[features]`. What is always there is not listed: there is nothing to turn on.
-const CATALOG: [(&str, &str, &str); 7] = [
+const CATALOG: [(&str, &str, &str); 8] = [
     (
         "Server load",
         "Load, CPU, memory and disk of the SSH server in the status bar. Linux servers only.",
@@ -765,6 +767,11 @@ const CATALOG: [(&str, &str, &str); 7] = [
         "Control from agents (MCP)",
         "An agent can list and read terminals; typing needs your yes each time. Add the command tessarum mcp to the agent as an MCP server.",
         "mcp",
+    ),
+    (
+        "Read aloud",
+        "A Read button by selected text, and a palette command, speak it with the system's voice. Nothing leaves the computer.",
+        "read_aloud",
     ),
 ];
 
@@ -1311,6 +1318,16 @@ fn profile_editor<'a>(
             crate::i18n::tr("Use the SSH agent"),
             "",
             toggler(form.agent).on_toggle(Msg::ProfileAgent),
+        ));
+    }
+    if form.kind == "ssh" && form.advanced {
+        col = col.push(setting(
+            fg,
+            crate::i18n::tr("X11 forwarding"),
+            crate::i18n::tr(
+                "Shows windows of graphical programs from the server. Needs an X server on this computer (XQuartz on macOS). Only for servers you trust.",
+            ),
+            toggler(form.x11).on_toggle(Msg::ProfileX11),
         ));
     }
     if let Some(e) = &form.error {

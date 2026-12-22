@@ -18,6 +18,7 @@ use zeroize::Zeroizing;
 use crate::forward::{Forward, Kind};
 use crate::hosts::{HostStore, Verdict, fingerprint};
 use crate::prompt::{Fed, LineReader};
+use crate::x11::{self, Forwarding, X11};
 
 /// A byte stream carrying the SFTP service of the server, for `term-sftp`.
 pub type SftpStream = russh::ChannelStream<client::Msg>;
@@ -56,6 +57,9 @@ pub struct Target {
     /// Let the server use your agent while you are connected (`ssh -A`). Off by default: the
     /// server's administrators can then sign in as you elsewhere for as long as you are connected.
     pub forward_agent: bool,
+    /// Show windows of the server's graphical programs on this display (`ssh -X`). Off by
+    /// default: administrators of the server could reach the display meanwhile.
+    pub x11: Option<X11>,
     /// Local ports to forward once connected.
     pub forwards: Vec<Forward>,
     /// A password to use without asking (from the vault).
@@ -176,6 +180,8 @@ struct Client {
     port: u16,
     /// Agent forwarding is on: where the local agent is (`None` inside means the default one).
     forward_agent: Option<Option<PathBuf>>,
+    /// X11 forwarding is set up: where window connections go.
+    x11: Option<Arc<Forwarding>>,
 }
 
 /// Connects the server's agent channel to the local agent and copies bytes both ways until one
@@ -211,6 +217,25 @@ async fn pump_agent(stream: russh::ChannelStream<client::Msg>, socket: Option<Pa
 
 impl Handler for Client {
     type Error = russh::Error;
+
+    async fn server_channel_open_x11(
+        &mut self,
+        channel: russh::Channel<client::Msg>,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: russh::client::ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        // As with the agent: refused unless the profile asked for it.
+        match &self.x11 {
+            Some(forwarding) => {
+                reply.accept().await;
+                tokio::spawn(x11::pump(channel.into_stream(), Arc::clone(forwarding)));
+            }
+            None => drop(reply),
+        }
+        Ok(())
+    }
 
     async fn server_channel_open_agent_forward(
         &mut self,
@@ -814,7 +839,11 @@ async fn open_sftp(session: &client::Handle<Client>) -> Result<SftpStream, Strin
     Ok(channel.into_stream())
 }
 
-type Opened = (client::Handle<Client>, Vec<client::Handle<Client>>);
+type Opened = (
+    client::Handle<Client>,
+    Vec<client::Handle<Client>>,
+    Option<Arc<Forwarding>>,
+);
 
 /// Connects to the target (through its jump hosts, if any) and signs in. Also returns the
 /// sessions of the jump hosts, which must stay open while the connection is used.
@@ -831,13 +860,25 @@ fn open_session<'a>(
             host: target.host.clone(),
             port: target.port,
             forward_agent: target.forward_agent.then(|| target.identity_agent.clone()),
+            x11: match &target.x11 {
+                Some(x) => match x.prepare() {
+                    Ok(f) => Some(Arc::new(f)),
+                    Err(why) => {
+                        // The shell is still wanted.
+                        io.note(&format!("X11 forwarding is off: {why}."));
+                        None
+                    }
+                },
+                None => None,
+            },
         };
+        let x11 = handler.x11.clone();
         let (mut session, jumps) = if let Some(jump) = &target.jump {
             io.note(&format!(
                 "Going through {}@{}:{} ...",
                 jump.user, jump.host, jump.port
             ));
-            let (via, mut jumps) = open_session(io, jump, store, config).await?;
+            let (via, mut jumps, _) = open_session(io, jump, store, config).await?;
             let channel = via
                 .channel_open_direct_tcpip(
                     target.host.clone(),
@@ -901,7 +942,7 @@ fn open_session<'a>(
                 target.host, target.port
             ));
         }
-        Ok((session, jumps))
+        Ok((session, jumps, x11))
     })
 }
 
@@ -941,7 +982,7 @@ async fn run(
         ..client::Config::default()
     });
     // Held for as long as the connection lives: the tunnel runs through these.
-    let (session, _jumps) = open_session(&io, &target, &store, &config).await?;
+    let (session, _jumps, x11) = open_session(&io, &target, &store, &config).await?;
 
     let session = Arc::new(session);
     for f in &target.forwards {
@@ -964,6 +1005,12 @@ async fn run(
         )
         .await
         .map_err(|e| e.to_string())?;
+    if let Some(x) = &x11 {
+        // Also refusable: without it the server sets no DISPLAY.
+        let _ = channel
+            .request_x11(false, false, x11::PROTOCOL, x11::hex(&x.fake), x.screen)
+            .await;
+    }
     if target.forward_agent {
         // The server may refuse; the shell still works, just without the agent.
         let _ = channel.agent_forward(false).await;

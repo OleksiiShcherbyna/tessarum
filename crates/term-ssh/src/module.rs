@@ -8,6 +8,7 @@ use term_api::{Error, Module, OpenRequest, ProfileKind, Registry, Result, Transp
 use crate::forward::Forward;
 use crate::hosts::HostStore;
 use crate::transport::{SshTransport, Target};
+use crate::x11::X11;
 
 /// Adds `kind = "ssh"` profiles. Settings: `host` (required), `user`, `port`, `identity` (a key
 /// file or a list of them), `agent` (default true), `forwards` (a list like `8080:localhost:80`).
@@ -73,6 +74,11 @@ pub fn target_from(req: &OpenRequest) -> Result<Target> {
         Some(toml::Value::Boolean(b)) => *b,
         Some(_) => return Err(setting("forward_agent", "expected true or false")),
     };
+    let x11 = match req.settings.get("forward_x11") {
+        None => None,
+        Some(toml::Value::Boolean(b)) => b.then_some(X11::Local),
+        Some(_) => return Err(setting("forward_x11", "expected true or false")),
+    };
     let identity_agent = req
         .str("identity_agent")?
         .filter(|a| !a.trim().is_empty())
@@ -108,6 +114,7 @@ pub fn target_from(req: &OpenRequest) -> Result<Target> {
         use_agent,
         identity_agent,
         forward_agent,
+        x11,
         forwards,
         jump,
         command: req
@@ -151,6 +158,7 @@ fn jump_target(
         identity_agent: identity_agent.cloned(),
         // The agent is never forwarded to a jump host.
         forward_agent: false,
+        x11: None,
         forwards: Vec::new(),
         password: None,
         key_passphrase: None,

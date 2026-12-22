@@ -57,6 +57,7 @@
         "keep_scrollback": false,
         "mcp": false,
         "one_time_codes": false,
+        "read_aloud": false,
         "server_load": false
       }
     },
@@ -110,6 +111,7 @@
           "env": {},
           "flow": null,
           "forward_agent": null,
+          "forward_x11": null,
           "forwards": [],
           "group": null,
           "host": null,
@@ -407,6 +409,11 @@
           "type": "boolean",
           "default": false
         },
+        "read_aloud": {
+          "description": "Read selected terminal text aloud with the system's voice.",
+          "type": "boolean",
+          "default": false
+        },
         "server_load": {
           "description": "Show the load of the SSH server (CPU, memory, disk) in the status bar.",
           "type": "boolean",
@@ -537,6 +544,14 @@
         },
         "forward_agent": {
           "description": "Let the server use your SSH agent while connected (`ssh -A`; `ssh` profiles). Off unless\nyou set it: whoever administers the server could then use your keys while you are on it.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "forward_x11": {
+          "description": "Show windows of the server's graphical programs on this computer (`ssh -X`; `ssh`\nprofiles). Needs an X server here. Off unless you set it: whoever administers the server\ncould then reach your display while you are on it.",
           "type": [
             "boolean",
             "null"

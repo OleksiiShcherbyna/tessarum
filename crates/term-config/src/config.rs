@@ -76,6 +76,11 @@ pub struct Profile {
     /// you set it: whoever administers the server could then use your keys while you are on it.
     #[serde(default)]
     pub forward_agent: Option<bool>,
+    /// Show windows of the server's graphical programs on this computer (`ssh -X`; `ssh`
+    /// profiles). Needs an X server here. Off unless you set it: whoever administers the server
+    /// could then reach your display while you are on it.
+    #[serde(default)]
+    pub forward_x11: Option<bool>,
     /// Program that starts the Mosh server on the far side (`mosh` profiles). Empty: `mosh-server`.
     #[serde(default)]
     pub mosh_server: Option<String>,
@@ -421,11 +426,13 @@ pub struct Features {
     pub backups: bool,
     /// Let an AI agent list and read terminals, and type into one when you approve (MCP).
     pub mcp: bool,
+    /// Read selected terminal text aloud with the system's voice.
+    pub read_aloud: bool,
 }
 
 impl Features {
     /// The ids of the switches, in the order the settings list them.
-    pub const IDS: [&'static str; 7] = [
+    pub const IDS: [&'static str; 8] = [
         "confirm_close",
         "keep_scrollback",
         "auto_sudo",
@@ -433,6 +440,7 @@ impl Features {
         "server_load",
         "backups",
         "mcp",
+        "read_aloud",
     ];
 
     /// Whether the feature with this id is on. An unknown id is off.
@@ -445,6 +453,7 @@ impl Features {
             "server_load" => self.server_load,
             "backups" => self.backups,
             "mcp" => self.mcp,
+            "read_aloud" => self.read_aloud,
             _ => false,
         }
     }
@@ -459,6 +468,7 @@ impl Features {
             "server_load" => self.server_load = on,
             "backups" => self.backups = on,
             "mcp" => self.mcp = on,
+            "read_aloud" => self.read_aloud = on,
             _ => {}
         }
     }
@@ -548,6 +558,7 @@ impl Profile {
             agent: None,
             identity_agent: None,
             forward_agent: None,
+            forward_x11: None,
             mosh_server: None,
             mosh_locale: None,
             forwards: Vec::new(),
@@ -587,6 +598,7 @@ impl Default for Config {
                 agent: None,
                 identity_agent: None,
                 forward_agent: None,
+                forward_x11: None,
                 mosh_server: None,
                 mosh_locale: None,
                 forwards: Vec::new(),

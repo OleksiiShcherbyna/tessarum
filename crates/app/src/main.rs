@@ -23,6 +23,7 @@ mod redact;
 mod segments;
 mod settings_ui;
 mod sftp_panel;
+mod speak;
 mod switch;
 mod tokens;
 

@@ -15,6 +15,8 @@ pub enum Action {
     SampleServers,
     AskAi,
     AskAiQuestion,
+    ReadAloud,
+    StopReading,
     AiExplain,
     AiFix,
     Plugin {

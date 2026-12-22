@@ -131,6 +131,35 @@ impl server::Handler for Echo {
         }
     }
 
+    /// Acts as a program on the server that opens a window: it shows the key it was given to
+    /// the client, then says something to the display.
+    async fn x11_request(
+        &mut self,
+        _channel: ChannelId,
+        _single_connection: bool,
+        protocol: &str,
+        cookie: &str,
+        _screen: u32,
+        session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        let key: Vec<u8> = (0..cookie.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&cookie[i..i + 2], 16).expect("hex"))
+            .collect();
+        let message = x11_setup(protocol, &key);
+        let handle = session.handle();
+        tokio::spawn(async move {
+            let Ok(window) = handle.channel_open_x11("127.0.0.1", 1).await else {
+                return;
+            };
+            let mut stream = window.into_stream();
+            let _ = tokio::io::AsyncWriteExt::write_all(&mut stream, &message).await;
+            let mut rest = Vec::new();
+            let _ = tokio::io::AsyncReadExt::read_to_end(&mut stream, &mut rest).await;
+        });
+        Ok(())
+    }
+
     async fn pty_request(
         &mut self,
         channel: ChannelId,
@@ -291,6 +320,7 @@ fn target(port: u16, user: &str) -> Target {
         use_agent: false,
         identity_agent: None,
         forward_agent: false,
+        x11: None,
         forwards: Vec::new(),
         password: None,
         key_passphrase: None,
@@ -993,4 +1023,61 @@ fn a_remote_forward_opens_a_port_on_the_server_that_leads_here() {
     s.t.remove_forward(0).expect("remove");
     std::thread::sleep(Duration::from_millis(300));
     assert!(s.t.forwards().is_empty());
+}
+
+/// The opening message of an X11 connection, little endian.
+fn x11_setup(protocol: &str, key: &[u8]) -> Vec<u8> {
+    let mut m = vec![
+        b'l',
+        0,
+        11,
+        0,
+        0,
+        0,
+        protocol.len() as u8,
+        0,
+        key.len() as u8,
+        0,
+        0,
+        0,
+    ];
+    m.extend_from_slice(protocol.as_bytes());
+    m.resize(m.len().div_ceil(4) * 4, 0);
+    m.extend_from_slice(key);
+    m.resize(m.len().div_ceil(4) * 4, 0);
+    m
+}
+
+#[test]
+fn a_window_from_the_server_reaches_the_display_with_the_real_key() {
+    use std::io::Read;
+    let port = start_server(host_key());
+    let display = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let number = display
+        .local_addr()
+        .expect("addr")
+        .port()
+        .checked_sub(6000)
+        .expect("a port above 6000");
+    let expected = x11_setup("MIT-MAGIC-COOKIE-1", &[9; 16]);
+    let wanted = expected.len();
+    let got = std::thread::spawn(move || {
+        let (mut conn, _) = display.accept().expect("accept");
+        let mut buf = vec![0; wanted];
+        conn.read_exact(&mut buf).expect("read");
+        buf
+    });
+    let dir = tempfile::tempdir().expect("dir");
+    let mut t = target(port, "ann");
+    t.password = Some(zeroize::Zeroizing::new("secret".to_string()));
+    t.x11 = Some(term_ssh::X11::At {
+        display: format!("127.0.0.1:{number}"),
+        cookie: vec![9; 16],
+    });
+    let store = HostStore::new(dir.path().join("known_hosts"), None);
+    let screen = Screen::new(SshTransport::connect(t, store, 80, 24).expect("connect"));
+    screen.wait_for("Continue connecting (yes/no)?");
+    screen.type_line("yes");
+    assert_eq!(got.join().expect("display"), expected);
+    screen.t.close();
 }

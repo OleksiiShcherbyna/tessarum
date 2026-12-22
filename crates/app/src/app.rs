@@ -309,6 +309,8 @@ enum Msg {
     AiFollowGo,
     /// Open the box for writing more about the text.
     AiDetail(PaneId),
+    /// Speak the selected text of a pane.
+    ReadAloud(PaneId),
     AiDetailEdit(text_editor::Action),
     /// Send what was written: `true` asks for a fix, else for an explanation.
     AiDetailGo(bool),
@@ -836,6 +838,8 @@ struct App {
     ai_follow: Option<String>,
     /// The box for writing more about a piece of text, before it is sent.
     ai_detail: Option<AiDetail>,
+    /// The voice reading selected text.
+    speaker: crate::speak::Speaker,
     /// Panes where an assistant is working right now.
     agent_working: HashSet<PaneId>,
     /// Panes where it stopped while their tab was not looked at.
@@ -992,6 +996,7 @@ impl App {
             ai_answer: None,
             ai_follow: None,
             ai_detail: None,
+            speaker: crate::speak::Speaker::default(),
             agent_working: HashSet::new(),
             agent_stopped: HashMap::new(),
             switch_kick: false,
@@ -1271,6 +1276,9 @@ impl App {
         }
         if let Some(b) = cfg.forward_agent {
             settings.insert("forward_agent".into(), b.into());
+        }
+        if let Some(b) = cfg.forward_x11 {
+            settings.insert("forward_x11".into(), b.into());
         }
         if let Some(a) = cfg.identity_agent.clone().filter(|a| !a.trim().is_empty()) {
             settings.insert("identity_agent".into(), a.into());
@@ -2161,6 +2169,23 @@ impl App {
                 };
                 return self.start_ai(pane, fix, tail);
             }
+            Msg::ReadAloud(pane) => {
+                let picked = self.panes.get(&pane).and_then(|p| {
+                    let (a, b) = p.selection.filter(|s| !s.is_empty())?.ordered();
+                    p.session.text_in_range(a, b).ok()
+                });
+                match picked.filter(|t| !t.trim().is_empty()) {
+                    Some(text) => {
+                        if let Err(why) = self.speaker.say(&text) {
+                            self.notice = Some(crate::i18n::tr(why).to_string());
+                        }
+                    }
+                    None => {
+                        self.notice =
+                            Some(crate::i18n::tr("Select the text to read first.").to_string());
+                    }
+                }
+            }
             Msg::AiDetail(pane) => {
                 if let Some(tail) = self.screen_text(pane) {
                     self.ai_detail = Some(AiDetail {
@@ -2780,6 +2805,7 @@ impl App {
             }
             Msg::SearchClose => self.search = None,
             Msg::Escape => {
+                self.speaker.stop();
                 // One press closes what is on top, and nothing else.
                 if let Some(m) = self.pending_mcp.take() {
                     let _ = m.reply.send(Err("the person declined".to_string()));
@@ -2974,6 +3000,13 @@ impl App {
             S::ProfileAgent(on) => {
                 if let Some(f) = &mut page.profile_form {
                     f.agent = *on;
+                }
+                return;
+            }
+            S::Feature("read_aloud", false) => self.speaker.stop(),
+            S::ProfileX11(on) => {
+                if let Some(f) = &mut page.profile_form {
+                    f.x11 = *on;
                 }
                 return;
             }
@@ -3797,6 +3830,18 @@ impl App {
             hint: "ai.ask".into(),
             action: palette::Action::AskAi,
         });
+        if self.settings.config.features.read_aloud {
+            items.push(palette::Item {
+                title: "Read the selection aloud".into(),
+                hint: "speech.read".into(),
+                action: palette::Action::ReadAloud,
+            });
+            items.push(palette::Item {
+                title: "Stop reading".into(),
+                hint: "speech.stop".into(),
+                action: palette::Action::StopReading,
+            });
+        }
         items.push(palette::Item {
             title: "AI: explain what is on the screen".into(),
             hint: "ai.explain".into(),
@@ -3855,6 +3900,14 @@ impl App {
             }
             palette::Action::AskAi => self.open_ask(false),
             palette::Action::AskAiQuestion => self.open_ask(true),
+            palette::Action::ReadAloud => match self.workspace.active_pane() {
+                Some(pane) => self.update(Msg::ReadAloud(pane)),
+                None => Task::none(),
+            },
+            palette::Action::StopReading => {
+                self.speaker.stop();
+                Task::none()
+            }
             palette::Action::AiExplain => match self.workspace.active_pane() {
                 Some(pane) => self.update(Msg::AiScreen(pane, false)),
                 None => Task::none(),
@@ -6745,16 +6798,22 @@ impl App {
                     .align_y(iced::Center)
                     .into()
                 };
+                let mut buttons = vec![
+                    (label("Explain"), Msg::AiScreen(id, false)),
+                    (label("Fix"), Msg::AiScreen(id, true)),
+                    (icon(Icon::ChevronDown, 12.0).into(), Msg::AiDetail(id)),
+                ];
+                if self.settings.config.features.read_aloud {
+                    buttons.push((
+                        text(crate::i18n::tr("Read")).size(12).into(),
+                        Msg::ReadAloud(id),
+                    ));
+                }
                 floating.push(
-                    pin(mouse_area(crate::segments::segmented(vec![
-                        (label("Explain"), Msg::AiScreen(id, false)),
-                        (label("Fix"), Msg::AiScreen(id, true)),
-                        (icon(Icon::ChevronDown, 12.0).into(), Msg::AiDetail(id)),
-                    ]))
-                    .on_press(Msg::Noop))
-                    .x(x)
-                    .y(y)
-                    .into(),
+                    pin(mouse_area(crate::segments::segmented(buttons)).on_press(Msg::Noop))
+                        .x(x)
+                        .y(y)
+                        .into(),
                 );
             }
             if let Some(d) = self.ai_detail.as_ref().filter(|d| d.pane == id) {
