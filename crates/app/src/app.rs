@@ -290,8 +290,6 @@ enum Msg {
     AskInput(String),
     /// Ask the model about what is on the screen of a pane: explain it (false) or fix it (true).
     AiScreen(PaneId, bool),
-    /// The same, about the last command that failed (its text and output).
-    AiBlock(PaneId, bool),
     /// Stop (or start) recording the pane.
     ToggleRecord(PaneId),
     /// Time to look at the global shortcut.
@@ -309,8 +307,8 @@ enum Msg {
     /// The follow-up question under an answer is being typed.
     AiFollow(String),
     AiFollowGo,
-    /// Open the box for writing more about the text; `true`: about the last command's block.
-    AiDetail(PaneId, bool),
+    /// Open the box for writing more about the text.
+    AiDetail(PaneId),
     AiDetailEdit(text_editor::Action),
     /// Send what was written: `true` asks for a fix, else for an explanation.
     AiDetailGo(bool),
@@ -861,8 +859,6 @@ struct App {
     alerts: std::collections::HashSet<PaneId>,
     /// What programs report about their progress (OSC 9;4), per pane.
     progress: HashMap<PaneId, term_core::ProgressReport>,
-    /// Panes whose last command failed (shell integration), with its exit code.
-    failed: HashMap<PaneId, i32>,
     /// The shortcut that shows and hides the window from any program.
     quake: crate::quake::Quake,
     /// Commands that ran, for suggestions while typing.
@@ -1010,7 +1006,6 @@ impl App {
             zsend: None,
             alerts: std::collections::HashSet::new(),
             progress: HashMap::new(),
-            failed: HashMap::new(),
             quake: crate::quake::Quake::new(),
             secondary: std::env::args().any(|a| a == "--window"),
             history: crate::history::History::default(),
@@ -1538,7 +1533,6 @@ impl App {
         self.dirty.remove(&pane);
         self.load.remove(&pane);
         self.progress.remove(&pane);
-        self.failed.remove(&pane);
         self.alerts.remove(&pane);
         self.agent_working.remove(&pane);
         self.agent_stopped.remove(&pane);
@@ -1902,14 +1896,6 @@ impl App {
                 }
             }
             Msg::Session(pane, SessionEvent::CommandDone { code, took }) => {
-                match code {
-                    Some(c) if c != 0 => {
-                        self.failed.insert(pane, c);
-                    }
-                    _ => {
-                        self.failed.remove(&pane);
-                    }
-                }
                 // A command that worked is remembered for suggestions.
                 if code == Some(0)
                     && self.settings.config.terminal.suggest_commands
@@ -2164,12 +2150,8 @@ impl App {
                 };
                 return self.start_ai(pane, fix, tail);
             }
-            Msg::AiDetail(pane, block) => {
-                let tail = block
-                    .then(|| self.last_block_text(pane))
-                    .flatten()
-                    .or_else(|| self.screen_text(pane));
-                if let Some(tail) = tail {
+            Msg::AiDetail(pane) => {
+                if let Some(tail) = self.screen_text(pane) {
                     self.ai_detail = Some(AiDetail {
                         pane,
                         tail,
@@ -2185,7 +2167,6 @@ impl App {
             }
             Msg::AiDetailGo(fix) => {
                 if let Some(d) = self.ai_detail.take() {
-                    self.failed.remove(&d.pane);
                     let text = detail_instruction(fix, &d.words.text());
                     return self.ask_about(d.pane, text, !fix, d.tail);
                 }
@@ -2221,13 +2202,6 @@ impl App {
                 }
             }
             Msg::Containers(found) => self.settings.set_containers(found),
-            Msg::AiBlock(pane, fix) => {
-                let Some(tail) = self.last_block_text(pane) else {
-                    return self.update(Msg::AiScreen(pane, fix));
-                };
-                self.failed.remove(&pane);
-                return self.start_ai(pane, fix, tail);
-            }
             Msg::AskGo => {
                 let Some(a) = &mut self.ask_ai else {
                     return Task::none();
@@ -4783,34 +4757,6 @@ impl App {
         self.update(Msg::AskGo)
     }
 
-    /// The last finished command of `pane` as text for the model: what was typed, the tail of its
-    /// output and the exit code. `None` without shell integration.
-    fn last_block_text(&self, pane: PaneId) -> Option<String> {
-        let p = self.panes.get(&pane)?;
-        let blocks = p.session.command_blocks().ok()?;
-        let i = blocks
-            .iter()
-            .rposition(|b| b.output.is_some() && !b.running)?;
-        let command = p.session.command_text(i).ok().flatten().unwrap_or_default();
-        let output = p.session.output_text(i).ok().flatten().unwrap_or_default();
-        // Only the tail of a long output leaves the computer. Secrets are hidden before the
-        // cut, so half of one cannot slip through.
-        let output: String = crate::redact::redact(&output)
-            .chars()
-            .rev()
-            .take(5000)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect();
-        let code = blocks[i]
-            .exit
-            .map(|c| format!("\n(exit code {c})"))
-            .unwrap_or_default();
-        let command = crate::redact::redact(&command);
-        Some(format!("$ {command}\n{output}{code}"))
-    }
-
     /// Scrolls `pane` to the previous (`back`) or next command prompt, measured from the middle of
     /// what is on screen. Past the last prompt it goes to the bottom.
     fn jump_prompt(&mut self, pane: PaneId, back: bool) {
@@ -4928,7 +4874,7 @@ impl App {
         let text = format!(
             "{}\n\n# bash (~/.bashrc)\n```\n{}\n```\n# zsh (~/.zshrc)\n```\n{}\n```\n# fish (~/.config/fish/config.fish)\n```\n{}\n```",
             crate::i18n::tr(
-                "Add the lines for your shell to its startup file and open a new tab. Each command then becomes a block: jump between them, copy the output of the last one, and get Explain and Fix when it fails. On a server, add them there."
+                "Add the lines for your shell to its startup file and open a new tab. Each command then becomes a block: jump between them, and copy the output of the last one. On a server, add them there."
             ),
             SETUP_BASH,
             SETUP_ZSH,
@@ -4946,7 +4892,6 @@ impl App {
     fn on_term(&mut self, pane: PaneId, m: TermMessage) -> Task<Msg> {
         match m {
             TermMessage::Input(bytes) => {
-                self.failed.remove(&pane);
                 // The Right arrow takes the grey suggestion: its rest is typed.
                 if (bytes == b"\x1b[C" || bytes == b"\x1bOC")
                     && let Some(rest) = self.panes.get_mut(&pane).and_then(|p| p.suggestion.take())
@@ -6744,66 +6689,11 @@ impl App {
                     pin(mouse_area(crate::segments::segmented(vec![
                         (label("Explain"), Msg::AiScreen(id, false)),
                         (label("Fix"), Msg::AiScreen(id, true)),
-                        (
-                            icon(Icon::ChevronDown, 12.0).into(),
-                            Msg::AiDetail(id, false),
-                        ),
+                        (icon(Icon::ChevronDown, 12.0).into(), Msg::AiDetail(id)),
                     ]))
                     .on_press(Msg::Noop))
                     .x(x)
                     .y(y)
-                    .into(),
-                );
-            }
-            // A command failed (shell integration), or the shell did not know it: offer the
-            // model, which can explain the error or turn what was typed into a command.
-            let failed = self.failed.get(&id).copied();
-            let unknown = (0..p.snapshot.rows)
-                .rev()
-                .map(|row| p.snapshot.row_text(row))
-                .filter(|l| !l.trim().is_empty())
-                .take(4)
-                .any(|l| l.contains("command not found") || l.contains("not recognized as"));
-            if self.workspace.active_pane() == Some(id)
-                && self.ask_ai.is_none()
-                && self.ai_answer.is_none()
-                && !self.settings_active
-                && self.ai_detail.is_none()
-                && (failed.is_some() || unknown)
-            {
-                let (label, fix, explain) = match failed {
-                    Some(code) => (
-                        crate::i18n::trf("Command failed (exit {})", &[&code.to_string()]),
-                        Msg::AiBlock(id, true),
-                        Msg::AiBlock(id, false),
-                    ),
-                    None => (
-                        crate::i18n::tr("Not a command. Ask AI what you meant?").to_string(),
-                        Msg::AiScreen(id, true),
-                        Msg::AiScreen(id, false),
-                    ),
-                };
-                floating.push(
-                    pin(container(
-                        row![
-                            icon(Icon::Agent, 12.0),
-                            text(label).size(12),
-                            crate::segments::segmented(vec![
-                                (text(crate::i18n::tr("Fix")).size(12).into(), fix),
-                                (text(crate::i18n::tr("Explain")).size(12).into(), explain),
-                                (
-                                    icon(Icon::ChevronDown, 12.0).into(),
-                                    Msg::AiDetail(id, failed.is_some()),
-                                ),
-                            ]),
-                        ]
-                        .spacing(10)
-                        .align_y(iced::Center),
-                    )
-                    .padding([6, 12])
-                    .style(crate::tokens::raised))
-                    .x((r.x + r.w - 460.0).max(r.x))
-                    .y((r.y + r.h - 52.0).max(r.y))
                     .into(),
                 );
             }
@@ -8068,38 +7958,6 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_command_is_remembered_until_the_next_key() {
-        let (mut app, _) = App::boot();
-        let id = app.workspace.active_pane().expect("pane");
-        let _ = app.update(Msg::Session(
-            id,
-            SessionEvent::CommandDone {
-                code: Some(2),
-                took: Default::default(),
-            },
-        ));
-        assert_eq!(app.failed.get(&id), Some(&2));
-        // A command that worked clears it.
-        let _ = app.update(Msg::Session(
-            id,
-            SessionEvent::CommandDone {
-                code: Some(0),
-                took: Default::default(),
-            },
-        ));
-        assert!(app.failed.is_empty());
-        let _ = app.update(Msg::Session(
-            id,
-            SessionEvent::CommandDone {
-                code: Some(1),
-                took: Default::default(),
-            },
-        ));
-        let _ = app.on_term(id, TermMessage::Input(b"l".to_vec()));
-        assert!(app.failed.is_empty(), "typing again hides the chip");
-    }
-
-    #[test]
     fn the_setup_card_shows_a_snippet_for_each_shell() {
         let (mut app, _) = App::boot();
         let id = app.workspace.active_pane().expect("pane");
@@ -8429,7 +8287,6 @@ mod tests {
         let index = app.workspace.active_index();
         app.sftp.insert(gone, sftp_panel::Panel::connecting());
         app.ports.insert(gone, ports_panel::Panel::default());
-        app.failed.insert(gone, 1);
         app.alerts.insert(gone);
         app.tab_menu = Some(index);
         app.rename = Some(Rename {
@@ -8438,7 +8295,7 @@ mod tests {
         });
         let _ = app.close_tabs_now(&[index]);
         assert!(app.sftp.is_empty() && app.ports.is_empty());
-        assert!(app.failed.is_empty() && app.alerts.is_empty());
+        assert!(app.alerts.is_empty());
         assert!(app.tab_menu.is_none() && app.rename.is_none());
     }
 
@@ -8631,7 +8488,7 @@ mod tests {
     fn more_can_be_written_about_a_piece_of_text() {
         let (mut app, _) = App::boot();
         let pane = app.workspace.active_pane().expect("pane");
-        let _ = app.update(Msg::AiDetail(pane, false));
+        let _ = app.update(Msg::AiDetail(pane));
         assert!(app.ai_detail.is_some() && app.overlay_open());
         let _ = app.update(Msg::Escape);
         assert!(app.ai_detail.is_none());

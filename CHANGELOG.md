@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed on macOS: the shell is started as a login shell, as other Mac terminals do. When Tessarum was opened from the Dock, programs installed with Homebrew were "command not found".
+- The card in the lower right corner ("Not a command. Ask AI what you meant?" and "Command failed") is gone. It appeared by itself and stayed while the words were on the screen. Explain and Fix now appear only next to text you select; the palette commands still work.
+
 ## 0.2.1 (2026-12-22)
 
 - Explain and Fix have an arrow beside them that opens a small box: describe the problem or what you want done in your own words, then ask.

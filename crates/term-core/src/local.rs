@@ -157,6 +157,22 @@ mod eager {
     }
 }
 
+/// The arguments to start `program` with. On macOS a shell opened in a terminal is a login
+/// shell: an application started from the Dock has only the system's short `PATH`, and the files
+/// that add to it (`~/.zprofile` and the like) are read by login shells alone.
+fn login_args(program: &str, args: &[String], mac: bool) -> Vec<String> {
+    let name = program.rsplit('/').next().unwrap_or(program);
+    let shell = matches!(
+        name,
+        "zsh" | "bash" | "fish" | "sh" | "ksh" | "tcsh" | "csh"
+    );
+    if mac && shell && args.is_empty() {
+        vec!["-l".to_string()]
+    } else {
+        args.to_vec()
+    }
+}
+
 /// A program running on a local PTY.
 pub struct LocalPty {
     reader: Mutex<Box<dyn Read + Send>>,
@@ -179,7 +195,11 @@ impl LocalPty {
             .map_err(|e| Error::Pty(e.to_string()))?;
         let program = config.program.clone().unwrap_or_else(default_program);
         let mut cmd = CommandBuilder::new(&program);
-        cmd.args(&config.args);
+        cmd.args(login_args(
+            &program,
+            &config.args,
+            cfg!(target_os = "macos"),
+        ));
         if let Some(dir) = &config.cwd {
             cmd.cwd(dir);
         }
@@ -356,5 +376,20 @@ mod tests {
         read_until("ready");
         assert!(pty.write_all(&vec![b'a'; SIZE]).is_ok());
         read_until(&SIZE.to_string());
+    }
+}
+
+#[cfg(test)]
+mod login_tests {
+    use super::login_args;
+
+    #[test]
+    fn only_a_plain_shell_on_a_mac_becomes_a_login_shell() {
+        let run = ["-c".to_string(), "ls".to_string()];
+        assert_eq!(login_args("/bin/zsh", &[], true), ["-l"]);
+        assert_eq!(login_args("/opt/homebrew/bin/fish", &[], true), ["-l"]);
+        assert!(login_args("/bin/zsh", &[], false).is_empty());
+        assert!(login_args("/usr/bin/top", &[], true).is_empty());
+        assert_eq!(login_args("/bin/sh", &run, true), run);
     }
 }
