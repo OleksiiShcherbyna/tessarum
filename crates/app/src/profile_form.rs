@@ -26,6 +26,7 @@ pub enum Key {
     Color,
     Env,
     Forwards,
+    AfterConnect,
     VaultPassphrase,
     DataBits,
     Parity,
@@ -64,6 +65,8 @@ pub struct ProfileForm {
     pub production: bool,
     /// SSH: show windows of the server's programs on this display.
     pub x11: bool,
+    /// SSH: typed into the shell once connected.
+    pub after_connect: String,
     /// SSH: keep the work on the server when the connection drops.
     pub persist: bool,
     pub vault_passphrase: String,
@@ -117,6 +120,7 @@ impl ProfileForm {
             agent: p.agent.unwrap_or(true),
             production: p.production.unwrap_or(false),
             x11: p.forward_x11.unwrap_or(false),
+            after_connect: p.after_connect.clone().unwrap_or_default(),
             persist: p.persist.unwrap_or(false),
             vault_passphrase: p.vault_passphrase.clone().unwrap_or_default(),
             data_bits: p.data_bits.map(|v| v.to_string()).unwrap_or_default(),
@@ -148,6 +152,7 @@ impl ProfileForm {
             Key::Color => &mut self.color,
             Key::Env => &mut self.env,
             Key::Forwards => &mut self.forwards,
+            Key::AfterConnect => &mut self.after_connect,
             Key::VaultPassphrase => &mut self.vault_passphrase,
             Key::DataBits => &mut self.data_bits,
             Key::Parity => &mut self.parity,
@@ -169,6 +174,9 @@ impl ProfileForm {
             "serial" => k.extend([(Key::Device, "Device"), (Key::Baud, "Baud rate")]),
             _ => k.extend([(Key::Program, "Program"), (Key::Args, "Arguments")]),
         }
+        if self.kind == "ssh" {
+            k.push((Key::AfterConnect, "Commands after connecting"));
+        }
         k.push((Key::Group, "Group"));
         k.push((Key::Color, "Tab colour"));
         k
@@ -184,7 +192,6 @@ impl ProfileForm {
                 (Key::VaultPassphrase, "Vault entry for the key passphrase"),
                 (Key::Jump, "Jump host"),
                 (Key::Forwards, "Port forwards"),
-                (Key::Cwd, "Starting directory"),
             ]),
             "telnet" => {}
             "serial" => k.extend([
@@ -194,9 +201,6 @@ impl ProfileForm {
                 (Key::Flow, "Flow control"),
             ]),
             _ => k.extend([(Key::Cwd, "Starting directory"), (Key::Env, "Environment")]),
-        }
-        if self.kind == "ssh" || self.kind == "mosh" {
-            k.push((Key::Env, "Environment"));
         }
         k.push((Key::Scheme, "Color scheme"));
         k
@@ -281,6 +285,9 @@ impl ProfileForm {
                     p.jump = opt(&self.jump);
                     p.agent = (!self.agent).then_some(false);
                     p.forward_x11 = self.x11.then_some(true);
+                    if self.kind == "ssh" {
+                        p.after_connect = opt(&self.after_connect);
+                    }
                     p.production = self.production.then_some(true);
                     p.persist = self.persist.then_some(true);
                     p.forwards = self

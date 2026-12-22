@@ -70,6 +70,8 @@ pub struct Target {
     pub jump: Option<Box<Target>>,
     /// A command to run instead of the login shell (still on a terminal, as `ssh -t` does).
     pub command: Option<String>,
+    /// A line typed into the login shell once it has spoken. Not used with `command`.
+    pub after_connect: Option<String>,
 }
 
 /// A forward on a live connection.
@@ -1026,6 +1028,11 @@ async fn run(
             .map_err(|e| e.to_string())?,
     }
 
+    // Typed once the shell has said something, so it is not sent before there is a shell.
+    let mut after_connect = match &target.command {
+        Some(_) => None,
+        None => target.after_connect.clone(),
+    };
     let mut input = io.input.lock().await;
     loop {
         tokio::select! {
@@ -1069,6 +1076,10 @@ async fn run(
             msg = channel.wait() => match msg {
                 Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => {
                     let _ = io.out.send(data.to_vec());
+                    if let Some(line) = after_connect.take() {
+                        let line = format!("{line}\r");
+                        channel.data(line.as_bytes()).await.map_err(|e| e.to_string())?;
+                    }
                 }
                 Some(ChannelMsg::ExitStatus { exit_status }) => {
                     if let Ok(mut e) = exit.lock() {

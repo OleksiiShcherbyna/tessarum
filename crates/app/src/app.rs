@@ -1482,7 +1482,10 @@ impl App {
             // The shell runs in tmux (or screen) on the server, under a name that is the same
             // for this tab each time, so a new connection lands in the same session.
             let name = term_config::persist_session_name(profile, pane);
-            settings.insert("command".into(), term_config::persist_command(&name).into());
+            let command = term_config::persist_command(&name, cfg.after_connect.as_deref());
+            settings.insert("command".into(), command.into());
+        } else if let Some(line) = &cfg.after_connect {
+            settings.insert("after_connect".into(), line.clone().into());
         }
         let transport = self
             .registry

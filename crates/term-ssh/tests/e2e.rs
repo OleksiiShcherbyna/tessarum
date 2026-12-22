@@ -326,6 +326,7 @@ fn target(port: u16, user: &str) -> Target {
         key_passphrase: None,
         jump: None,
         command: None,
+        after_connect: None,
     }
 }
 
@@ -438,6 +439,22 @@ fn saying_no_to_a_new_host_stops_the_connection() {
     s.type_line("no");
     s.wait_for("Cannot connect");
     assert!(!dir.path().join("known_hosts").exists());
+}
+
+#[test]
+fn a_line_given_for_after_connecting_is_typed_once_the_shell_speaks() {
+    let dir = tempfile::tempdir().expect("dir");
+    let store = HostStore::new(dir.path().join("known_hosts"), None);
+    let port = start_server(host_key());
+    let mut wanted = target(port, "ann");
+    wanted.after_connect = Some("cd /srv && ls".into());
+    let s = Screen::new(SshTransport::connect(wanted, store, 80, 24).expect("connect"));
+    s.wait_for("Continue connecting (yes/no)?");
+    s.type_line("yes");
+    s.wait_for("password:");
+    s.type_line("secret");
+    s.wait_for("got: cd /srv && ls");
+    assert_eq!(s.text().matches("got: cd /srv").count(), 1);
 }
 
 #[test]

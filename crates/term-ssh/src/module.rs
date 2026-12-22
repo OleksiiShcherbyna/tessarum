@@ -121,6 +121,10 @@ pub fn target_from(req: &OpenRequest) -> Result<Target> {
             .str("command")?
             .filter(|c| !c.trim().is_empty())
             .map(|c| c.trim().to_string()),
+        after_connect: req
+            .str("after_connect")?
+            .map(|c| c.trim().to_string())
+            .filter(|c| !c.is_empty() && !c.contains(['\n', '\r'])),
         password: req.secrets.get("password").cloned(),
         key_passphrase: req.secrets.get("passphrase").cloned(),
     })
@@ -164,6 +168,7 @@ fn jump_target(
         key_passphrase: None,
         jump: None,
         command: None,
+        after_connect: None,
     })
 }
 

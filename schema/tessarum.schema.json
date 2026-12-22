@@ -467,6 +467,13 @@
       "description": "A saved way to open a tab.",
       "type": "object",
       "properties": {
+        "after_connect": {
+          "description": "SSH: one line typed into the shell once connected, such as `cd /var/www`. In a session\nkept on the server it is typed when the session is made, not on every reconnect.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "agent": {
           "description": "Ask the SSH agent for keys first (`ssh` profiles). Empty: yes.",
           "type": [

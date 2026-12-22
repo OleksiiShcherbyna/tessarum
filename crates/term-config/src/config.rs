@@ -85,6 +85,10 @@ pub struct Profile {
     /// stops or restarts something is asked about before it runs.
     #[serde(default)]
     pub production: Option<bool>,
+    /// SSH: one line typed into the shell once connected, such as `cd /var/www`. In a session
+    /// kept on the server it is typed when the session is made, not on every reconnect.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_connect: Option<String>,
     /// Program that starts the Mosh server on the far side (`mosh` profiles). Empty: `mosh-server`.
     #[serde(default)]
     pub mosh_server: Option<String>,
@@ -341,12 +345,43 @@ pub fn persist_session_name(profile: &str, pane: u64) -> String {
 /// The command that keeps a shell alive on the server when the connection drops: tmux if there
 /// is one, else screen, else a plain login shell (nothing is kept then, but the tab still works).
 /// `session` must come from [`persist_session_name`] (letters, digits, `_` and `-` only).
-pub fn persist_command(session: &str) -> String {
-    format!(
-        "if command -v tmux >/dev/null 2>&1; then exec tmux new-session -A -s {session}; \
+///
+/// `after` is typed when the session is made, not when a new connection finds it again: there it
+/// would land in whatever is running.
+pub fn persist_command(session: &str, after: Option<&str>) -> String {
+    let Some(after) = after.map(str::trim).filter(|a| !a.is_empty()) else {
+        return format!(
+            "if command -v tmux >/dev/null 2>&1; then exec tmux new-session -A -s {session}; \
 elif command -v screen >/dev/null 2>&1; then exec screen -DR {session}; \
 else exec \"${{SHELL:-sh}}\" -l; fi"
+        );
+    };
+    let quoted = shell_quote(after);
+    // screen reads `\`, `^` and `$` in the text it is given to type.
+    let stuffed = shell_quote(&format!(
+        "{}^M",
+        after
+            .replace('\\', "\\\\")
+            .replace('^', "\\^")
+            .replace('$', "\\$")
+    ));
+    let both = shell_quote(&format!("{after}; exec \"${{SHELL:-sh}}\" -l"));
+    format!(
+        "if command -v tmux >/dev/null 2>&1; then \
+if ! tmux has-session -t ={session} 2>/dev/null; then tmux new-session -d -s {session} && \
+tmux send-keys -t ={session}: -l -- {quoted} && tmux send-keys -t ={session}: Enter; fi; \
+exec tmux attach-session -t ={session}; \
+elif command -v screen >/dev/null 2>&1; then \
+if ! screen -ls | grep -q '[.]{session}[[:space:]]'; then screen -dmS {session} && \
+screen -S {session} -p 0 -X stuff {stuffed}; fi; \
+exec screen -DR {session}; \
+else exec \"${{SHELL:-sh}}\" -lc {both}; fi"
     )
+}
+
+/// The text as one word of a POSIX shell.
+fn shell_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
 }
 
 /// The version of the settings file format this program writes.
@@ -568,6 +603,7 @@ impl Profile {
             forward_agent: None,
             forward_x11: None,
             production: None,
+            after_connect: None,
             mosh_server: None,
             mosh_locale: None,
             forwards: Vec::new(),
@@ -609,6 +645,7 @@ impl Default for Config {
                 forward_agent: None,
                 forward_x11: None,
                 production: None,
+                after_connect: None,
                 mosh_server: None,
                 mosh_locale: None,
                 forwards: Vec::new(),
@@ -1119,7 +1156,7 @@ mod persist_tests {
 
     #[test]
     fn the_command_tries_tmux_then_screen_then_the_shell() {
-        let c = persist_command("tsr-x-1");
+        let c = persist_command("tsr-x-1", None);
         let (t, s, sh) = (
             c.find("tmux new-session -A -s tsr-x-1"),
             c.find("screen -DR tsr-x-1"),

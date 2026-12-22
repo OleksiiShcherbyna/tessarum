@@ -1350,6 +1350,7 @@ fn profile_editor<'a>(
             Key::Color => &form.color,
             Key::Env => &form.env,
             Key::Forwards => &form.forwards,
+            Key::AfterConnect => &form.after_connect,
             Key::VaultPassphrase => &form.vault_passphrase,
             Key::DataBits => &form.data_bits,
             Key::Parity => &form.parity,

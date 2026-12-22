@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- An SSH profile can have a line that is typed once connected, such as `cd /var/www` or `sudo -i` (profile, General). In a session kept on the server it runs when the session is made, not on every reconnect.
+- The starting folder and the environment are no longer offered for SSH and mosh profiles: they were never sent to the server.
 - Every floating window looks the same: menus, the lists of the selects, port forwarding, search, dialogs and the AI card have the dark surface and thin line of the server list.
 - The menu of saved commands is as dark as the server list, with the same thin line around it.
 - A message says so when a paste of several lines was put on one line by the setting that turns line breaks into spaces.

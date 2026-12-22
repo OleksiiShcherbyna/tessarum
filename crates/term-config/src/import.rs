@@ -58,6 +58,7 @@ fn blank() -> Profile {
         forward_agent: None,
         forward_x11: None,
         production: None,
+        after_connect: None,
         mosh_server: None,
         mosh_locale: None,
         forwards: Vec::new(),
