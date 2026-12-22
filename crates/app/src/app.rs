@@ -7585,7 +7585,8 @@ mod tests {
         let (mut app, _) = App::boot();
         // Nothing may be written to the real settings file.
         app.paths = None;
-        app.settings.config.profiles.retain(|n, _| n != "web-01");
+        // Whatever profiles the machine running the test has must not count.
+        app.settings.config.profiles.clear();
         let before = app.settings.config.profiles.len();
         app.add_sample_servers();
         let group: Vec<_> = app
