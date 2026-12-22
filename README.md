@@ -43,7 +43,7 @@ Open Claude Code, Codex, Gemini CLI and others in a tab with one click. Each tab
 
 ## Your servers, one click away
 
-Keep your servers in groups, connect through a jump host, forward ports in a small window, and move files by clicking them. Long jobs keep running when the Wi-Fi drops, and the tab reconnects by itself. Mosh, telnet and serial ports are there too.
+Keep your servers in groups, connect through a jump host, forward ports in a small window, and move files by clicking them. Long jobs keep running when the Wi-Fi drops, and the tab reconnects by itself. Mosh, telnet and serial ports are there too. Graphical programs from a server can open their windows on your screen (X11 forwarding, in the next release).
 
 <p align="center">
   <img src="assets/readme/ports-window.png" width="520" alt="Adding a port forwarding">
@@ -63,7 +63,7 @@ Built in Rust as one native program, with no browser inside. It keeps up with fl
 | Unicode | 431 | 414 |
 | Numbered lines | 264 | 159 |
 
-<sub>Measured on one MacBook Air (M4) in December 2026. Differences of a few percent are a tie, other machines will differ, and this measures output only. <a href="docs/GUIDE.md#speed">How it was measured</a>.</sub>
+<sub>Measured on one MacBook Air (M4) in December 2026. Differences of a few percent are a tie, other machines will differ, and this measures output only.</sub>
 
 ## Make it yours
 
@@ -88,7 +88,7 @@ Coming from another terminal? `tessarum --import path/to/config.yaml` brings you
 
 Tessarum is young (version 0.2), so you may meet rough edges. Please [tell us](https://github.com/OleksiiShcherbyna/tessarum/issues) when you do. The app does not update itself: new versions appear on the releases page.
 
-**Everything else** (shortcuts, settings, SSH, plugins, building from source) is in the [guide](docs/GUIDE.md). What changed is in the [changelog](CHANGELOG.md).
+To build from source: `cargo build --release -p tessarum`. What changed is in the [changelog](CHANGELOG.md).
 
 ## License
 
