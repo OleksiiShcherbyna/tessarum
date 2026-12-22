@@ -17,9 +17,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.2/Tessarum-0.2.2-macos-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-5b9dff?style=for-the-badge&logo=apple&logoColor=white"></a>
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.2/Tessarum-0.2.2-windows-x86_64.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-5b9dff?style=for-the-badge"></a>
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.2/tessarum_0.2.2_amd64.deb"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-5b9dff?style=for-the-badge&logo=linux&logoColor=white"></a>
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.3/Tessarum-0.2.3-macos-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-5b9dff?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.3/Tessarum-0.2.3-windows-x86_64.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-5b9dff?style=for-the-badge"></a>
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.3/tessarum_0.2.3_amd64.deb"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-5b9dff?style=for-the-badge&logo=linux&logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -34,8 +34,6 @@
   <a href="#fast">Speed</a> ·
   <a href="#install">Install</a>
 </p>
-
-<p align="center"><sub>Features marked <code>next</code> are in the source now and reach the downloads with the next release.</sub></p>
 
 ---
 
@@ -93,7 +91,7 @@ Claude Code, Codex, Gemini CLI and others open in a tab with one click. A ring m
 <td width="50%" valign="top">
 
 **One list, one click**<br>
-Groups, jump hosts, hosts from `~/.ssh/config`. A server can run a line of its own once you are in, such as `cd /var/www`. <code>next</code>
+Groups, jump hosts, hosts from `~/.ssh/config`. A server can run a line of its own once you are in, such as `cd /var/www`.
 
 </td>
 <td width="50%" valign="top">
@@ -106,13 +104,13 @@ Long jobs keep running on the server, and the tab reconnects by itself. Mosh, te
 <tr>
 <td valign="top">
 
-**What is wrong here?** <code>next</code><br>
+**What is wrong here?**<br>
 One button reads load, disks, memory, failed services and recent errors, and the model says what is wrong. Only reading commands are run.
 
 </td>
 <td valign="top">
 
-**Careful on production** <code>next</code><br>
+**Careful on production**<br>
 A marked server is red, and a command that deletes, stops or restarts is asked about first. It reads the line you are on, so a script or an alias gets past it.
 
 </td>
@@ -126,7 +124,7 @@ Browse files and move them with a click. Forward a port in a small window.
 </td>
 <td valign="top">
 
-**A whole group at once** <code>next</code><br>
+**A whole group at once**<br>
 **Open all** puts up to 8 servers side by side; with broadcast on, one command goes to every one.
 
 </td>
@@ -149,13 +147,13 @@ A program on the server can open its window on your screen. Turn it on in the SS
 
 ## Find it, run it
 
-**Search every tab at once.** <code>next</code> Which window printed that error? Open the command palette, choose **Find in all tabs**, click the line, and you are there.
+**Search every tab at once.** Which window printed that error? Open the command palette, choose **Find in all tabs**, click the line, and you are there.
 
 <p align="center">
   <img src="assets/readme/find-all.png" width="760" alt="Lines that match a word, from all tabs">
 </p>
 
-**Save the commands you keep retyping.** <code>next</code> Run them with a click. Write `{?name}` where something changes, and Tessarum asks for it first and shows what will be typed.
+**Save the commands you keep retyping.** Run them with a click. Write `{?name}` where something changes, and Tessarum asks for it first and shows what will be typed.
 
 <p align="center">
   <img src="assets/readme/blanks.png" width="520" alt="A saved command asking for the number of lines and the container">
@@ -229,7 +227,7 @@ Point **Settings → Application** at a folder that Dropbox, iCloud Drive or Syn
 |---|---|
 | **macOS** (Apple silicon) | Open the `.dmg` and drag Tessarum to Applications. The first time, right click it and choose **Open**: the app is not notarized by Apple yet. |
 | **Windows** | Unzip and run `tessarum.exe`. |
-| **Linux** | `sudo apt install ./tessarum_0.2.2_amd64.deb`, or unpack the [`.tar.gz`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.2/Tessarum-0.2.2-linux-x86_64.tar.gz). |
+| **Linux** | `sudo apt install ./tessarum_0.2.3_amd64.deb`, or unpack the [`.tar.gz`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.3/Tessarum-0.2.3-linux-x86_64.tar.gz). |
 
 For AI help, sign in to [Claude Code](https://claude.com/claude-code) or Codex (`codex login`), or add an API key in **Settings → AI agents**.
 
