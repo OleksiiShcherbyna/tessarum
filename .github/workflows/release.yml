@@ -25,7 +25,11 @@ jobs:
           - { name: macos-arm64, os: macos-15-intel, target: aarch64-apple-darwin }
           - { name: windows-x86_64, os: windows-latest }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
+    # A much longer build for a smaller program (about 17% on Linux); only releases pay for it.
+    env:
+      CARGO_PROFILE_RELEASE_LTO: fat
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 1
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable

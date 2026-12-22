@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Downloads are smaller: releases are built with full link-time optimisation (on Linux the program went from 59 to 49 MB).
 - Check server (the button above an SSH pane, or "Server: what is wrong here?" in the palette) reads load, disks, memory, failed services, the busiest processes and recent errors from the server, and the model says what is wrong. Only reading commands are run.
 - A profile can be marked as a production server: it is red in the list and above the pane, and a command that deletes, stops or restarts something is asked about before it runs. It looks at the line you are on, so a script or an alias gets past it.
 - "Open all" beside a group opens its servers (up to 8) side by side; with broadcast on, one command goes to all of them.
