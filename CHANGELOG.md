@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A pinned server list no longer covers the terminal: the panes move beside it.
 - The server list tints the server of the pane in front.
 - The filter of the server list and the other fields of the window have rounded corners, like the rest.
 - Settings pages start beside the side bar instead of floating in the middle of a wide window.

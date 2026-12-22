@@ -1193,7 +1193,17 @@ impl App {
                 (self.window.width - SIDE_TABS, self.window.height)
             }
         };
-        Rect::new(0.0, 0.0, w.max(1.0), (h - self.title_inset()).max(1.0))
+        Rect::new(
+            0.0,
+            0.0,
+            (w - self.dock()).max(1.0),
+            (h - self.title_inset()).max(1.0),
+        )
+    }
+
+    /// The room the pinned side bar takes: the panes start beside it rather than under it.
+    fn dock(&self) -> f32 {
+        if self.sidebar_pinned { SIDEBAR_W } else { 0.0 }
     }
 
     fn grid_hint(&self) -> (u16, u16) {
@@ -3694,7 +3704,7 @@ impl App {
                 Some(p) if p.section == settings_ui::Section::Agents => self.answers_now(),
                 _ => String::new(),
             },
-            narrow: self.window.width < settings_ui::NARROW_WINDOW,
+            narrow: self.window.width - self.dock() < settings_ui::NARROW_WINDOW,
             schemes: self
                 .settings
                 .schemes
@@ -4682,11 +4692,12 @@ impl App {
 
     /// Where the panes and the floating boxes begin: below and to the right of the tabs.
     fn origin(&self) -> (f32, f32) {
-        match self.settings.config.window.tab_position {
+        let (x, y) = match self.settings.config.window.tab_position {
             TabPosition::Top => (0.0, TAB_BAR),
             TabPosition::Left => (SIDE_TABS, 0.0),
             TabPosition::Bottom | TabPosition::Right => (0.0, self.title_inset()),
-        }
+        };
+        (x + self.dock(), y)
     }
 
     fn on_pointer(&mut self, p: Point) {
@@ -5336,6 +5347,15 @@ impl App {
             }
             _ => responsive(move |size| self.panes_view(size)).into(),
         };
+        let panes: Element<'_, Msg> = if self.sidebar_pinned {
+            container(panes)
+                .padding(iced::Padding::ZERO.left(SIDEBAR_W))
+                .width(Fill)
+                .height(Fill)
+                .into()
+        } else {
+            panes
+        };
         let strip = self.tab_strip(&look);
         let inset = self.title_inset();
         let panes: Element<'_, Msg> =
@@ -5376,7 +5396,7 @@ impl App {
                 pin(mouse_area(iced::widget::opaque(self.sidebar_view(&look)))
                     .on_enter(Msg::SidebarHover(true))
                     .on_exit(Msg::SidebarHover(false)))
-                .x(left - SIDEBAR_W * (1.0 - t))
+                .x(left - self.dock() - SIDEBAR_W * (1.0 - t))
                 .y(top)
                 .into(),
             );
@@ -8150,6 +8170,17 @@ mod tests {
         assert!(app.sidebar_pinned);
         let _ = app.update(Msg::SidebarPointer(Point::new(900.0, 300.0)));
         assert!(app.sidebar_pinned);
+    }
+
+    #[test]
+    fn a_pinned_sidebar_takes_room_from_the_panes() {
+        let (mut app, _) = App::boot();
+        let (width, left) = (app.area().w, app.origin().0);
+        let _ = app.update(Msg::SidebarToggle);
+        assert_eq!(app.area().w, width - SIDEBAR_W);
+        assert_eq!(app.origin().0, left + SIDEBAR_W);
+        let _ = app.update(Msg::SidebarToggle);
+        assert_eq!(app.area().w, width);
     }
 
     #[test]
