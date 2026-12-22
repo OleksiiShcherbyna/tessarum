@@ -37,6 +37,8 @@
 
 ---
 
+<p align="center"><sub>Features marked <code>next</code> are in the source now and reach the downloads with the next release.</sub></p>
+
 ## Stuck? Ask right there
 
 Select the message that makes no sense and press **Explain**. A short answer in plain words comes back, with a command you can put at your prompt in one click. **Nothing runs until you press Enter.**
@@ -126,6 +128,20 @@ Browse files and move them with a click. Forward a port in a small window.
 
 **A whole group at once**<br>
 **Open all** puts up to 8 servers side by side; with broadcast on, one command goes to every one.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**An agent on the server** <code>next</code><br>
+Write a task. The model proposes one command at a time, and each runs only when you press the button.
+
+</td>
+<td valign="top">
+
+**Keys and certificates** <code>next</code><br>
+SSH certificates for you and for servers. A YubiKey or another FIDO2 key signs in directly on macOS and Linux: touch it when asked, give its PIN if it has one. On Windows use the SSH agent.
 
 </td>
 </tr>

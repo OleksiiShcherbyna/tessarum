@@ -9,6 +9,7 @@ mod forward;
 mod hosts;
 mod module;
 mod prompt;
+mod security_key;
 pub mod stats;
 mod transport;
 mod x11;

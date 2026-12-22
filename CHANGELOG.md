@@ -3,7 +3,7 @@
 ## Unreleased
 
 - An agent on the server (the Agent button above an SSH pane, or the palette): write a task, and the model proposes one command at a time. Each runs only when you press the button, on a channel of its own, and what it printed goes back to the model with secrets blanked out. Commands that delete, stop or restart are marked.
-- Security keys (YubiKey and other FIDO2 keys) work through the SSH agent: add the key with `ssh-add`. A key file of such a key now says so instead of failing without a word.
+- Security keys (YubiKey and other FIDO2 keys): on macOS and Linux a key file made with `ssh-keygen -t ed25519-sk` or `ecdsa-sk` now signs in directly, with no SSH agent. Tessarum asks for the PIN if the key requires one and tells you when to touch it. On Windows such keys work through the SSH agent (`ssh-add`).
 - SSH certificates. A key file with a certificate beside it (`id_ed25519-cert.pub`) and certificates held by the SSH agent sign you in. A server that shows a certificate signed by an authority from an `@cert-authority` line of `known_hosts` is trusted without asking.
 - An agent can work in its own copy of a project (palette, "Agent in its own copy of the project"): a git worktree beside the repository on a new branch, so two agents do not write over each other. Nothing is removed for you; `git worktree remove` when you are done.
 - System notifications while the window is not in front: an assistant waits for your answer or has finished, a long command ended, or a program asked to say something (OSC 9 and OSC 777). Settings, Terminal. On macOS they appear under the name Script Editor; Linux needs `notify-send`.

@@ -15,6 +15,8 @@ use term_api::Transport;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use zeroize::Zeroizing;
 
+use crate::security_key;
+
 use crate::forward::{Forward, Kind};
 use crate::hosts::{HostStore, Verdict, check_host_certificate, fingerprint};
 use crate::prompt::{Fed, LineReader};
@@ -366,6 +368,94 @@ fn on_a_security_key(algorithm: &russh::keys::Algorithm) -> bool {
     )
 }
 
+impl security_key::Person for Arc<Io> {
+    async fn pin(&self, prompt: &str) -> Option<Zeroizing<String>> {
+        self.ask(prompt, false).await
+    }
+
+    fn tell(&self, text: &str) {
+        self.note(text);
+    }
+}
+
+/// Answers the server's "sign this" with the security key.
+struct OnDevice<'a> {
+    io: &'a Arc<Io>,
+    key: security_key::SkKey,
+    /// Why the key did not sign, to be told after.
+    why: Option<String>,
+}
+
+#[derive(Debug)]
+struct NotSigned;
+
+impl From<russh::SendError> for NotSigned {
+    fn from(_: russh::SendError) -> Self {
+        NotSigned
+    }
+}
+
+impl russh::Signer for OnDevice<'_> {
+    type Error = NotSigned;
+
+    /// What was to be signed, with the signature after it: the shape the SSH library wants.
+    async fn auth_sign(
+        &mut self,
+        _: &russh::keys::agent::AgentIdentity,
+        _: Option<russh::keys::HashAlg>,
+        mut to_sign: Vec<u8>,
+    ) -> Result<Vec<u8>, NotSigned> {
+        let devices = security_key::devices().await;
+        match security_key::sign_in_time(devices, &self.key, self.io, &to_sign).await {
+            Ok(signature) => {
+                let length = u32::try_from(signature.len()).map_err(|_| NotSigned)?;
+                to_sign.extend_from_slice(&length.to_be_bytes());
+                to_sign.extend_from_slice(&signature);
+                Ok(to_sign)
+            }
+            Err(refusal) => {
+                self.why = Some(refusal.words());
+                Err(NotSigned)
+            }
+        }
+    }
+}
+
+/// Signs in with a key file whose secret is on a security key. The device is only asked once
+/// the server has said it would accept the key.
+async fn sign_in_with_security_key(
+    io: &Arc<Io>,
+    session: &mut client::Handle<Client>,
+    user: &str,
+    path: &std::path::Path,
+    key: &russh::keys::PrivateKey,
+) -> bool {
+    let through_agent = format!("ssh-add {}", path.display());
+    let Some(sk) = security_key::SkKey::of(key).filter(|_| security_key::DIRECT) else {
+        io.note(&format!(
+            "{} is a key on a security key. Add it to the SSH agent ({through_agent}) and connect again.",
+            path.display()
+        ));
+        return false;
+    };
+    let mut signer = OnDevice {
+        io,
+        key: sk,
+        why: None,
+    };
+    let answer = session
+        .authenticate_publickey_with(user, key.public_key().clone(), None, &mut signer)
+        .await;
+    if let Some(why) = signer.why {
+        io.say(&format!("{}: {why}.\n", path.display()));
+    }
+    let signed_in = answer.is_ok_and(|a| a.success());
+    if signed_in {
+        io.note("Signed in with a security key.");
+    }
+    signed_in
+}
+
 async fn rsa_hash(session: &client::Handle<Client>) -> Option<russh::keys::HashAlg> {
     session
         .best_supported_rsa_hash()
@@ -473,7 +563,11 @@ async fn try_agent(
     false
 }
 
-async fn try_key_files(io: &Io, session: &mut client::Handle<Client>, target: &Target) -> bool {
+async fn try_key_files(
+    io: &Arc<Io>,
+    session: &mut client::Handle<Client>,
+    target: &Target,
+) -> bool {
     let files = if target.identities.is_empty() {
         default_identities()
     } else {
@@ -497,14 +591,11 @@ async fn try_key_files(io: &Io, session: &mut client::Handle<Client>, target: &T
             }
         };
         let Some(key) = key else { continue };
-        // The secret of a security key is on the device; the file only points to it. The SSH
-        // agent knows how to ask the device, this program does not.
+        // The secret of a security key is on the device; the file only points to it.
         if on_a_security_key(&key.algorithm()) {
-            io.note(&format!(
-                "{} is a key on a security key. Add it to the SSH agent (ssh-add {}) and connect again.",
-                path.display(),
-                path.display()
-            ));
+            if sign_in_with_security_key(io, session, &target.user, &path, &key).await {
+                return true;
+            }
             continue;
         }
         let hash = rsa_hash(session).await;
