@@ -456,7 +456,7 @@ pub fn view<'a>(
                     line = line.push(
                         button(text(crate::i18n::tr("Delete?")).size(11))
                             .padding([3, 6])
-                            .style(button::danger)
+                            .style(crate::kit::danger)
                             .on_press(Msg::ConfirmDelete(e.name.clone())),
                     );
                     line = line.push(small_button(Icon::Close, fg, Msg::CancelDelete));

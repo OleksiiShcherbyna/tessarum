@@ -719,7 +719,7 @@ const STRIP_EXTRAS: f32 = 190.0;
 /// A tab narrower than this shows its title only, without the number or the shortcut.
 const HINT_MIN_TAB_WIDTH: f32 = 110.0;
 /// A connection strip narrower than this shows pictures without words.
-const CONN_WORDS_WIDTH: f32 = 520.0;
+const CONN_WORDS_WIDTH: f32 = 820.0;
 /// Height of the macOS title bar, which the window buttons lie in.
 const TITLE_HEIGHT: f32 = 28.0;
 /// Height of one tab in a column of tabs.
@@ -5133,6 +5133,15 @@ impl App {
     }
 
     fn paste(&mut self, pane: PaneId, text: &str) {
+        // A setting turned on long ago looks like a broken paste: say that it was applied.
+        if self.settings.config.terminal.paste_newlines_as_spaces && text.trim().contains('\n') {
+            self.notice = Some(
+                crate::i18n::tr(
+                    "Pasted on one line: line breaks become spaces (Settings, Terminal).",
+                )
+                .to_string(),
+            );
+        }
         let text = &prepare_paste(text, &self.settings.config.terminal);
         let bracketed = self
             .panes
@@ -6323,7 +6332,10 @@ impl App {
         }
         let body = container(
             row![
-                crate::tokens::vscroll(text(lines.join("\n")).size(13)).height(Length::Shrink),
+                container(
+                    crate::tokens::vscroll(text(lines.join("\n")).size(13)).height(Length::Shrink)
+                )
+                .width(Fill),
                 button(icon(Icon::Close, 11.0).center())
                     .style(button::text)
                     .on_press(Msg::DismissNotice),
@@ -7010,9 +7022,14 @@ impl App {
             |name: String, detail: String, kind: String, recent: bool| -> Element<'_, Msg> {
                 let selected = line.replace(line.get() + 1) == self.picker_sel;
                 let is_agent = name.starts_with(term_config::AGENT_PROFILE_PREFIX);
-                let shown = self
-                    .agent_of(&name)
-                    .map_or_else(|| name.clone(), |a| a.name.clone());
+                let shown = self.agent_of(&name).map_or_else(
+                    || {
+                        name.strip_suffix(term_config::SSH_CONFIG_SUFFIX)
+                            .unwrap_or(&name)
+                            .to_string()
+                    },
+                    |a| a.name.clone(),
+                );
                 let glyph = if is_agent {
                     Icon::Agent
                 } else if recent {
@@ -7023,13 +7040,22 @@ impl App {
                     Icon::Terminal
                 };
                 button(
-                    row![
-                        icon(glyph, 12.0).width(16).center().color(MUTED),
-                        text(shown).size(13),
-                        text(detail).size(11).color(MUTED),
-                    ]
-                    .spacing(8)
-                    .align_y(iced::Center),
+                    container(
+                        row![
+                            icon(glyph, 12.0).width(16).center().color(MUTED),
+                            text(shown)
+                                .size(13)
+                                .wrapping(iced::widget::text::Wrapping::None),
+                            text(detail)
+                                .size(11)
+                                .color(MUTED)
+                                .wrapping(iced::widget::text::Wrapping::None),
+                        ]
+                        .spacing(8)
+                        .align_y(iced::Center),
+                    )
+                    .width(Fill)
+                    .clip(true),
                 )
                 .width(Fill)
                 .padding([5, 10])
@@ -7235,16 +7261,28 @@ impl App {
                         ..container::Style::default()
                     }),
             )
+            // The name and the state take what the buttons leave, and are cut there: with the
+            // room given to them first, the buttons of a narrow pane fell off its edge.
             .push(
                 container(
-                    text(p.label.clone().unwrap_or_default())
-                        .size(13)
-                        .wrapping(iced::widget::text::Wrapping::None),
+                    Row::new()
+                        .spacing(8)
+                        .align_y(iced::Center)
+                        .push(
+                            text(p.label.clone().unwrap_or_default())
+                                .size(13)
+                                .wrapping(iced::widget::text::Wrapping::None),
+                        )
+                        .push(wide.then(|| {
+                            text(state)
+                                .size(12)
+                                .color(Color { a: 0.5, ..fg })
+                                .wrapping(iced::widget::text::Wrapping::None)
+                        })),
                 )
+                .width(Fill)
                 .clip(true),
-            )
-            .push(wide.then(|| text(state).size(12).color(Color { a: 0.5, ..fg })));
-        r = r.push(container(text("")).width(Fill));
+            );
         // Only once there is something to run: an empty menu is a button that does nothing.
         if !self.settings.config.quick_commands.is_empty() {
             r = r.push(
@@ -7535,7 +7573,9 @@ impl App {
                         button(
                             container(
                                 row![
-                                    text(q.name.clone()).size(13).width(130).wrapping(line),
+                                    container(text(q.name.clone()).size(13).wrapping(line))
+                                        .width(130)
+                                        .clip(true),
                                     text(q.command.clone()).size(11).color(MUTED).wrapping(line),
                                 ]
                                 .spacing(12)
@@ -7804,8 +7844,12 @@ impl App {
                     .size(13)
                     .width(96)
                     .wrapping(iced::widget::text::Wrapping::None),
-                button(icon(Icon::ArrowUp, 12.0).center()).on_press(Msg::SearchPrev),
-                button(icon(Icon::ArrowDown, 12.0).center()).on_press(Msg::SearchNext),
+                button(icon(Icon::ArrowUp, 12.0).center())
+                    .style(crate::kit::ghost)
+                    .on_press(Msg::SearchPrev),
+                button(icon(Icon::ArrowDown, 12.0).center())
+                    .style(crate::kit::ghost)
+                    .on_press(Msg::SearchNext),
                 button(text("Aa").size(13))
                     .style(switch_style(s.case_sensitive))
                     .on_press(Msg::SearchCase),
@@ -8018,7 +8062,7 @@ fn font_weights(a: &term_config::Appearance) -> (iced::font::Weight, iced::font:
 fn switch_style(on: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |t: &Theme, status| {
         if on {
-            button::primary(t, status)
+            crate::kit::primary(t, status)
         } else {
             let text_color = t.palette().text;
             button::Style {
@@ -8036,7 +8080,7 @@ fn switch_style(on: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
                         ..text_color
                     },
                     width: 1.0,
-                    radius: 2.0.into(),
+                    radius: crate::tokens::radius::MD.into(),
                 },
                 ..button::Style::default()
             }
@@ -8236,10 +8280,12 @@ fn zsend_bar(typed: &str) -> Element<'_, Msg> {
                     .on_input(Msg::ZsendInput)
                     .on_submit(Msg::ZsendDone)
                     .width(Fill),
-                button(text(crate::i18n::tr("Send")).size(13)).on_press(Msg::ZsendDone),
+                button(text(crate::i18n::tr("Send")).size(13))
+                    .style(crate::kit::primary)
+                    .on_press(Msg::ZsendDone),
                 button(text(crate::i18n::tr("Cancel")).size(13))
                     .on_press(Msg::ZsendCancel)
-                    .style(button::secondary),
+                    .style(crate::kit::secondary),
             ]
             .spacing(8)
             .align_y(iced::Center),
@@ -8284,7 +8330,9 @@ fn rename_bar(r: &Rename) -> Element<'_, Msg> {
             .on_input(Msg::RenameInput)
             .on_submit(Msg::RenameDone)
             .width(Fill),
-            button(text(crate::i18n::tr("Rename")).size(13)).on_press(Msg::RenameDone),
+            button(text(crate::i18n::tr("Rename")).size(13))
+                .style(crate::kit::primary)
+                .on_press(Msg::RenameDone),
         ]
         .spacing(8)
         .align_y(iced::Center),
@@ -8404,9 +8452,11 @@ fn unlock_dialog(u: &Unlock) -> Element<'_, Msg> {
     col = col.push(
         row![
             button(text(crate::i18n::tr("Cancel")))
-                .style(button::secondary)
+                .style(crate::kit::secondary)
                 .on_press(Msg::UnlockCancel),
-            button(text(crate::i18n::tr("Unlock"))).on_press(Msg::UnlockSubmit),
+            button(text(crate::i18n::tr("Unlock")))
+                .style(crate::kit::primary)
+                .on_press(Msg::UnlockSubmit),
         ]
         .spacing(10),
     );
@@ -8447,10 +8497,12 @@ fn paste_dialog(p: &PendingPaste, window: Size) -> Element<'_, Msg> {
             text(crate::i18n::trf("Careful: {}.", &[&reasons.join("; ")])),
             preview(visible(&p.text), window, 260.0),
             row![
-                button(text(crate::i18n::tr("Cancel"))).on_press(Msg::CancelPaste),
+                button(text(crate::i18n::tr("Cancel")))
+                    .style(crate::kit::secondary)
+                    .on_press(Msg::CancelPaste),
                 button(text(crate::i18n::tr("Paste anyway")))
                     .on_press(Msg::ConfirmPaste)
-                    .style(button::danger),
+                    .style(crate::kit::danger),
             ]
             .spacing(10),
         ]
@@ -8466,10 +8518,10 @@ fn mcp_dialog(m: &McpSend, window: Size) -> Element<'_, Msg> {
             preview(visible(&m.text), window, 190.0),
             row![
                 button(text(crate::i18n::tr("Decline")))
-                    .style(button::secondary)
+                    .style(crate::kit::secondary)
                     .on_press(Msg::McpAnswer(false)),
                 button(text(crate::i18n::tr("Type it")))
-                    .style(button::danger)
+                    .style(crate::kit::danger)
                     .on_press(Msg::McpAnswer(true)),
             ]
             .spacing(10),
@@ -8532,10 +8584,10 @@ fn danger_dialog(d: &Danger) -> Element<'_, Msg> {
             .size(13),
             row![
                 button(text(crate::i18n::tr("Cancel")))
-                    .style(button::secondary)
+                    .style(crate::kit::secondary)
                     .on_press(Msg::CancelDanger),
                 button(text(crate::i18n::tr("Run it")))
-                    .style(button::danger)
+                    .style(crate::kit::danger)
                     .on_press(Msg::ConfirmDanger),
             ]
             .spacing(10),
@@ -8566,10 +8618,10 @@ fn close_dialog(c: &Closing) -> Element<'_, Msg> {
             .size(13),
             row![
                 button(text(crate::i18n::tr("Cancel")))
-                    .style(button::secondary)
+                    .style(crate::kit::secondary)
                     .on_press(Msg::CancelClose),
                 button(text(crate::i18n::tr("Close")))
-                    .style(button::danger)
+                    .style(crate::kit::danger)
                     .on_press(Msg::ConfirmClose),
             ]
             .spacing(10),
@@ -8735,6 +8787,10 @@ fn config_events(w: &ConfigWatch) -> impl iced::futures::Stream<Item = Msg> + us
         }
     })
 }
+
+#[cfg(test)]
+#[path = "pictures.rs"]
+mod pictures;
 
 #[cfg(test)]
 mod tests {

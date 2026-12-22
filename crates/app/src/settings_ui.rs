@@ -1430,7 +1430,9 @@ fn profile_editor<'a>(
         col = col.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
     }
     let mut buttons = row![
-        button(text(crate::i18n::tr("Save")).size(14)).on_press(Msg::ProfileSave),
+        button(text(crate::i18n::tr("Save")).size(14))
+            .style(crate::kit::primary)
+            .on_press(Msg::ProfileSave),
         button(text(crate::i18n::tr("Cancel")).size(14))
             .style(kit::secondary)
             .on_press(Msg::ProfileCancel),
@@ -2073,7 +2075,7 @@ fn page_for<'a>(
                         ),
                         |v| Msg::HighlightBold(v == crate::i18n::tr("bold")),
                     ),
-                    button(text(crate::i18n::tr("Add rule")).size(14)).on_press(Msg::HighlightAdd),
+                    button(text(crate::i18n::tr("Add rule")).size(14)).style(crate::kit::primary).on_press(Msg::HighlightAdd),
                     ]
                     .spacing(8)
                     .align_y(iced::Center),
@@ -2138,7 +2140,7 @@ fn page_for<'a>(
                     row![
                     toggler(state.qc_enter).on_toggle(Msg::QcEnter),
                     text(crate::i18n::tr("Enter")).size(13),
-                    button(text(crate::i18n::tr("Add command")).size(14)).on_press(Msg::QcAdd),
+                    button(text(crate::i18n::tr("Add command")).size(14)).style(crate::kit::primary).on_press(Msg::QcAdd),
                     ]
                     .spacing(8)
                     .align_y(iced::Center),
@@ -2166,7 +2168,7 @@ fn page_for<'a>(
                 list = list.push(
                     row![
                         text(name.clone()).size(14).width(Fill),
-                        button(text(crate::i18n::tr("Open")).size(13))
+                        button(text(crate::i18n::tr("Open")).size(13)).style(crate::kit::primary)
                             .padding([4, 12])
                             .on_press(Msg::WsOpen(name.clone())),
                         button(icon(Icon::Trash, 12.0).center())
@@ -2192,7 +2194,7 @@ fn page_for<'a>(
                         .on_submit(Msg::WsSave)
                         .padding([8, 12])
                         .width(Fill),
-                    button(text(crate::i18n::tr("Save current tabs")).size(14))
+                    button(text(crate::i18n::tr("Save current tabs")).size(14)).style(crate::kit::primary)
                         .on_press(Msg::WsSave),
                 ),
             );
@@ -2360,7 +2362,7 @@ fn page_for<'a>(
                             fg,
                             crate::i18n::tr("Keys are kept in the vault. Create it first."),
                             "",
-                            button(text(crate::i18n::tr("Open the Vault page")).size(13))
+                            button(text(crate::i18n::tr("Open the Vault page")).size(13)).style(crate::kit::primary)
                                 .on_press(Msg::Section(Section::Vault)),
                         ),
                     );
@@ -2371,7 +2373,7 @@ fn page_for<'a>(
                             fg,
                             crate::i18n::tr("The vault is locked."),
                             "",
-                            button(text(crate::i18n::tr("Unlock")).size(13)).on_press(Msg::VaultUnlock),
+                            button(text(crate::i18n::tr("Unlock")).size(13)).style(crate::kit::primary).on_press(Msg::VaultUnlock),
                         ),
                     );
                 }
@@ -2384,7 +2386,7 @@ fn page_for<'a>(
                             .map(|k| k.as_str())
                             .unwrap_or_default();
                         let id = p.id.to_string();
-                        let mut save = button(text(crate::i18n::tr("Save key")).size(13));
+                        let mut save = button(text(crate::i18n::tr("Save key")).size(13)).style(crate::kit::primary);
                         if !typed.is_empty() {
                             save = save.on_press(Msg::AiKeySave(id.clone()));
                         }
@@ -2769,12 +2771,12 @@ fn page_for<'a>(
                         .push(text(crate::i18n::tr("There is no vault yet. Choose a passphrase; it cannot be recovered if you forget it.")).size(13))
                         .push(secret("Passphrase", &f.first, Msg::VaultFirst))
                         .push(secret("Repeat the passphrase", &f.second, Msg::VaultSecond))
-                        .push(button(text(crate::i18n::tr("Create the vault")).size(14)).on_press(Msg::VaultCreate));
+                        .push(button(text(crate::i18n::tr("Create the vault")).size(14)).style(crate::kit::primary).on_press(Msg::VaultCreate));
                 }
                 VaultInfo::Locked => {
                     body = body
                         .push(text(crate::i18n::tr("The vault is locked.")).size(13))
-                        .push(button(text(crate::i18n::tr("Unlock")).size(14)).on_press(Msg::VaultUnlock));
+                        .push(button(text(crate::i18n::tr("Unlock")).size(14)).style(crate::kit::primary).on_press(Msg::VaultUnlock));
                 }
                 VaultInfo::Open(entries) => {
                     body = body.push(
@@ -2823,7 +2825,7 @@ fn page_for<'a>(
                             .spacing(8),
                         )
                         .push(secret("The secret", &f.value, Msg::VaultValue))
-                        .push(button(text(crate::i18n::tr("Add")).size(14)).on_press(Msg::VaultAdd))
+                        .push(button(text(crate::i18n::tr("Add")).size(14)).style(crate::kit::primary).on_press(Msg::VaultAdd))
                         .push(text(crate::i18n::tr("Backup and move")).size(15))
                         .push(
                             text(crate::i18n::tr("Export writes a copy under its own passphrase. Import adds the entries of such a copy; entries you already have are kept."))
@@ -2834,7 +2836,7 @@ fn page_for<'a>(
                         .push(secret("Passphrase of the file", &f.file_pass, Msg::VaultFilePass))
                         .push(
                             row![
-                                button(text(crate::i18n::tr("Export")).size(14)).on_press(Msg::VaultExport),
+                                button(text(crate::i18n::tr("Export")).size(14)).style(crate::kit::primary).on_press(Msg::VaultExport),
                                 button(text(crate::i18n::tr("Import")).size(14)).style(kit::secondary).on_press(Msg::VaultImport),
                             ]
                             .spacing(8),
@@ -2886,7 +2888,7 @@ fn page_for<'a>(
                     ]
                     .spacing(8)
                     .align_y(iced::Center)
-                )
+                ).style(crate::kit::primary)
                 .on_press(Msg::SaveRaw),
                 button(text(crate::i18n::tr("Reload from disk")).size(14))
                     .on_press(Msg::ReloadRaw)

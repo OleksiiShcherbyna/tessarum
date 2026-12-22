@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A message says so when a paste of several lines was put on one line by the setting that turns line breaks into spaces.
+- In a narrow pane the buttons above an SSH session (Check server, SFTP, Ports, Pin) stay in reach: the name is cut instead of pushing them off the edge.
+- Buttons in the dialogs, the search bar and the settings have the same rounded look as the rest.
+- Long names no longer run into their neighbours in the menu of saved commands and in the list of profiles, and the cross of a message keeps clear of its text.
+- A suggested fix that comes with an explanation is shown as written, not as one block of code.
 - The menu of saved commands is drawn over the terminal instead of under it, where it could hardly be read, and scrolls when the list is long.
 - Twenty sample commands that only read are added once, to try the menu with.
 - Long names in the server list are cut at the edge instead of wrapping into the next row, and servers from `.ssh/config` are listed without "(.ssh/config)" after each name.

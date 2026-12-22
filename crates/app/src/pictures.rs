@@ -1,0 +1,207 @@
+//! Every page and every box over the window as a picture, to look through by eye: a layout that
+//! wraps, overlaps or hides under something else is not something a test of values finds.
+//!
+//! `GALLERY_OUT=/tmp/pages cargo test -p tessarum pictures_of_every_page -- --ignored`
+//! writes them; `PICTURE_LANG=ru` (or `uk`) draws the other languages, whose words are longer.
+
+use std::borrow::Cow;
+
+use super::*;
+
+/// The state of the window a picture is taken of.
+type Scene = (&'static str, fn(&mut App, PaneId));
+
+fn shoot(app: &App, path: &std::path::Path) {
+    let font = include_bytes!("../assets/fonts/SourceSans3-Variable.ttf").as_slice();
+    let symbols = include_bytes!("../assets/fonts/SymbolsNerdFontMono-Regular.ttf").as_slice();
+    let settings = iced::Settings {
+        fonts: vec![Cow::Borrowed(font), Cow::Borrowed(symbols)],
+        default_font: Font::with_name("Source Sans 3"),
+        ..iced::Settings::default()
+    };
+    let mut ui = iced_test::Simulator::with_size(settings, app.window, app.view());
+    let shot = ui.snapshot(&app.theme()).expect("draw");
+    assert!(shot.matches_image(path).expect("write"));
+    let written = path.with_file_name(format!(
+        "{}-tiny-skia.png",
+        path.file_name().and_then(|n| n.to_str()).unwrap_or("page")
+    ));
+    let _ = std::fs::rename(written, path.with_extension("png"));
+}
+
+/// Runs the animations to their end.
+fn settle(app: &mut App) {
+    for _ in 0..40 {
+        std::thread::sleep(Duration::from_millis(10));
+        let _ = app.update(Msg::Frame(std::time::Instant::now()));
+    }
+}
+
+/// An SSH server with long names, so that a pane has the strip of buttons above it.
+fn fresh(size: Size) -> (App, PaneId) {
+    let (mut app, _) = App::boot();
+    app.paths = None;
+    app.window = size;
+    app.welcome = None;
+    app.problems.clear();
+    app.notice = None;
+    app.settings.config.profiles.insert(
+        "production database replica in Frankfurt".into(),
+        term_config::Profile {
+            kind: "ssh".into(),
+            host: Some("db-replica-01.internal.example.com".into()),
+            user: Some("deploy".into()),
+            group: Some("Devops".into()),
+            production: Some(true),
+            ..term_config::Profile::default()
+        },
+    );
+    for (name, command) in [
+        ("Disk space", "df -h"),
+        (
+            "A command with a very long name indeed",
+            "journalctl -p err -n 30 --no-pager | grep -v noise",
+        ),
+    ] {
+        app.settings
+            .config
+            .quick_commands
+            .push(term_config::QuickCommand {
+                name: name.into(),
+                command: command.into(),
+                enter: true,
+            });
+    }
+    let pane = app.workspace.active_pane().expect("a pane");
+    if let Some(p) = app.panes.get_mut(&pane) {
+        p.kind = "ssh".into();
+        p.profile = "production database replica in Frankfurt".into();
+        p.label = Some("deploy@db-replica-01.internal.example.com".into());
+    }
+    (app, pane)
+}
+
+fn scenes() -> Vec<Scene> {
+    vec![
+        ("window", |_, _| {}),
+        ("sidebar", |app, _| app.sidebar_pinned = true),
+        ("commands-menu", |app, pane| app.quick_menu = Some(pane)),
+        ("profile-menu", |app, _| {
+            let _ = app.update(Msg::ProfileMenu);
+        }),
+        ("tab-menu", |app, _| app.tab_menu = Some(0)),
+        ("palette", |app, _| {
+            app.palette = Some(CommandPalette {
+                query: String::new(),
+                selected: 0,
+                items: app.palette_items(),
+            });
+        }),
+        ("search", |app, pane| {
+            app.search = Some(Search {
+                query: "error".into(),
+                case_sensitive: false,
+                whole_word: false,
+                regex: false,
+                error: None,
+                pane,
+                matches: Vec::new(),
+                current: None,
+            });
+        }),
+        ("rename", |app, _| {
+            app.rename = Some(Rename {
+                index: 0,
+                text: "shop".into(),
+            });
+        }),
+        ("paste-dialog", |app, pane| {
+            app.pending_paste = Some(PendingPaste {
+                pane,
+                text: "cd /var/www\nrm -rf cache\nsystemctl restart nginx\n".into(),
+                warnings: vec![Warning::MultipleLines],
+            });
+        }),
+        ("close-dialog", |app, _| {
+            app.pending_close = Some(Closing::Tabs(vec![0]));
+        }),
+        ("danger-dialog", |app, pane| {
+            app.danger = Some(Danger {
+                pane,
+                bytes: b"\r".to_vec(),
+                server: "production database replica in Frankfurt".into(),
+                command: "sudo systemctl stop postgresql && sudo rm -rf /var/lib/postgresql".into(),
+            });
+        }),
+        ("welcome", |app, _| app.welcome = Some(String::new())),
+        ("unlock", |app, _| {
+            app.unlock = Some(Unlock {
+                pass: zeroize::Zeroizing::new(String::new()),
+                error: None,
+                then: None,
+            });
+        }),
+        ("notice", |app, _| {
+            app.notice = Some(
+                "Cannot open the connection: the server did not answer in time. Check that the \
+                 address and the port are right and that nothing in between blocks them."
+                    .into(),
+            );
+        }),
+        ("ai-answer", |app, pane| {
+            app.ai_answer = Some(crate::answer::Card {
+                pane,
+                title: None,
+                fix: true,
+                body: Some(Ok(
+                    "# Why it fails\nThe disk is **full**.\n\n```bash\ndf -h\n```".into(),
+                )),
+                context: String::new(),
+            });
+        }),
+        ("sftp", |app, pane| {
+            app.sftp.insert(pane, sftp_panel::Panel::connecting());
+        }),
+        ("ports", |app, pane| {
+            app.ports.insert(pane, ports_panel::Panel::default());
+        }),
+    ]
+}
+
+#[test]
+#[ignore = "writes files; run by hand"]
+fn pictures_of_every_page() {
+    let Some(out) = std::env::var_os("GALLERY_OUT") else {
+        return;
+    };
+    let out = std::path::PathBuf::from(out);
+    let lang = match std::env::var("PICTURE_LANG").as_deref() {
+        Ok("ru") => crate::i18n::Lang::Ru,
+        Ok("uk") => crate::i18n::Lang::Uk,
+        _ => crate::i18n::Lang::En,
+    };
+    for (name, size) in [
+        ("wide", Size::new(1280.0, 800.0)),
+        ("small", Size::new(640.0, 420.0)),
+    ] {
+        for (scene, set) in scenes() {
+            let (mut app, pane) = fresh(size);
+            crate::i18n::set(lang);
+            set(&mut app, pane);
+            settle(&mut app);
+            shoot(&app, &out.join(format!("{name}-{scene}")));
+        }
+        for (_, sections) in settings_ui::Section::GROUPS {
+            for section in sections {
+                let (mut app, _) = fresh(size);
+                crate::i18n::set(lang);
+                app.open_settings();
+                if let Some(page) = app.settings_page.as_mut() {
+                    page.section = *section;
+                }
+                settle(&mut app);
+                shoot(&app, &out.join(format!("{name}-settings-{section:?}")));
+            }
+        }
+    }
+}

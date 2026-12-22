@@ -315,7 +315,7 @@ pub fn view<'a, M: Clone + 'a>(
             body = body.push(text(e.clone()).size(14).color(tk.danger));
         }
         Some(Ok(answer)) => {
-            let source = if card.fix {
+            let source = if card.fix && !answer.contains("```") {
                 // A fix is one command: show it as code.
                 format!("```\n{}\n```", answer.trim())
             } else {
