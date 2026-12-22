@@ -2905,12 +2905,7 @@ fn page_for<'a>(
                     .style(kit::secondary),
             ]
             .spacing(8);
-            col.push(if narrow() {
-                column![save, look].spacing(8).into()
-            } else {
-                Element::from(row![save, container(text("")).width(Fill), look])
-            })
-            .into()
+            col.push(column![save, look].spacing(8)).into()
         }
     }
 }

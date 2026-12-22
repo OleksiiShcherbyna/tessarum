@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The made-up sample servers are no longer added, and the palette command that added them is gone. Those already in your settings stay until you delete them.
+- Russian and Ukrainian: the rest of the command palette is translated, and the buttons under the settings file are no longer cut off.
 - Fixed: AI agents, local shells and containers were listed under "Imported from .ssh/config". The agents have their own heading, and the rest are under "On this computer".
 - Find in all tabs (palette, Ctrl/Cmd+Shift+P): the matching lines of every pane in one list; a click goes there with the words marked.
 - A saved command can have blanks: `docker logs --tail {?lines} {?container}` asks for them, shows the command as it will be typed, and runs it once all are filled.
@@ -16,7 +18,6 @@
 - Long names no longer run into their neighbours in the menu of saved commands and in the list of profiles, and the cross of a message keeps clear of its text.
 - A suggested fix that comes with an explanation is shown as written, not as one block of code.
 - The menu of saved commands is drawn over the terminal instead of under it, where it could hardly be read, and scrolls when the list is long.
-- Twenty sample commands that only read are added once, to try the menu with.
 - Long names in the server list are cut at the edge instead of wrapping into the next row, and servers from `.ssh/config` are listed without "(.ssh/config)" after each name.
 - macOS: the red, yellow and green window buttons are in the middle of the tab strip.
 - The server list marks the server in front with the soft fill alone, without the bar beside it.

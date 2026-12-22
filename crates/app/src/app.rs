@@ -91,40 +91,6 @@ fn traffic_lights() -> f32 {
 fn strip_lead() -> f32 {
     traffic_lights() + 30.0
 }
-/// Commands for trying the menu of saved commands: name and what is typed. All only read.
-#[cfg(not(test))]
-const SAMPLE_COMMANDS: [(&str, &str); 20] = [
-    ("Disk space", "df -h"),
-    ("Memory", "free -h"),
-    ("Load", "uptime"),
-    ("Processes", "ps aux | head -15"),
-    ("Who is here", "who"),
-    ("System", "uname -a"),
-    ("Release", "cat /etc/os-release"),
-    ("Addresses", "ip -br a"),
-    ("Ports", "ss -tulpn"),
-    ("Failed services", "systemctl --failed"),
-    ("Recent errors", "journalctl -p err -n 30 --no-pager"),
-    ("Kernel log", "dmesg | tail -20"),
-    ("Biggest folders", "du -sh * | sort -h | tail -10"),
-    ("Files", "ls -lah"),
-    ("Containers", "docker ps"),
-    ("Images", "docker images"),
-    ("Pods", "kubectl get pods"),
-    ("Git state", "git status"),
-    ("Git history", "git log --oneline -10"),
-    ("Logins", "last -n 10"),
-];
-/// Made-up servers for trying the sidebar groups: name, host (documentation addresses, which
-/// lead nowhere) and user.
-const SAMPLE_SERVERS: [(&str, &str, &str); 6] = [
-    ("web-01", "192.0.2.11", "deploy"),
-    ("web-02", "192.0.2.12", "deploy"),
-    ("db-primary", "192.0.2.21", "postgres"),
-    ("db-replica", "192.0.2.22", "postgres"),
-    ("ci-runner", "192.0.2.31", "runner"),
-    ("monitoring", "192.0.2.41", "ops"),
-];
 /// Width of the servers sidebar.
 const SIDEBAR_W: f32 = 270.0;
 const UI_FONT: Font = Font::with_name("Source Sans 3");
@@ -1153,11 +1119,6 @@ impl App {
         std::thread::spawn(|| {
             let _ = crate::fonts::installed();
         });
-        // Once, the first time this version runs: six made-up servers in the group Devops, so
-        // the sidebar shows groups. A marker file keeps them from coming back after deleting.
-        #[cfg(not(test))]
-        app.add_sample_servers_once();
-        app.add_sample_commands_once();
         let fresh = std::env::args().any(|a| a == "--fresh")
             || app.secondary
             || app.settings.config.window.restore_session == Some(false);
@@ -4247,7 +4208,7 @@ impl App {
         for (name, p) in self.settings.all_profiles() {
             if let Some(a) = self.agent_of(name) {
                 items.push(palette::Item {
-                    title: format!("Agent: {}", a.name),
+                    title: crate::i18n::trf("Agent: {}", &[&a.name]),
                     hint: format!("agent.{}", a.id),
                     action: palette::Action::Profile(name.clone()),
                 });
@@ -4266,7 +4227,7 @@ impl App {
         if on_ssh {
             for a in &self.settings.agents {
                 items.push(palette::Item {
-                    title: format!("Agent here (this server): {}", a.name),
+                    title: crate::i18n::trf("Agent here (this server): {}", &[&a.name]),
                     hint: format!("agent.here.{}", a.id),
                     action: palette::Action::AgentHere(a.id.clone()),
                 });
@@ -4274,21 +4235,9 @@ impl App {
         }
         for (tab, label) in self.agent_tabs() {
             items.push(palette::Item {
-                title: format!("Send selection to {label}"),
+                title: crate::i18n::trf("Send selection to {}", &[&label]),
                 hint: "agent.send".into(),
                 action: palette::Action::ToAgent(tab),
-            });
-        }
-        if !self
-            .settings
-            .config
-            .profiles
-            .contains_key(SAMPLE_SERVERS[0].0)
-        {
-            items.push(palette::Item {
-                title: "Add sample servers (group Devops)".into(),
-                hint: "sample.servers".into(),
-                action: palette::Action::SampleServers,
             });
         }
         items.push(palette::Item {
@@ -4297,7 +4246,7 @@ impl App {
             action: palette::Action::FindEverywhere,
         });
         items.push(palette::Item {
-            title: "Ask AI for a command".into(),
+            title: crate::i18n::tr("Ask AI for a command").to_string(),
             hint: "ai.ask".into(),
             action: palette::Action::AskAi,
         });
@@ -4321,28 +4270,28 @@ impl App {
         }
         if self.settings.config.features.read_aloud {
             items.push(palette::Item {
-                title: "Read the selection aloud".into(),
+                title: crate::i18n::tr("Read the selection aloud").to_string(),
                 hint: "speech.read".into(),
                 action: palette::Action::ReadAloud,
             });
             items.push(palette::Item {
-                title: "Stop reading".into(),
+                title: crate::i18n::tr("Stop reading").to_string(),
                 hint: "speech.stop".into(),
                 action: palette::Action::StopReading,
             });
         }
         items.push(palette::Item {
-            title: "AI: explain what is on the screen".into(),
+            title: crate::i18n::tr("AI: explain what is on the screen").to_string(),
             hint: "ai.explain".into(),
             action: palette::Action::AiExplain,
         });
         items.push(palette::Item {
-            title: "AI: fix the problem on the screen".into(),
+            title: crate::i18n::tr("AI: fix the problem on the screen").to_string(),
             hint: "ai.fix".into(),
             action: palette::Action::AiFix,
         });
         items.push(palette::Item {
-            title: "Ask AI a question".into(),
+            title: crate::i18n::tr("Ask AI a question").to_string(),
             hint: "ai.question".into(),
             action: palette::Action::AskAiQuestion,
         });
@@ -4418,10 +4367,6 @@ impl App {
                 Some(pane) => self.update(Msg::AiScreen(pane, true)),
                 None => Task::none(),
             },
-            palette::Action::SampleServers => {
-                self.add_sample_servers();
-                Task::none()
-            }
             palette::Action::Plugin { plugin, command } => {
                 self.run_plugin(plugin, &command);
                 Task::none()
@@ -4442,93 +4387,6 @@ impl App {
             return iced::widget::operation::focus(iced::widget::Id::new("ask-ai"));
         }
         Task::none()
-    }
-
-    /// Adds the sample servers the first time only (see the marker file).
-    #[cfg(not(test))]
-    fn add_sample_servers_once(&mut self) {
-        let Some(marker) = self
-            .paths
-            .as_ref()
-            .map(|p| p.root().join("sample-servers-added"))
-        else {
-            return;
-        };
-        if marker.exists() {
-            return;
-        }
-        self.add_sample_servers();
-        if let Err(e) = std::fs::write(&marker, b"") {
-            tracing::warn!("cannot write {}: {e}", marker.display());
-        }
-    }
-
-    #[cfg(test)]
-    fn add_sample_commands_once(&mut self) {}
-
-    /// Adds [`SAMPLE_COMMANDS`] the first time only, to try the menu with. A name that is taken
-    /// is skipped.
-    #[cfg(not(test))]
-    fn add_sample_commands_once(&mut self) {
-        let Some(marker) = self
-            .paths
-            .as_ref()
-            .map(|p| p.root().join("sample-commands-added"))
-        else {
-            return;
-        };
-        if marker.exists() {
-            return;
-        }
-        for (name, command) in SAMPLE_COMMANDS {
-            let taken = self
-                .settings
-                .config
-                .quick_commands
-                .iter()
-                .any(|q| q.name == name);
-            if !taken {
-                self.settings
-                    .config
-                    .quick_commands
-                    .push(term_config::QuickCommand {
-                        name: name.into(),
-                        command: command.into(),
-                        enter: true,
-                    });
-            }
-        }
-        self.save_config();
-        if let Err(e) = std::fs::write(&marker, b"") {
-            tracing::warn!("cannot write {}: {e}", marker.display());
-        }
-    }
-
-    /// Adds the made-up servers of [`SAMPLE_SERVERS`] to the settings, in the group Devops.
-    /// Nothing is overwritten: a name that is taken is skipped.
-    fn add_sample_servers(&mut self) {
-        let mut added = 0;
-        for (name, host, user) in SAMPLE_SERVERS {
-            if self.settings.config.profiles.contains_key(name) {
-                continue;
-            }
-            self.settings.config.profiles.insert(
-                (*name).to_string(),
-                term_config::Profile {
-                    kind: "ssh".into(),
-                    host: Some((*host).to_string()),
-                    user: Some((*user).to_string()),
-                    group: Some("Devops".into()),
-                    ..term_config::Profile::default()
-                },
-            );
-            added += 1;
-        }
-        self.save_config();
-        self.notice = Some(crate::i18n::trf(
-            "Added {} sample servers to the group Devops",
-            &[&added.to_string()],
-        ));
     }
 
     /// Starts an agent inside the SSH session of `pane`. A stored API key never goes to the
@@ -9072,34 +8930,6 @@ pub(super) mod tests {
         assert_eq!(app.origin().0, left + SIDEBAR_W);
         let _ = app.update(Msg::SidebarToggle);
         assert_eq!(app.area().w, width);
-    }
-
-    #[test]
-    fn the_sample_servers_make_a_group_of_six_and_are_added_once() {
-        let (mut app, _) = App::boot();
-        // Nothing may be written to the real settings file.
-        app.paths = None;
-        // Whatever profiles the machine running the test has must not count.
-        app.settings.config.profiles.clear();
-        let before = app.settings.config.profiles.len();
-        app.add_sample_servers();
-        let group: Vec<_> = app
-            .settings
-            .config
-            .profiles
-            .iter()
-            .filter(|(_, p)| p.group.as_deref() == Some("Devops"))
-            .collect();
-        assert!(group.len() >= 6);
-        assert!(
-            group
-                .iter()
-                .all(|(_, p)| p.kind == "ssh" && p.host.is_some())
-        );
-        assert_eq!(app.settings.config.profiles.len(), before + 6);
-        // A second time changes nothing.
-        app.add_sample_servers();
-        assert_eq!(app.settings.config.profiles.len(), before + 6);
     }
 
     #[test]

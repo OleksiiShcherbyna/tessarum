@@ -85,7 +85,7 @@ pub fn view<'a, M: Clone + 'a>(facts: Facts<'a>, msg: fn(Act) -> M) -> Element<'
     }
     all.push(text(tr("Colours")).size(15))
         .push(schemes.wrap())
-        .push(text("AI").size(15))
+        .push(text(crate::i18n::tr("AI")).size(15))
         .push(text(facts.ai).size(13))
         .push(plain("Set up AI", Act::SetUpAi))
         .push(

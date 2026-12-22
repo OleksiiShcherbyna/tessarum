@@ -11,8 +11,6 @@ pub enum Action {
     ToAgent(u64),
     /// Start this agent (by id) in the active SSH pane.
     AgentHere(String),
-    /// Add six made-up SSH servers in the group Devops, to try the sidebar with.
-    SampleServers,
     AskAi,
     AskAiQuestion,
     Welcome,
