@@ -140,12 +140,27 @@ impl Settings {
 
     /// Looks the agents up again (a program may have been installed since the last time).
     pub fn refresh_agents(&mut self) {
-        let path = std::env::var_os("PATH");
+        let path = crate::agents::search_path(
+            std::env::var_os("PATH").as_deref(),
+            dirs::home_dir().as_deref(),
+        );
         self.agents = crate::agents::resolve(&self.config.agents, path.as_deref());
         self.agent_profiles = self
             .agents
             .iter()
-            .map(|a| (a.profile_name(), a.profile()))
+            .map(|a| {
+                let mut profile = a.profile();
+                // The agent, and what it starts, is looked for where it was found.
+                if cfg!(unix)
+                    && let Some(path) = path.as_ref().and_then(|p| p.to_str())
+                {
+                    profile
+                        .env
+                        .entry("PATH".into())
+                        .or_insert_with(|| path.to_string());
+                }
+                (a.profile_name(), profile)
+            })
             .collect();
     }
 

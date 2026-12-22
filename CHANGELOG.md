@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed: agents such as `claude` were not found when Tessarum was opened from the Dock or a desktop menu, so Settings, AI agents was empty.
+- Settings, AI agents says who answers Explain, Fix and Ask AI right now.
 - Fixed on macOS: the shell is started as a login shell, as other Mac terminals do. When Tessarum was opened from the Dock, programs installed with Homebrew were "command not found".
 - The card in the lower right corner ("Not a command. Ask AI what you meant?" and "Command failed") is gone. It appeared by itself and stayed while the words were on the screen. Explain and Fix now appear only next to text you select; the palette commands still work.
 

@@ -281,6 +281,31 @@ pub fn launch_line(program: &str, args: &[String], env: &[(String, String)]) -> 
     line
 }
 
+/// `path` followed by the folders installers put command line programs in. An application
+/// started from the Dock or a desktop menu gets a `PATH` without them.
+pub fn search_path(
+    path: Option<&std::ffi::OsStr>,
+    home: Option<&Path>,
+) -> Option<std::ffi::OsString> {
+    let mut dirs: Vec<PathBuf> = path.map_or_else(Vec::new, |p| std::env::split_paths(p).collect());
+    let mut more = Vec::new();
+    if let Some(home) = home {
+        for d in [".local/bin", ".claude/local", ".npm-global/bin", ".bun/bin"] {
+            more.push(home.join(d));
+        }
+    }
+    if cfg!(unix) {
+        more.push("/opt/homebrew/bin".into());
+        more.push("/usr/local/bin".into());
+    }
+    for d in more {
+        if !dirs.contains(&d) {
+            dirs.push(d);
+        }
+    }
+    std::env::join_paths(dirs).ok()
+}
+
 /// Finds `program` the way a shell would: as given when it has a folder, else on `PATH`.
 pub fn find_program(program: &str, path_var: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
     let p = Path::new(program);
@@ -459,5 +484,17 @@ mod tests {
     fn no_path_means_nothing_is_found() {
         assert!(find_program("claude", None).is_none());
         assert!(resolve(&BTreeMap::new(), None).is_empty());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_search_path_adds_the_folders_of_installers_once() {
+        let home = Path::new("/home/ann");
+        let found = search_path(Some("/usr/bin:/usr/local/bin".as_ref()), Some(home));
+        let dirs: Vec<PathBuf> = std::env::split_paths(&found.expect("path")).collect();
+        assert_eq!(dirs[0], Path::new("/usr/bin"));
+        assert!(dirs.contains(&home.join(".local/bin")));
+        let twice = dirs.iter().filter(|d| d.ends_with("usr/local/bin")).count();
+        assert_eq!(twice, 1);
     }
 }

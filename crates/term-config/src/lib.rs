@@ -21,7 +21,7 @@ pub mod totp;
 
 pub use agents::{
     Agent, AgentConfig, KeyHeader, PROFILE_PREFIX as AGENT_PROFILE_PREFIX, PROVIDERS, Provider,
-    find_program, launch_line, provider, vault_entry as ai_vault_entry,
+    find_program, launch_line, provider, search_path, vault_entry as ai_vault_entry,
 };
 pub use config::{
     Appearance, CONFIG_VERSION, Config, Features, HighlightRule, Issue, PluginRights, Profile,

@@ -1016,6 +1016,8 @@ pub struct Extras {
     pub ssh_profiles: Vec<String>,
     /// Agents on offer: id, name, found on this machine, provider ids.
     pub agents: Vec<(String, String, bool, Vec<String>)>,
+    /// Who answers Explain, Fix and Ask AI now.
+    pub answers: String,
     /// The window is narrow: rows fold.
     pub narrow: bool,
 }
@@ -2245,6 +2247,14 @@ fn page_for<'a>(
                 .style(kit::card_raised),
             );
             col = col.push(group("Ask AI"));
+            if !extras.answers.is_empty() {
+                col = col.push(
+                    container(text(extras.answers.clone()).size(14))
+                        .padding([12, 16])
+                        .width(Fill)
+                        .style(kit::card),
+                );
+            }
             col = col.push(setting(
                 fg,
                 "Provider",

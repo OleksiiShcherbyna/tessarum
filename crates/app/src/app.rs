@@ -3599,8 +3599,57 @@ impl App {
     }
 
     /// What the Plugins and SSH pages list.
+    /// Who would answer Explain, Fix and Ask AI as things are now, in words. The same order as
+    /// when a question is sent: a key in the vault, a key in the environment, a signed-in
+    /// program.
+    fn answers_now(&self) -> String {
+        let chosen = &self.settings.config.ask_ai.provider;
+        let wanted = || {
+            crate::ai_ask::PROVIDERS
+                .iter()
+                .filter(move |id| chosen == "auto" || chosen == **id)
+        };
+        let in_vault = wanted().find(|id| {
+            self.vault
+                .as_ref()
+                .is_some_and(|v| v.get(&term_config::ai_vault_entry(id)).is_some())
+        });
+        let in_env = || {
+            wanted().find(|id| {
+                term_config::provider(id)
+                    .is_some_and(|p| std::env::var(p.key_env).is_ok_and(|k| !k.trim().is_empty()))
+            })
+        };
+        if let Some(id) = in_vault.or_else(in_env) {
+            return crate::i18n::trf("Now answering: {}, with your API key.", &[id]);
+        }
+        let signed_in = crate::ai_ask::Cli::for_provider(chosen)
+            .iter()
+            .find_map(|c| Some((*c, cli_program(*c, &self.settings.agents)?)));
+        match signed_in {
+            Some((cli, program)) => {
+                let name = match cli {
+                    crate::ai_ask::Cli::Claude => "Claude Code (Claude)",
+                    crate::ai_ask::Cli::Codex => "Codex (ChatGPT)",
+                };
+                crate::i18n::trf(
+                    "Now answering: {}, through its own sign-in. Program: {}",
+                    &[name, &program.display().to_string()],
+                )
+            }
+            None => crate::i18n::tr(
+                "Nobody can answer yet: no API key, and no claude or codex program was found.",
+            )
+            .to_string(),
+        }
+    }
+
     fn settings_extras(&self) -> settings_ui::Extras {
         settings_ui::Extras {
+            answers: match &self.settings_page {
+                Some(p) if p.section == settings_ui::Section::Agents => self.answers_now(),
+                _ => String::new(),
+            },
             narrow: self.window.width < settings_ui::NARROW_WINDOW,
             schemes: self
                 .settings
@@ -7325,19 +7374,8 @@ fn cli_program(cli: crate::ai_ask::Cli, agents: &[term_config::Agent]) -> Option
     if let Some(found) = named.and_then(|p| term_config::find_program(&p, path.as_deref())) {
         return Some(found);
     }
-    if let Some(found) = term_config::find_program(name, path.as_deref()) {
-        return Some(found);
-    }
-    let home = dirs::home_dir()?;
-    [
-        home.join(".local/bin"),
-        home.join(".claude/local"),
-        home.join(".npm-global/bin"),
-        PathBuf::from("/opt/homebrew/bin"),
-        PathBuf::from("/usr/local/bin"),
-    ]
-    .iter()
-    .find_map(|d| term_config::find_program(name, Some(d.as_os_str())))
+    let more = term_config::search_path(path.as_deref(), dirs::home_dir().as_deref());
+    term_config::find_program(name, more.as_deref())
 }
 
 /// Looks for running containers and pods without holding the window up.
