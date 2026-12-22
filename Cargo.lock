@@ -5951,7 +5951,7 @@ dependencies = [
 
 [[package]]
 name = "term-aigate"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "getrandom 0.4.4",
  "thiserror 2.0.21",
@@ -5964,7 +5964,7 @@ dependencies = [
 
 [[package]]
 name = "term-api"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -5974,7 +5974,7 @@ dependencies = [
 
 [[package]]
 name = "term-config"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "data-encoding",
  "dirs",
@@ -5995,7 +5995,7 @@ dependencies = [
 
 [[package]]
 name = "term-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64",
  "filedescriptor",
@@ -6032,7 +6032,7 @@ dependencies = [
 
 [[package]]
 name = "term-mcp"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde_json",
  "tokio",
@@ -6040,7 +6040,7 @@ dependencies = [
 
 [[package]]
 name = "term-mosh"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aes",
  "flate2",
@@ -6053,7 +6053,7 @@ dependencies = [
 
 [[package]]
 name = "term-plugin"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
  "tempfile",
@@ -6065,7 +6065,7 @@ dependencies = [
 
 [[package]]
 name = "term-serial"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "portable-pty",
  "serialport",
@@ -6075,7 +6075,7 @@ dependencies = [
 
 [[package]]
 name = "term-sftp"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "russh-sftp",
  "tempfile",
@@ -6085,7 +6085,7 @@ dependencies = [
 
 [[package]]
 name = "term-ssh"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "rand 0.10.5",
  "russh",
@@ -6100,7 +6100,7 @@ dependencies = [
 
 [[package]]
 name = "term-telnet"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "term-api",
  "toml",
@@ -6108,7 +6108,7 @@ dependencies = [
 
 [[package]]
 name = "term-tmux"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "term-api",
  "term-core",
@@ -6117,7 +6117,7 @@ dependencies = [
 
 [[package]]
 name = "term-trzsz"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "data-encoding",
  "flate2",
@@ -6130,7 +6130,7 @@ dependencies = [
 
 [[package]]
 name = "term-ui"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "iced",
  "serde",
@@ -6142,7 +6142,7 @@ dependencies = [
 
 [[package]]
 name = "term-update"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "ed25519-dalek",
  "serde",
@@ -6153,7 +6153,7 @@ dependencies = [
 
 [[package]]
 name = "term-vault"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -6169,7 +6169,7 @@ dependencies = [
 
 [[package]]
 name = "term-zmodem"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "memchr",
  "tempfile",
@@ -6188,7 +6188,7 @@ dependencies = [
 
 [[package]]
 name = "tessarum"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "dirs",
  "global-hotkey",

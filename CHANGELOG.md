@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.1 (2026-12-22)
+
+- Explain and Fix have an arrow beside them that opens a small box: describe the problem or what you want done in your own words, then ask.
+- Buttons that belong together are drawn as one block, rounded outside and straight where they meet.
 ## 0.2.0 (2026-12-22)
 
 Tessarum is now an AI terminal that works with the subscription you already have, shows what your assistants are doing, and takes in output a lot faster.

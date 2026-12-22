@@ -13,7 +13,7 @@ use std::time::Duration;
 use iced::futures::{SinkExt, StreamExt, channel::mpsc};
 use iced::widget::{
     Canvas, Column, Row, button, center, column, container, mouse_area, pin, responsive, row,
-    stack, text, text_input,
+    stack, text, text_editor, text_input,
 };
 use iced::{
     Background, Border, Color, Element, Fill, Font, Length, Point, Size, Subscription, Task, Theme,
@@ -309,6 +309,12 @@ enum Msg {
     /// The follow-up question under an answer is being typed.
     AiFollow(String),
     AiFollowGo,
+    /// Open the box for writing more about the text; `true`: about the last command's block.
+    AiDetail(PaneId, bool),
+    AiDetailEdit(text_editor::Action),
+    /// Send what was written: `true` asks for a fix, else for an explanation.
+    AiDetailGo(bool),
+    AiDetailClose,
     /// A click outside an open menu or box.
     Dismiss,
     /// A press that only has to be swallowed (on a window, so it does not reach the backdrop).
@@ -470,8 +476,14 @@ enum Pending {
     NewTab(String, Option<PathBuf>),
     Split(Split),
     Reconnect(PaneId),
-    /// Explain (false) or fix (true) the screen, once the vault is open.
-    AiScreen(PaneId, bool),
+    /// Put the question about the screen again, once the vault is open: the text and what was
+    /// written about it are kept, though the selection may be gone by then.
+    Ai {
+        pane: PaneId,
+        text: String,
+        question: bool,
+        screen: String,
+    },
 }
 
 /// A command that ran at least this long is worth a note when it ends out of sight.
@@ -531,6 +543,32 @@ struct CommandPalette {
     query: String,
     selected: usize,
     items: Vec<palette::Item>,
+}
+
+/// The text being asked about and what the person writes about it.
+struct AiDetail {
+    pane: PaneId,
+    /// The terminal text, taken when the box opened.
+    tail: String,
+    words: text_editor::Content,
+}
+
+/// What the model is asked to do with a piece of terminal text; `words` is what the person wrote.
+fn detail_instruction(fix: bool, words: &str) -> String {
+    let words = words.trim();
+    if fix {
+        let base = "The text shows a problem. Give one command that fixes it or finds its cause.";
+        if words.is_empty() {
+            base.to_string()
+        } else {
+            format!("{base}\nThe person adds: {words}")
+        }
+    } else if words.is_empty() {
+        "Explain what this text means: what happened, whether anything is wrong, and what to do next."
+            .to_string()
+    } else {
+        format!("About the terminal text below: {words}")
+    }
 }
 
 /// What a tab's mark says about the assistant in it.
@@ -798,6 +836,8 @@ struct App {
     ai_answer: Option<crate::answer::Card>,
     /// The follow-up question being typed under that answer.
     ai_follow: Option<String>,
+    /// The box for writing more about a piece of text, before it is sent.
+    ai_detail: Option<AiDetail>,
     /// Panes where an assistant is working right now.
     agent_working: HashSet<PaneId>,
     /// Panes where it stopped while their tab was not looked at.
@@ -955,6 +995,7 @@ impl App {
             ask_ai: None,
             ai_answer: None,
             ai_follow: None,
+            ai_detail: None,
             agent_working: HashSet::new(),
             agent_stopped: HashMap::new(),
             switch_kick: false,
@@ -1515,6 +1556,9 @@ impl App {
         if self.ask_ai.as_ref().is_some_and(|a| a.pane == pane) {
             self.ask_ai = None;
         }
+        if self.ai_detail.as_ref().is_some_and(|d| d.pane == pane) {
+            self.ai_detail = None;
+        }
         if self.quick_menu == Some(pane) {
             self.quick_menu = None;
         }
@@ -1790,6 +1834,7 @@ impl App {
             || self.rename.is_some()
             || self.ask_ai.is_some()
             || self.ai_follow.is_some()
+            || self.ai_detail.is_some()
             || self.zsend.is_some()
             || self.unlock.is_some()
             || self.palette.is_some()
@@ -2089,6 +2134,7 @@ impl App {
             },
             Msg::TabPress(i) => {
                 self.quick_menu = None;
+                self.ai_detail = None;
                 self.settings_active = false;
                 self.workspace.activate(i);
                 if let Some(t) = self.workspace.active_tab() {
@@ -2113,37 +2159,38 @@ impl App {
                 }
             }
             Msg::AiScreen(pane, fix) => {
-                let Some(p) = self.panes.get(&pane) else {
+                let Some(tail) = self.screen_text(pane) else {
                     return Task::none();
                 };
-                // What is selected, or else the last lines of the screen, capped: this is all that
-                // leaves the computer.
-                let picked = p
-                    .selection
-                    .filter(|sel| !sel.is_empty())
-                    .and_then(|sel| {
-                        let (a, b) = sel.ordered();
-                        p.session.text_in_range(a, b).ok()
-                    })
-                    .filter(|t| !t.trim().is_empty());
-                let tail = match picked {
-                    Some(t) => t,
-                    None => {
-                        let lines: Vec<String> =
-                            p.snapshot.text().lines().map(str::to_string).collect();
-                        lines[lines.len().saturating_sub(80)..].join("\n")
-                    }
-                };
-                let tail: String = crate::redact::redact(&tail)
-                    .chars()
-                    .rev()
-                    .take(6000)
-                    .collect::<Vec<_>>()
-                    .into_iter()
-                    .rev()
-                    .collect();
                 return self.start_ai(pane, fix, tail);
             }
+            Msg::AiDetail(pane, block) => {
+                let tail = block
+                    .then(|| self.last_block_text(pane))
+                    .flatten()
+                    .or_else(|| self.screen_text(pane));
+                if let Some(tail) = tail {
+                    self.ai_detail = Some(AiDetail {
+                        pane,
+                        tail,
+                        words: text_editor::Content::new(),
+                    });
+                    return iced::widget::operation::focus(iced::widget::Id::new("detail"));
+                }
+            }
+            Msg::AiDetailEdit(action) => {
+                if let Some(d) = &mut self.ai_detail {
+                    d.words.perform(action);
+                }
+            }
+            Msg::AiDetailGo(fix) => {
+                if let Some(d) = self.ai_detail.take() {
+                    self.failed.remove(&d.pane);
+                    let text = detail_instruction(fix, &d.words.text());
+                    return self.ask_about(d.pane, text, !fix, d.tail);
+                }
+            }
+            Msg::AiDetailClose => self.ai_detail = None,
             Msg::ToggleRecord(pane) => self.toggle_recording(pane),
             Msg::QuakePoll => {
                 let wanted = self.settings.config.window.quake_hotkey.clone();
@@ -2198,7 +2245,10 @@ impl App {
                 };
                 let prompt = crate::redact::redact(&prompt);
                 // Kept with the answer, for a question that follows it.
-                let context = a.screen.clone().unwrap_or_else(|| a.text.clone());
+                let context = match &a.screen {
+                    Some(screen) => format!("{screen}\n\nAsked: {}", a.text),
+                    None => a.text.clone(),
+                };
                 if let Some(card) = &mut self.ai_answer
                     && from_screen
                 {
@@ -2245,14 +2295,19 @@ impl App {
                     );
                 }
                 let Some((id, key)) = found else {
-                    self.ask_ai = None;
+                    let asked = self.ask_ai.take();
                     self.ai_answer = None;
                     if self.vault.is_none() && self.vault_exists() && from_screen {
                         // The key may be in the locked vault: ask for the passphrase, then retry.
                         self.unlock = Some(Unlock {
                             pass: Zeroizing::new(String::new()),
                             error: None,
-                            then: Some(Pending::AiScreen(pane, !question)),
+                            then: asked.map(|a| Pending::Ai {
+                                pane,
+                                text: a.text,
+                                question,
+                                screen: a.screen.unwrap_or_default(),
+                            }),
                         });
                         return iced::widget::operation::focus(iced::widget::Id::new("unlock"));
                     }
@@ -2748,6 +2803,7 @@ impl App {
                         || self.pending_paste.take().is_some()
                         || self.unlock.take().is_some()
                         || self.ai_follow.take().is_some()
+                        || self.ai_detail.take().is_some()
                         || self.quick_menu.take().is_some()
                         || self
                             .workspace
@@ -4153,7 +4209,7 @@ impl App {
             Pending::NewTab(p, _) => Some(p.clone()),
             Pending::Split(_) => Some(self.active_profile()),
             Pending::Reconnect(pane) => self.panes.get(pane).map(|p| p.profile.clone()),
-            Pending::AiScreen(..) => None,
+            Pending::Ai { .. } => None,
         };
         let mut locked = self.vault.is_none() && self.vault_exists();
         if locked
@@ -4185,7 +4241,7 @@ impl App {
         match action {
             Pending::NewTab(profile, cwd) => self.new_tab(&profile, cwd),
             Pending::Split(s) => self.split(s),
-            Pending::AiScreen(..) => {}
+            Pending::Ai { .. } => {}
             Pending::Reconnect(pane) => {
                 if let Some(profile) = self.panes.get(&pane).map(|p| p.profile.clone())
                     && let Err(e) = self.spawn_pane(pane, &profile, None)
@@ -4223,8 +4279,14 @@ impl App {
                 if let Some(u) = self.unlock.take()
                     && let Some(action) = u.then
                 {
-                    if let Pending::AiScreen(pane, fix) = action {
-                        return self.update(Msg::AiScreen(pane, fix));
+                    if let Pending::Ai {
+                        pane,
+                        text,
+                        question,
+                        screen,
+                    } = action
+                    {
+                        return self.ask_about(pane, text, question, screen);
                     }
                     self.run_pending(action);
                 }
@@ -4666,33 +4728,55 @@ impl App {
         self.update(Msg::AskGo)
     }
 
+    /// What is selected, or else the last lines of the screen, without secrets and capped: this
+    /// is all that leaves the computer.
+    fn screen_text(&self, pane: PaneId) -> Option<String> {
+        let p = self.panes.get(&pane)?;
+        let picked = p
+            .selection
+            .filter(|sel| !sel.is_empty())
+            .and_then(|sel| {
+                let (a, b) = sel.ordered();
+                p.session.text_in_range(a, b).ok()
+            })
+            .filter(|t| !t.trim().is_empty());
+        let text = picked.unwrap_or_else(|| {
+            let lines: Vec<String> = p.snapshot.text().lines().map(str::to_string).collect();
+            lines[lines.len().saturating_sub(80)..].join("\n")
+        });
+        let text = crate::redact::redact(&text);
+        let skip = text.chars().count().saturating_sub(6000);
+        Some(text.chars().skip(skip).collect())
+    }
+
     /// Opens the answer card and asks the model about `tail`: explain it, or give a fix.
     fn start_ai(&mut self, pane: PaneId, fix: bool, tail: String) -> Task<Msg> {
-        let (text, label) = if fix {
-            (
-                "The text shows a problem. Give one command that fixes it or finds its cause.",
-                "fix",
-            )
-        } else {
-            (
-                "Explain what this text means: what happened, whether anything is wrong, and what to do next.",
-                "explain",
-            )
-        };
-        tracing::debug!(label, "asking the model about the screen");
+        self.ask_about(pane, detail_instruction(fix, ""), !fix, tail)
+    }
+
+    /// Opens the answer card and asks `text` about `screen`; `question`: a free answer, else one
+    /// command.
+    fn ask_about(
+        &mut self,
+        pane: PaneId,
+        text: String,
+        question: bool,
+        screen: String,
+    ) -> Task<Msg> {
+        tracing::debug!(question, "asking the model about the screen");
         self.ai_follow = None;
         self.ask_ai = Some(AskAi {
             pane,
-            text: text.to_string(),
+            text,
             busy: false,
-            question: !fix,
-            screen: Some(tail),
+            question,
+            screen: Some(screen),
         });
         // The card is up at once, saying the model is thinking; the answer fills it.
         self.ai_answer = Some(crate::answer::Card {
             pane,
             title: None,
-            fix,
+            fix: !question,
             body: None,
             context: String::new(),
         });
@@ -6630,6 +6714,7 @@ impl App {
                 && selected
                 && self.ask_ai.is_none()
                 && self.ai_answer.is_none()
+                && self.ai_detail.is_none()
             {
                 // Right by the end of the selection: below its last cell, or above its first one
                 // when there is no room below; sideways it follows the end of the text.
@@ -6646,25 +6731,24 @@ impl App {
                 let x = (r.x + last.1 as f32 * w - 20.0)
                     .min(r.x + r.w - 190.0)
                     .max(r.x);
-                let one = |label: &'static str, fix: bool| {
-                    button(
-                        row![
-                            icon(Icon::Agent, 11.0),
-                            text(crate::i18n::tr(label)).size(12)
-                        ]
-                        .spacing(6)
-                        .align_y(iced::Center),
-                    )
-                    .padding([4, 10])
-                    .style(crate::answer::glass)
-                    .on_press(Msg::AiScreen(id, fix))
+                let label = |name: &'static str| -> Element<'_, Msg> {
+                    row![
+                        icon(Icon::Agent, 11.0),
+                        text(crate::i18n::tr(name)).size(12)
+                    ]
+                    .spacing(6)
+                    .align_y(iced::Center)
+                    .into()
                 };
                 floating.push(
-                    pin(mouse_area(
-                        container(row![one("Explain", false), one("Fix", true)].spacing(4))
-                            .padding(4)
-                            .style(crate::answer::glass_panel),
-                    )
+                    pin(mouse_area(crate::segments::segmented(vec![
+                        (label("Explain"), Msg::AiScreen(id, false)),
+                        (label("Fix"), Msg::AiScreen(id, true)),
+                        (
+                            icon(Icon::ChevronDown, 12.0).into(),
+                            Msg::AiDetail(id, false),
+                        ),
+                    ]))
                     .on_press(Msg::Noop))
                     .x(x)
                     .y(y)
@@ -6684,6 +6768,7 @@ impl App {
                 && self.ask_ai.is_none()
                 && self.ai_answer.is_none()
                 && !self.settings_active
+                && self.ai_detail.is_none()
                 && (failed.is_some() || unknown)
             {
                 let (label, fix, explain) = match failed {
@@ -6703,23 +6788,43 @@ impl App {
                         row![
                             icon(Icon::Agent, 12.0),
                             text(label).size(12),
-                            button(text(crate::i18n::tr("Fix")).size(12))
-                                .padding([3, 10])
-                                .style(crate::kit::secondary)
-                                .on_press(fix),
-                            button(text(crate::i18n::tr("Explain")).size(12))
-                                .padding([3, 10])
-                                .style(crate::kit::ghost)
-                                .on_press(explain),
+                            crate::segments::segmented(vec![
+                                (text(crate::i18n::tr("Fix")).size(12).into(), fix),
+                                (text(crate::i18n::tr("Explain")).size(12).into(), explain),
+                                (
+                                    icon(Icon::ChevronDown, 12.0).into(),
+                                    Msg::AiDetail(id, failed.is_some()),
+                                ),
+                            ]),
                         ]
                         .spacing(10)
                         .align_y(iced::Center),
                     )
                     .padding([6, 12])
                     .style(crate::tokens::raised))
-                    .x((r.x + r.w - 440.0).max(r.x))
+                    .x((r.x + r.w - 460.0).max(r.x))
                     .y((r.y + r.h - 52.0).max(r.y))
                     .into(),
+                );
+            }
+            if let Some(d) = self.ai_detail.as_ref().filter(|d| d.pane == id) {
+                let (width, height) = (400.0_f32.min(r.w - 16.0).max(240.0), 176.0);
+                let at = p.selection.filter(|_| selected).map(|sel| sel.ordered().1);
+                let (x, y) = match at {
+                    Some((line, col)) => {
+                        let row = (line + p.snapshot.display_offset as i32 + 1) as f32;
+                        (
+                            r.x + col as f32 * self.metrics.width - 20.0,
+                            r.y + row * self.metrics.height + 10.0,
+                        )
+                    }
+                    None => (r.x + r.w - width - 8.0, r.y + r.h - height - 8.0),
+                };
+                floating.push(
+                    pin(iced::widget::opaque(detail_box(d, width)))
+                        .x(x.min(r.x + r.w - width - 8.0).max(r.x))
+                        .y(y.min(r.y + r.h - height - 8.0).max(r.y))
+                        .into(),
                 );
             }
             if p.session.is_recording() {
@@ -7412,6 +7517,73 @@ fn top_box<'a>(content: impl Into<Element<'a, Msg>>, width: f32) -> Element<'a, 
         .padding([TAB_BAR + 8.0, 12.0])
         .center_x(Fill)
         .align_top(Fill)
+        .into()
+}
+
+/// The box under the buttons: what to tell the model about the text, in as many words as wanted.
+fn detail_box(d: &AiDetail, width: f32) -> Element<'_, Msg> {
+    let words = text_editor(&d.words)
+        .id(iced::widget::Id::new("detail"))
+        .placeholder(crate::i18n::tr(
+            "Describe the problem, or what you want done",
+        ))
+        .size(13)
+        .height(78)
+        .style(|theme, status| {
+            let mut style = text_editor::default(theme, status);
+            style.border.radius = crate::tokens::radius::SM.into();
+            style
+        })
+        .on_action(Msg::AiDetailEdit)
+        .key_binding(|press| {
+            use text_editor::{Binding, KeyPress};
+            let KeyPress { key, modifiers, .. } = &press;
+            match key {
+                // Enter asks; Shift+Enter is a new line.
+                keyboard::Key::Named(keyboard::key::Named::Enter) if modifiers.shift() => {
+                    Some(Binding::Enter)
+                }
+                keyboard::Key::Named(keyboard::key::Named::Enter) => {
+                    Some(Binding::Custom(Msg::AiDetailGo(false)))
+                }
+                keyboard::Key::Named(keyboard::key::Named::Escape) => {
+                    Some(Binding::Custom(Msg::AiDetailClose))
+                }
+                _ => Binding::from_key_press(press),
+            }
+        });
+    let head = row![
+        icon(Icon::Agent, 12.0),
+        text(crate::i18n::tr("Tell more")).size(12).width(Fill),
+        button(icon(Icon::Close, 9.0))
+            .padding(4)
+            .style(button::text)
+            .on_press(Msg::AiDetailClose),
+    ]
+    .spacing(8)
+    .align_y(iced::Center);
+    let actions = row![
+        text(crate::i18n::tr("Shift+Enter: new line"))
+            .size(11)
+            .color(MUTED)
+            .width(Fill),
+        crate::segments::segmented(vec![
+            (
+                text(crate::i18n::tr("Explain")).size(12).into(),
+                Msg::AiDetailGo(false),
+            ),
+            (
+                text(crate::i18n::tr("Fix")).size(12).into(),
+                Msg::AiDetailGo(true),
+            ),
+        ]),
+    ]
+    .spacing(8)
+    .align_y(iced::Center);
+    container(column![head, words, actions].spacing(8))
+        .padding(10)
+        .width(width)
+        .style(crate::answer::glass_panel)
         .into()
 }
 
@@ -8383,6 +8555,16 @@ mod tests {
                 context: String::new(),
             });
         }
+        // PICTURE_DETAIL=1 shows the box for writing more.
+        if std::env::var_os("PICTURE_DETAIL").is_some() {
+            app.ai_detail = Some(AiDetail {
+                pane: first,
+                tail: String::new(),
+                words: text_editor::Content::with_text(
+                    "The port was free yesterday. I do not want to stop the other program.",
+                ),
+            });
+        }
         // PICTURE_SELECT=1 selects a few lines, to see the Explain and Fix buttons.
         if std::env::var_os("PICTURE_SELECT").is_some()
             && let Some(id) = app.workspace.active_pane()
@@ -8404,7 +8586,11 @@ mod tests {
         };
         let mut ui = iced_test::Simulator::with_size(settings, app.window, app.view());
         let shot = ui.snapshot(&app.theme()).expect("draw");
-        let path = std::path::Path::new(&out).join(if app.ai_answer.is_some() {
+        let path = std::path::Path::new(&out).join(if app.ai_detail.is_some() {
+            "ai-detail"
+        } else if std::env::var_os("PICTURE_SELECT").is_some() {
+            "ai-select"
+        } else if app.ai_answer.is_some() {
             "ai-answer"
         } else {
             "window"
@@ -8439,6 +8625,37 @@ mod tests {
             "view alone: {:.3} ms each",
             t.elapsed().as_secs_f64() * 1000.0 / 2000.0
         );
+    }
+
+    #[test]
+    fn more_can_be_written_about_a_piece_of_text() {
+        let (mut app, _) = App::boot();
+        let pane = app.workspace.active_pane().expect("pane");
+        let _ = app.update(Msg::AiDetail(pane, false));
+        assert!(app.ai_detail.is_some() && app.overlay_open());
+        let _ = app.update(Msg::Escape);
+        assert!(app.ai_detail.is_none());
+        assert!(detail_instruction(false, "  ").starts_with("Explain"));
+        assert!(detail_instruction(false, "why twice?").ends_with("why twice?"));
+        assert!(detail_instruction(true, "keep the data").ends_with("keep the data"));
+    }
+
+    #[test]
+    fn a_tab_tells_what_its_assistant_does() {
+        let (mut app, _) = App::boot();
+        let first = app.workspace.active_pane().expect("pane");
+        app.workspace.open_tab("shell");
+        let mark = |app: &App| app.agent_mark(&[first]);
+        app.note_agent(first, "◐ Claude Code");
+        assert_eq!(mark(&app), Some(AgentMark::Working));
+        app.note_agent(first, "\u{2733} Claude Code");
+        assert_eq!(mark(&app), Some(AgentMark::Done));
+        app.note_agent(first, "◑ Claude Code");
+        assert_eq!(mark(&app), Some(AgentMark::Working));
+        app.note_agent(first, "bash");
+        app.workspace.activate(0);
+        app.sync_title();
+        assert_eq!(mark(&app), None);
     }
 
     #[test]

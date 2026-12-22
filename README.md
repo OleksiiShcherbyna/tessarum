@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.0/Tessarum-0.2.0-macos-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-5b9dff?style=for-the-badge&logo=apple&logoColor=white"></a>
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.0/Tessarum-0.2.0-windows-x86_64.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-5b9dff?style=for-the-badge"></a>
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.0/tessarum_0.2.0_amd64.deb"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-5b9dff?style=for-the-badge&logo=linux&logoColor=white"></a>
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.1/Tessarum-0.2.1-macos-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-5b9dff?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.1/Tessarum-0.2.1-windows-x86_64.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-5b9dff?style=for-the-badge"></a>
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.1/tessarum_0.2.1_amd64.deb"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-5b9dff?style=for-the-badge&logo=linux&logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -21,7 +21,7 @@
 
 ## Stuck on an error? Ask right there
 
-Something failed and the message makes no sense. Select it and press **Explain**. You get a short answer in plain words, and a command you can put at your prompt with one click. Nothing runs until you press Enter yourself. Still unclear? Ask a follow-up.
+Something failed and the message makes no sense. Select it and press **Explain**. You get a short answer in plain words, and a command you can put at your prompt with one click. Nothing runs until you press Enter yourself. Want to say more first? The little arrow beside the buttons opens a box for your own words. Still unclear? Ask a follow-up.
 
 <p align="center">
   <img src="assets/readme/ai-answer.png" width="880" alt="An explanation of a failed command, with a ready command and a follow-up button">
@@ -79,7 +79,7 @@ Built in Rust as one native program, with no browser inside. It keeps up with fl
 2. **Install.**
    - **macOS** (Apple silicon): open the `.dmg` and drag Tessarum to Applications. The first time, right click it and choose **Open**: the app is not notarized by Apple yet.
    - **Windows:** unzip and run `tessarum.exe`.
-   - **Linux:** `sudo apt install ./tessarum_0.2.0_amd64.deb`, or unpack the [`.tar.gz`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.0/Tessarum-0.2.0-linux-x86_64.tar.gz).
+   - **Linux:** `sudo apt install ./tessarum_0.2.1_amd64.deb`, or unpack the [`.tar.gz`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.1/Tessarum-0.2.1-linux-x86_64.tar.gz).
 3. **Turn on AI** (optional). Sign in to [Claude Code](https://claude.com/claude-code) or Codex (`codex login`), or add an API key in **Settings → AI agents**.
 
 Coming from another terminal? `tessarum --import path/to/config.yaml` brings your profiles and shortcuts.

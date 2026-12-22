@@ -381,23 +381,21 @@ fn block_view<'a, M: Clone + 'a>(
             for l in code.lines() {
                 lines = lines.push(rich_text(shell_spans(l, tk, mono)).size(13));
             }
-            let mut actions = row![
-                text("").width(Fill),
-                glass_button(
-                    Icon::Copy,
-                    crate::i18n::tr("Copy").to_string(),
-                    on_copy(code.clone())
-                ),
-            ]
-            .spacing(6);
+            let part = |glyph: Icon, label: &'static str| -> Element<'a, M> {
+                row![icon(glyph, 11.0), text(crate::i18n::tr(label)).size(12)]
+                    .spacing(6)
+                    .align_y(iced::Center)
+                    .into()
+            };
+            let mut parts = vec![(part(Icon::Copy, "Copy"), on_copy(code.clone()))];
             // One command can be typed at the prompt; several lines are only copied.
             if code.lines().filter(|l| !l.trim().is_empty()).count() == 1 {
-                actions = actions.push(glass_button(
-                    Icon::Terminal,
-                    crate::i18n::tr("Type at prompt").to_string(),
+                parts.push((
+                    part(Icon::Terminal, "Type at prompt"),
                     on_type(pane, code.trim().to_string()),
                 ));
             }
+            let actions = row![text("").width(Fill), crate::segments::segmented(parts)];
             container(column![lines, actions].spacing(8))
                 .padding(10)
                 .width(Fill)

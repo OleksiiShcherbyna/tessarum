@@ -488,6 +488,17 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Ассистент закончил",
         "Асистент закінчив",
     ),
+    ("Tell more", "Подробнее", "Докладніше"),
+    (
+        "Describe the problem, or what you want done",
+        "Опишите проблему или что нужно сделать",
+        "Опишіть проблему або що треба зробити",
+    ),
+    (
+        "Shift+Enter: new line",
+        "Shift+Enter: новая строка",
+        "Shift+Enter: новий рядок",
+    ),
     ("Ask AI: {}", "Вопрос ИИ: {}", "Питання до ШІ: {}"),
     (
         "Ask AI for a command",

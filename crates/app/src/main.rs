@@ -20,6 +20,7 @@ mod ports_panel;
 mod profile_form;
 mod quake;
 mod redact;
+mod segments;
 mod settings_ui;
 mod sftp_panel;
 mod switch;
