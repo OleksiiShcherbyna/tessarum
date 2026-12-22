@@ -1,12 +1,19 @@
 <p align="center">
-  <img src="packaging/icon/icon-128.png" width="112" alt="Tessarum">
+  <img src="packaging/icon/icon-128.png" width="96" alt="">
 </p>
 
-<h1 align="center">Tessarum AI terminal</h1>
+<h1 align="center">Tessarum</h1>
 
 <p align="center">
-  <b>A fast, good-looking terminal that explains errors and helps you fix them.</b><br>
-  For your own computer and your servers. macOS, Windows and Linux. Free and open source.
+  <b>The terminal that explains the error, and helps you fix it.</b><br>
+  For your computer and your servers. macOS, Windows, Linux. Free and open source.
+</p>
+
+<p align="center">
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/OleksiiShcherbyna/tessarum?style=flat-square&color=5b9dff&label=release"></a>
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/actions/workflows/ci.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/OleksiiShcherbyna/tessarum/ci.yml?branch=main&style=flat-square&label=build"></a>
+  <img alt="Written in Rust, no browser inside" src="https://img.shields.io/badge/Rust-no%20browser%20inside-e8833a?style=flat-square&logo=rust&logoColor=white">
+  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3fb87f?style=flat-square">
 </p>
 
 <p align="center">
@@ -16,47 +23,182 @@
 </p>
 
 <p align="center">
-  <img src="assets/readme/window.png" width="880" alt="Tessarum with two panes side by side and tabs that show what the AI assistants are doing">
+  <img src="assets/readme/window.png" width="920" alt="Tessarum: the server list, two panes side by side, and tabs that show what the AI assistants are doing">
 </p>
 
-## Stuck on an error? Ask right there
-
-Something failed and the message makes no sense. Select it and press **Explain**. You get a short answer in plain words, and a command you can put at your prompt with one click. Nothing runs until you press Enter yourself. Want to say more first? The little arrow beside the buttons opens a box for your own words. Still unclear? Ask a follow-up.
-
 <p align="center">
-  <img src="assets/readme/ai-answer.png" width="880" alt="An explanation of a failed command, with a ready command and a follow-up button">
+  <a href="#stuck-ask-right-there">AI help</a> ·
+  <a href="#agents-that-tell-you-when-they-need-you">Agents</a> ·
+  <a href="#your-servers">Servers</a> ·
+  <a href="#find-it-run-it">Search and commands</a> ·
+  <a href="#fast">Speed</a> ·
+  <a href="#install">Install</a>
 </p>
 
-- **Use what you already pay for.** A Claude or ChatGPT subscription works without any API key. Keys for Anthropic, OpenAI and OpenRouter work too.
-- **It knows where you are.** On a server over SSH the answer fits the server's system, not your computer's.
-- **Say what you want, get the command.** "Find the biggest files here" turns into a command typed at your prompt, for you to check.
-- **Your secrets stay with you.** Text leaves your computer only when you ask, and passwords, keys and tokens in the usual forms are blanked out first.
+<p align="center"><sub>Features marked <code>next</code> are in the source now and reach the downloads with the next release.</sub></p>
 
-## Run AI assistants and see who needs you
+---
 
-Open Claude Code, Codex, Gemini CLI and others in a tab with one click. Each tab tells you how things are going: a ring while the assistant works, a yellow dot when it is waiting for your answer, a green one when it is done. No more checking tab after tab.
+## Stuck? Ask right there
 
-`Shift+Enter` starts a new line, so long messages are easy to write.
+Select the message that makes no sense and press **Explain**. A short answer in plain words comes back, with a command you can put at your prompt in one click. **Nothing runs until you press Enter.**
 
 <p align="center">
-  <img src="assets/readme/ai-agents.png" width="860" alt="The AI agents page">
+  <img src="assets/readme/ai-answer.png" width="920" alt="An explanation of a failed command with a ready fix">
 </p>
 
-## Your servers, one click away
+<table>
+<tr>
+<td width="50%" valign="top">
 
-Keep your servers in groups, connect through a jump host, forward ports in a small window, and move files by clicking them. A server can have a line of its own to run once you are in, such as `cd /var/www`. Commands you save run with a click, and can ask for a part of themselves first: `docker logs {?container}`. Long jobs keep running when the Wi-Fi drops, and the tab reconnects by itself. Mosh, telnet and serial ports are there too.
+**Use what you already pay for**<br>
+A Claude or ChatGPT subscription works without an API key. Keys for Anthropic, OpenAI and OpenRouter work too.
 
-Graphical programs on a server can open their windows on your screen (X11 forwarding). Turn it on in the SSH profile, on the **Advanced** tab, and only for servers you trust. It needs an X server on your computer: XQuartz on macOS, or XWayland, which Wayland desktops on Linux normally have. Programs that speak only Wayland are not forwarded.
+</td>
+<td width="50%" valign="top">
+
+**It knows where you are**<br>
+Over SSH the answer fits the server's system, not your computer's.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**Words in, command out**<br>
+"Find the biggest files here" becomes a command typed at your prompt, for you to check.
+
+</td>
+<td valign="top">
+
+**Secrets stay home**<br>
+Text leaves your computer only when you ask, with passwords, keys and tokens in the usual forms blanked out first.
+
+</td>
+</tr>
+</table>
+
+## Agents that tell you when they need you
+
+Claude Code, Codex, Gemini CLI and others open in a tab with one click. A ring means the assistant is working, a **yellow dot** that it waits for your answer, a **green one** that it is done. `Shift+Enter` starts a new line, so long messages are easy to write.
 
 <p align="center">
-  <img src="assets/readme/ports-window.png" width="520" alt="Adding a port forwarding">
+  <img src="assets/readme/ai-agents.png" width="820" alt="The AI agents page">
+</p>
+
+## Your servers
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**One list, one click**<br>
+Groups, jump hosts, hosts from `~/.ssh/config`. A server can run a line of its own once you are in, such as `cd /var/www`. <code>next</code>
+
+</td>
+<td width="50%" valign="top">
+
+**Survives bad Wi-Fi**<br>
+Long jobs keep running on the server, and the tab reconnects by itself. Mosh, telnet and serial ports are there too.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**What is wrong here?** <code>next</code><br>
+One button reads load, disks, memory, failed services and recent errors, and the model says what is wrong. Only reading commands are run.
+
+</td>
+<td valign="top">
+
+**Careful on production** <code>next</code><br>
+A marked server is red, and a command that deletes, stops or restarts is asked about first. It reads the line you are on, so a script or an alias gets past it.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**Files and ports**<br>
+Browse files and move them with a click. Forward a port in a small window.
+
+</td>
+<td valign="top">
+
+**A whole group at once** <code>next</code><br>
+**Open all** puts up to 8 servers side by side; with broadcast on, one command goes to every one.
+
+</td>
+</tr>
+</table>
+
+<p align="center">
+  <img src="assets/readme/ports-window.png" width="460" alt="Adding a port forwarding">
 </p>
 
 Passwords live in an encrypted vault. A new or changed server key is never accepted silently.
 
-## Switch on what you need
+<details>
+<summary><b>Graphical programs from a server (X11 forwarding)</b></summary>
+<br>
 
-Extras are off until you turn them on in **Settings → Plugins**:
+A program on the server can open its window on your screen. Turn it on in the SSH profile, on the **Advanced** tab, and only for servers you trust. It needs an X server on your computer: XQuartz on macOS, or XWayland, which Wayland desktops on Linux normally have. Programs that speak only Wayland are not forwarded.
+
+</details>
+
+## Find it, run it
+
+**Search every tab at once.** <code>next</code> Which window printed that error? Open the command palette, choose **Find in all tabs**, click the line, and you are there.
+
+<p align="center">
+  <img src="assets/readme/find-all.png" width="760" alt="Lines that match a word, from all tabs">
+</p>
+
+**Save the commands you keep retyping.** <code>next</code> Run them with a click. Write `{?name}` where something changes, and Tessarum asks for it first and shows what will be typed.
+
+<p align="center">
+  <img src="assets/readme/blanks.png" width="520" alt="A saved command asking for the number of lines and the container">
+</p>
+
+## Keys worth knowing
+
+| | macOS | Windows and Linux |
+|---|---|---|
+| Command palette | `Cmd+Shift+P` | `Ctrl+Shift+P` |
+| New tab | `Cmd+T` | `Ctrl+Shift+T` |
+| Split side by side | `Cmd+D` | `Ctrl+Shift+D` |
+| Split top and bottom | `Cmd+Shift+D` | `Ctrl+Shift+E` |
+| Find | `Cmd+F` | `Ctrl+Shift+F` |
+| Type in all panes | `Cmd+Shift+I` | `Ctrl+Shift+I` |
+
+All of them can be changed in **Settings → Hotkeys**.
+
+## Fast
+
+One native program written in Rust. It keeps up with floods of output:
+
+| Output, MB/s (more is better) | Tessarum | Ghostty 1.4.0 |
+|---|---:|---:|
+| Plain text | **408** | 401 |
+| 16 colours | **333** | 309 |
+| True colour | **352** | 187 |
+| Unicode | **431** | 414 |
+| Numbered lines | **264** | 159 |
+
+<sub>Measured on one MacBook Air (M4) in December 2026. Differences of a few percent are a tie, other machines will differ, and this measures output only.</sub>
+
+## Make it yours
+
+42 colour schemes, light and dark that follow your system, tabs on any side, your own shortcuts. In English, Russian and Ukrainian.
+
+<p align="center">
+  <img src="assets/readme/color-schemes.png" width="820" alt="Colour schemes">
+</p>
+
+<details>
+<summary><b>Extras you switch on in Settings → Plugins</b></summary>
+<br>
 
 | Extra | What it does |
 |---|---|
@@ -71,47 +213,47 @@ Extras are off until you turn them on in **Settings → Plugins**:
 
 You can also add your own plugins, written as WebAssembly. A plugin can do nothing until you allow it.
 
-**Several computers?** Point **Settings → Application** at a folder that Dropbox, iCloud Drive or Syncthing keeps in step, and send your settings, colour schemes and encrypted vault from one to another.
+</details>
 
-## Fast
+<details>
+<summary><b>Several computers</b></summary>
+<br>
 
-Built in Rust as one native program, with no browser inside. It keeps up with floods of output:
+Point **Settings → Application** at a folder that Dropbox, iCloud Drive or Syncthing keeps in step, and send your settings, colour schemes and encrypted vault from one computer to another.
 
-| Output, MB/s (more is better) | Tessarum | Ghostty 1.4.0 |
-|---|---|---|
-| Plain text | 408 | 401 |
-| 16 colours | 333 | 309 |
-| True colour | 352 | 187 |
-| Unicode | 431 | 414 |
-| Numbered lines | 264 | 159 |
+</details>
 
-<sub>Measured on one MacBook Air (M4) in December 2026. Differences of a few percent are a tie, other machines will differ, and this measures output only.</sub>
+## Install
 
-## Make it yours
+| System | How |
+|---|---|
+| **macOS** (Apple silicon) | Open the `.dmg` and drag Tessarum to Applications. The first time, right click it and choose **Open**: the app is not notarized by Apple yet. |
+| **Windows** | Unzip and run `tessarum.exe`. |
+| **Linux** | `sudo apt install ./tessarum_0.2.2_amd64.deb`, or unpack the [`.tar.gz`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.2/Tessarum-0.2.2-linux-x86_64.tar.gz). |
 
-42 colour schemes, light and dark that follow your system, tabs on any side, your own shortcuts. In English, Russian and Ukrainian.
-
-<p align="center">
-  <img src="assets/readme/color-schemes.png" width="860" alt="Color schemes">
-</p>
-
-## Get started
-
-1. **Download** the file for your system above, or pick one on the [releases page](https://github.com/OleksiiShcherbyna/tessarum/releases).
-2. **Install.**
-   - **macOS** (Apple silicon): open the `.dmg` and drag Tessarum to Applications. The first time, right click it and choose **Open**: the app is not notarized by Apple yet.
-   - **Windows:** unzip and run `tessarum.exe`.
-   - **Linux:** `sudo apt install ./tessarum_0.2.2_amd64.deb`, or unpack the [`.tar.gz`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.2/Tessarum-0.2.2-linux-x86_64.tar.gz).
-3. **Turn on AI** (optional). Sign in to [Claude Code](https://claude.com/claude-code) or Codex (`codex login`), or add an API key in **Settings → AI agents**.
+For AI help, sign in to [Claude Code](https://claude.com/claude-code) or Codex (`codex login`), or add an API key in **Settings → AI agents**.
 
 Coming from another terminal? `tessarum --import path/to/config.yaml` brings your profiles and shortcuts.
 
-## Good to know
+**Updates.** From version 0.2.2 the app says when a new version is out and installs it when you click (**Settings → Application**). It accepts only releases signed with the project's key. The check at start asks GitHub and can be turned off.
 
-Tessarum is young (version 0.2), so you may meet rough edges. Please [tell us](https://github.com/OleksiiShcherbyna/tessarum/issues) when you do. From version 0.2.2 the app tells you when a new version is out and installs it when you click (**Settings → Application**). It accepts only releases signed with the project's key. The check at start asks GitHub and can be turned off.
+<details>
+<summary><b>Build from source</b></summary>
+<br>
 
-To build from source: `cargo build --release -p tessarum`. What changed is in the [changelog](CHANGELOG.md).
+```sh
+cargo build --release -p tessarum
+```
 
-## License
+</details>
 
-MIT. Bundled fonts: Source Sans 3 (SIL OFL 1.1, Adobe) and Symbols Nerd Font Mono; see `crates/app/assets/fonts/NOTICE.txt`.
+---
+
+<p align="center">
+  Tessarum is young (version 0.2), so you may meet rough edges.<br>
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/issues">Tell us</a> ·
+  <a href="CHANGELOG.md">What changed</a> ·
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases">All downloads</a>
+</p>
+
+<p align="center"><sub>MIT license. Bundled fonts: Source Sans 3 (SIL OFL 1.1, Adobe) and Symbols Nerd Font Mono; see <code>crates/app/assets/fonts/NOTICE.txt</code>.</sub></p>
