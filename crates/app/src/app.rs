@@ -1969,7 +1969,11 @@ impl App {
             Msg::Resized(size) => self.window = size,
             Msg::Pasted(Some(text)) if !text.is_empty() => {
                 if let Some(pane) = self.workspace.active_pane() {
-                    let verdict = paste_guard::inspect(&text);
+                    let bracketed = self
+                        .panes
+                        .get(&pane)
+                        .is_some_and(|p| p.snapshot.modes.bracketed_paste);
+                    let verdict = paste_guard::inspect_for(&text, bracketed);
                     if verdict.needs_confirmation() && self.settings.config.terminal.paste_warnings
                     {
                         self.pending_paste = Some(PendingPaste {
@@ -7213,10 +7217,17 @@ fn paste_dialog(p: &PendingPaste) -> Element<'_, Msg> {
         column![
             text(crate::i18n::tr("Paste this text?")).size(18),
             text(format!("Careful: {}.", reasons.join("; "))),
-            container(text(visible(&p.text)).font(Font::MONOSPACE).size(13))
-                .padding(8)
-                .width(Fill)
-                .style(container::dark),
+            container(
+                iced::widget::scrollable(
+                    container(text(visible(&p.text)).font(Font::MONOSPACE).size(13))
+                        .padding(8)
+                        .width(Fill)
+                )
+                .height(Length::Shrink)
+            )
+            .max_height(320)
+            .width(Fill)
+            .style(container::dark),
             row![
                 button("Cancel").on_press(Msg::CancelPaste),
                 button("Paste anyway")
@@ -7226,7 +7237,7 @@ fn paste_dialog(p: &PendingPaste) -> Element<'_, Msg> {
             .spacing(10),
         ]
         .spacing(12)
-        .max_width(560),
+        .max_width(760),
     )
     .padding(20)
     .style(crate::tokens::raised);
@@ -7302,7 +7313,7 @@ fn modal(dialog: Element<'_, Msg>) -> Element<'_, Msg> {
 /// Shows control characters in a paste preview instead of acting on them.
 fn visible(text: &str) -> String {
     let mut out = String::new();
-    for c in text.chars().take(600) {
+    for c in text.chars().take(4000) {
         match c {
             '\n' => out.push_str("↵\n"),
             '\r' => out.push('↵'),
@@ -7311,7 +7322,7 @@ fn visible(text: &str) -> String {
             c => out.push(c),
         }
     }
-    if text.chars().count() > 600 {
+    if text.chars().count() > 4000 {
         out.push('…');
     }
     out

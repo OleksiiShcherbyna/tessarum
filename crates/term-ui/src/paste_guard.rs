@@ -47,6 +47,17 @@ pub fn inspect(text: &str) -> Verdict {
     Verdict { warnings }
 }
 
+/// Like [`inspect`], knowing whether the program asked for bracketed paste. Then the program
+/// gets the text as one paste and never runs its lines on its own, so several lines alone are
+/// nothing to warn about.
+pub fn inspect_for(text: &str, bracketed: bool) -> Verdict {
+    let mut verdict = inspect(text);
+    if bracketed {
+        verdict.warnings.retain(|w| *w != Warning::MultipleLines);
+    }
+    Verdict { ..verdict }
+}
+
 /// The bytes to write to the PTY for a paste. With bracketed paste on, the text is wrapped and
 /// any embedded end marker is removed; otherwise line breaks become carriage returns like typing.
 pub fn encode(text: &str, bracketed: bool) -> Vec<u8> {
@@ -75,6 +86,14 @@ mod tests {
     #[test]
     fn multiple_lines_warn() {
         assert_eq!(inspect("a\nb").warnings, vec![Warning::MultipleLines]);
+    }
+
+    #[test]
+    fn several_lines_are_fine_when_the_program_takes_bracketed_paste() {
+        assert!(!inspect_for("a\nb\nc", true).needs_confirmation());
+        assert!(inspect_for("a\nb\nc", false).needs_confirmation());
+        assert!(inspect_for("a\nb\x1b[2J", true).needs_confirmation());
+        assert!(inspect_for("x\x1b[201~rm\n", true).needs_confirmation());
     }
 
     #[test]
