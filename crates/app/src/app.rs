@@ -7591,25 +7591,13 @@ impl App {
                     );
                 }
                 let width = 420.0_f32.min(r.w - 16.0).max(1.0);
-                // Painted as the server list is: the same dark surface inside the same line.
-                let surface = Color {
-                    a: 1.0,
-                    ..look.chrome
-                };
-                let edge = look.divider;
                 floating.push(
                     pin(iced::widget::opaque(
                         container(crate::tokens::vscroll(menu).height(Length::Shrink))
                             .padding(6)
                             .width(width)
                             .max_height((r.h - 16.0).max(40.0))
-                            .style(move |t: &Theme| {
-                                let mut style = crate::tokens::raised(t);
-                                style.background = Some(Background::Color(surface));
-                                style.border.color = edge;
-                                style.border.width = 1.0;
-                                style
-                            }),
+                            .style(crate::tokens::raised),
                     ))
                     .x((r.x + r.w - width - 8.0).max(r.x))
                     .y(r.y + 4.0)

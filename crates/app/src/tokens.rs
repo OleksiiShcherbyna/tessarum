@@ -111,21 +111,43 @@ pub const OK: Color = MIDNIGHT.success;
 pub const WARNING: Color = MIDNIGHT.warning;
 pub const DANGER: Color = MIDNIGHT.danger;
 
-/// The style of a raised layer (menu, dialog, floating bar): the theme's box with large corners
-/// and a soft shadow, as the design specification asks.
+/// The surface and the line of everything that floats over the window, the same as the server
+/// list: darker than the terminal, inside a thin edge.
+pub fn floating(theme: &iced::Theme) -> (Color, Color) {
+    let bg = theme.palette().background;
+    let t = Tokens::for_background(bg);
+    if t.matches(bg) {
+        (t.surface_1, t.border_default)
+    } else {
+        // A scheme of the person's own: the same mixing as the strip of tabs.
+        let dark = |c: f32| c * 0.7;
+        let toward = if bg.r + bg.g + bg.b > 1.5 { 0.0 } else { 1.0 };
+        let edge = |c: f32| c + (toward - c) * 0.12;
+        (
+            Color::from_rgb(dark(bg.r), dark(bg.g), dark(bg.b)),
+            Color::from_rgb(edge(bg.r), edge(bg.g), edge(bg.b)),
+        )
+    }
+}
+
+/// The style of a raised layer (menu, dialog, floating bar, card): large corners, the floating
+/// surface and line, and a shadow under it.
 pub fn raised(theme: &iced::Theme) -> iced::widget::container::Style {
-    let base = iced::widget::container::rounded_box(theme);
+    let (surface, edge) = floating(theme);
     iced::widget::container::Style {
+        background: Some(iced::Background::Color(surface)),
+        text_color: Some(theme.palette().text),
         border: iced::Border {
+            color: edge,
+            width: 1.0,
             radius: radius::LG.into(),
-            ..base.border
         },
         shadow: iced::Shadow {
             color: Color::from_rgba(0.0, 0.0, 0.0, 0.45),
             offset: iced::Vector::new(0.0, 8.0),
             blur_radius: 24.0,
         },
-        ..base
+        ..iced::widget::container::Style::default()
     }
 }
 

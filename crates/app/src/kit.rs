@@ -188,10 +188,11 @@ fn list(theme: &Theme, status: iced_pick_list::Status) -> iced_pick_list::Style 
 
 fn menu(theme: &Theme) -> iced::overlay::menu::Style {
     let t = tk(theme);
+    let (surface, edge) = crate::tokens::floating(theme);
     iced::overlay::menu::Style {
-        background: Background::Color(t.surface_2),
+        background: Background::Color(surface),
         border: Border {
-            color: t.border_strong,
+            color: edge,
             width: 1.0,
             radius: radius::MD.into(),
         },

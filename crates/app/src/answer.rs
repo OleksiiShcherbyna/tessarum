@@ -229,29 +229,9 @@ pub fn glass(theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
-/// The card's own look: a see-through panel with a faint outline and a soft shadow.
+/// The card's own look, the same as every other floating layer.
 pub fn glass_panel(theme: &Theme) -> container::Style {
-    let tk = crate::kit::tk(theme);
-    container::Style {
-        background: Some(Background::Color(Color {
-            a: 0.985,
-            ..tk.surface_1
-        })),
-        border: Border {
-            color: Color {
-                a: 0.16,
-                ..tk.text_primary
-            },
-            width: 1.0,
-            radius: radius::LG.into(),
-        },
-        shadow: iced::Shadow {
-            color: Color::from_rgba(0.0, 0.0, 0.0, 0.4),
-            offset: iced::Vector::new(0.0, 10.0),
-            blur_radius: 28.0,
-        },
-        ..container::Style::default()
-    }
+    crate::tokens::raised(theme)
 }
 
 /// A button with an icon and a label, in the translucent style.
