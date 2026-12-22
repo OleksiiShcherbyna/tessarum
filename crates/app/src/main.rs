@@ -15,6 +15,7 @@ mod icons;
 mod kit;
 #[cfg(target_os = "macos")]
 mod mac;
+mod notify;
 mod palette;
 mod persist;
 mod ports_panel;

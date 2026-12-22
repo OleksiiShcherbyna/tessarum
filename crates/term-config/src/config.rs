@@ -243,6 +243,9 @@ pub struct Terminal {
     /// Mark a tab with a dot when a command that ran for 10 seconds or more ends while you are in
     /// another tab (needs shell integration).
     pub long_command_alert: bool,
+    /// A notification of the system while the window is not in front: an assistant waits or has
+    /// finished, a long command ended, or a program asked to say something.
+    pub notifications: bool,
     /// Show the rest of a command you ran before in grey while you type it; the Right arrow
     /// accepts it (needs shell integration).
     pub suggest_commands: bool,
@@ -265,6 +268,7 @@ impl Default for Terminal {
             bell: true,
             flash_taskbar: false,
             long_command_alert: true,
+            notifications: true,
             suggest_commands: true,
         }
     }

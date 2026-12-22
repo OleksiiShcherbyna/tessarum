@@ -361,6 +361,10 @@ enum Msg {
     QuickValue(usize, String),
     QuickSubmit,
     QuickCancel,
+    /// The window came to the front, or left it.
+    Away(bool),
+    /// An assistant's spinner stopped a moment ago while the window was away.
+    AgentSettled(PaneId),
     /// The words to find in all tabs.
     EverywhereInput(String),
     /// Go to a found line, by its place in the list.
@@ -911,6 +915,13 @@ struct App {
     quick_menu: Option<PaneId>,
     /// A saved command waiting for its blanks.
     quick_form: Option<QuickForm>,
+    /// The window is not in front: what happens is said through the system.
+    away: bool,
+    /// When each pane last had a notification, so that one cannot flood the screen.
+    told: HashMap<PaneId, std::time::Instant>,
+    /// What would have been shown, for the tests.
+    #[cfg(test)]
+    said: Vec<(String, String)>,
     /// The box that looks through every tab.
     everywhere: Option<find_all::Everywhere>,
     plugins: Vec<term_plugin::Plugin>,
@@ -1098,6 +1109,10 @@ impl App {
             fullscreen: false,
             quick_menu: None,
             quick_form: None,
+            away: false,
+            told: HashMap::new(),
+            #[cfg(test)]
+            said: Vec::new(),
             everywhere: None,
             plugins: Vec::new(),
             vault: None,
@@ -2096,13 +2111,58 @@ impl App {
                     self.activity.insert(tab.id);
                 }
             }
+            Msg::Away(away) => self.away = away,
+            Msg::AgentSettled(pane) => {
+                // The spinner may have started again in the meantime.
+                if self.away
+                    && !self.agent_working.contains(&pane)
+                    && self.panes.contains_key(&pane)
+                {
+                    let words = if self.asks(pane) {
+                        "{}: waiting for your answer"
+                    } else {
+                        "{}: finished"
+                    };
+                    let body = crate::i18n::trf(words, &[&self.tab_name(pane)]);
+                    self.tell(pane, "Tessarum", &body);
+                }
+            }
+            Msg::Session(pane, SessionEvent::Notify(note)) => {
+                let visible = self
+                    .workspace
+                    .active_tab()
+                    .is_some_and(|t| t.root.panes().contains(&pane))
+                    && !self.settings_active;
+                let name = self.tab_name(pane);
+                if self.away {
+                    let title = if note.title.is_empty() {
+                        name
+                    } else {
+                        format!("{name}: {}", note.title)
+                    };
+                    self.tell(pane, &title, &note.body);
+                } else if !visible && self.settings.config.terminal.notifications {
+                    self.alerts.insert(pane);
+                    self.notice = Some(format!("{name}: {}", note.body));
+                }
+            }
             Msg::Session(pane, SessionEvent::Title(t)) => {
-                self.note_agent(pane, &t);
+                let stopped = self.note_agent(pane, &t);
                 if !t.is_empty() {
                     self.workspace.set_title(pane, t.clone());
                     if self.workspace.active_pane() == Some(pane) {
                         self.title = t;
                     }
+                }
+                if stopped && self.away {
+                    // Its question may be drawn a little after its spinner stops.
+                    return Task::perform(
+                        blocking(|| {
+                            std::thread::sleep(Duration::from_millis(1500));
+                            Ok(())
+                        }),
+                        move |_| Msg::AgentSettled(pane),
+                    );
                 }
             }
             Msg::SystemTheme(mode) => {
@@ -2130,6 +2190,16 @@ impl App {
                     && self.history.add(&cmd)
                 {
                     self.save_history();
+                }
+                if self.away
+                    && self.settings.config.terminal.long_command_alert
+                    && took >= LONG_COMMAND
+                {
+                    let body = crate::i18n::trf(
+                        "{}: a command finished ({} s)",
+                        &[&self.tab_name(pane), &took.as_secs().to_string()],
+                    );
+                    self.tell(pane, "Tessarum", &body);
                 }
                 // A long command ended in a tab you are not looking at.
                 let visible = self
@@ -5183,7 +5253,8 @@ impl App {
     }
 
     /// Follows an assistant by the spinner it turns in the window title.
-    fn note_agent(&mut self, pane: PaneId, title: &str) {
+    /// True when the spinner has just stopped.
+    fn note_agent(&mut self, pane: PaneId, title: &str) -> bool {
         if crate::agent_state::is_spinning(title) {
             self.agent_working.insert(pane);
             self.agent_stopped.remove(&pane);
@@ -5201,7 +5272,39 @@ impl App {
                 };
                 self.agent_stopped.insert(pane, now);
             }
+            return true;
         }
+        false
+    }
+
+    /// The name of the tab a pane is in.
+    fn tab_name(&self, pane: PaneId) -> String {
+        self.workspace
+            .tabs()
+            .iter()
+            .find(|t| t.root.panes().contains(&pane))
+            .map(|t| t.shown_title().to_string())
+            .unwrap_or_default()
+    }
+
+    /// A notification of the system about a pane, at most one in five seconds for each.
+    fn tell(&mut self, pane: PaneId, title: &str, body: &str) {
+        if !self.settings.config.terminal.notifications {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let lately = self
+            .told
+            .get(&pane)
+            .is_some_and(|at| now.duration_since(*at) < Duration::from_secs(5));
+        if lately {
+            return;
+        }
+        self.told.insert(pane, now);
+        #[cfg(test)]
+        self.said.push((title.to_string(), body.to_string()));
+        #[cfg(not(test))]
+        crate::notify::show(title, body);
     }
 
     /// Whether the screen of `pane` asks for an answer.
@@ -7884,6 +7987,8 @@ impl App {
         }
         subs.push(iced::event::listen_with(|event, _, _| match event {
             iced::Event::Window(window::Event::FileDropped(p)) => Some(Msg::Dropped(p)),
+            iced::Event::Window(window::Event::Focused) => Some(Msg::Away(false)),
+            iced::Event::Window(window::Event::Unfocused) => Some(Msg::Away(true)),
             _ => None,
         }));
         if let Some(paths) = &self.paths {
@@ -9239,6 +9344,32 @@ pub(super) mod tests {
         assert_ne!(light.1, dark.1, "the open pane was repainted");
         app.settings.system_light = true;
         assert!(pick(&mut app, "system").0 > 0.5, "as the computer");
+    }
+
+    #[test]
+    fn a_program_is_heard_through_the_system_only_while_the_window_is_away() {
+        let (mut app, _) = App::boot();
+        app.paths = None;
+        app.settings.config.terminal.notifications = true;
+        let pane = app.workspace.active_pane().expect("pane");
+        let note = |app: &mut App| {
+            let note = term_core::Note {
+                title: String::new(),
+                body: "build done".into(),
+            };
+            let _ = app.update(Msg::Session(pane, SessionEvent::Notify(note)));
+        };
+        note(&mut app);
+        assert!(app.said.is_empty(), "it is in front of you");
+        let _ = app.update(Msg::Away(true));
+        note(&mut app);
+        note(&mut app);
+        assert_eq!(app.said.len(), 1, "one in five seconds");
+        assert_eq!(app.said[0].1, "build done");
+        app.told.clear();
+        app.settings.config.terminal.notifications = false;
+        note(&mut app);
+        assert_eq!(app.said.len(), 1, "switched off");
     }
 
     #[test]

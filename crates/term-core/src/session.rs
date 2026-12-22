@@ -71,6 +71,8 @@ pub enum SessionEvent {
     Zmodem(ZmodemEvent),
     /// The program reported progress (OSC 9;4).
     Progress(crate::progress::Progress),
+    /// The program asked for a notification (OSC 9 or 777).
+    Notify(crate::notify::Note),
     /// A command ended (shell integration): the exit code when the shell said it, and how long
     /// the command ran.
     CommandDone {
@@ -482,6 +484,7 @@ impl Session {
                 let mut detector = zmodem_dir.as_ref().map(|_| Detector::new());
                 let mut trz_detector = zmodem_dir.as_ref().map(|_| term_trzsz::Detector::new());
                 let mut scanner = crate::progress::Scanner::new();
+                let mut note_scanner = crate::notify::Scanner::new();
                 let mut shell_scanner = crate::shell::Scanner::new();
                 let mut keeper = crate::keep::KeepScrollback::new();
                 let mut gfx_scanner = crate::graphics::Scanner::new();
@@ -514,6 +517,9 @@ impl Session {
                                 };
                                 for report in scanner.feed(chunk) {
                                     let _ = tx.try_send(SessionEvent::Progress(report));
+                                }
+                                for note in note_scanner.feed(chunk) {
+                                    let _ = tx.try_send(SessionEvent::Notify(note));
                                 }
                                 let mut shown = chunk.len();
                                 let mut found = None;

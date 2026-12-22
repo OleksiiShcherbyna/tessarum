@@ -161,6 +161,7 @@
         "cursor_blink": false,
         "flash_taskbar": false,
         "long_command_alert": true,
+        "notifications": true,
         "padding": 12,
         "paste_newlines_as_spaces": false,
         "paste_warnings": true,
@@ -813,6 +814,11 @@
         },
         "long_command_alert": {
           "description": "Mark a tab with a dot when a command that ran for 10 seconds or more ends while you are in\nanother tab (needs shell integration).",
+          "type": "boolean",
+          "default": true
+        },
+        "notifications": {
+          "description": "A notification of the system while the window is not in front: an assistant waits or has\nfinished, a long command ended, or a program asked to say something.",
           "type": "boolean",
           "default": true
         },

@@ -204,6 +204,7 @@ pub enum Msg {
     Bell(bool),
     FlashTaskbar(bool),
     LongCommandAlert(bool),
+    Notifications(bool),
     SuggestCommands(bool),
     Padding(String),
     TabWidth(String),
@@ -368,6 +369,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         Msg::Bell(v) => config.terminal.bell = *v,
         Msg::FlashTaskbar(v) => config.terminal.flash_taskbar = *v,
         Msg::LongCommandAlert(v) => config.terminal.long_command_alert = *v,
+        Msg::Notifications(v) => config.terminal.notifications = *v,
         Msg::SuggestCommands(v) => config.terminal.suggest_commands = *v,
         Msg::FontWeight(v) => config.appearance.font_weight = v.clone(),
         Msg::BoldWeight(v) => config.appearance.bold_weight = v.clone(),
@@ -691,6 +693,11 @@ pub const INDEX: &[(Section, &str, &str)] = &[
         Section::Terminal,
         "Tell me when a long command ends",
         "long_command_alert finished background notify",
+    ),
+    (
+        Section::Terminal,
+        "System notifications",
+        "notifications system away background agent finished osc",
     ),
     (
         Section::Terminal,
@@ -1783,6 +1790,12 @@ fn page_for<'a>(
                 "Tell me when a long command ends",
                 "A dot on a tab whose command ran for 10 seconds or more and ended while you were in another tab. Needs command blocks to be set up.",
                 toggler(t.long_command_alert).on_toggle(Msg::LongCommandAlert),
+            ),
+            setting(
+                fg,
+                "System notifications",
+                "While the window is not in front: an assistant waits or has finished, a long command ended, or a program asks to say something.",
+                toggler(t.notifications).on_toggle(Msg::Notifications),
             ),
             setting(
                 fg,

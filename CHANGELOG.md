@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- System notifications while the window is not in front: an assistant waits for your answer or has finished, a long command ended, or a program asked to say something (OSC 9 and OSC 777). Settings, Terminal. On macOS they appear under the name Script Editor; Linux needs `notify-send`.
 - The pin icon is drawn with the same thin line as the icons beside it.
 - In a light look the shadows under menus and dialogs, and the dimming behind a dialog, are much softer.
 - Fixed: the light and dark buttons on the colour scheme page often changed nothing. "System" on a light computer and "Always light" now give the light scheme unless you chose another one for light, and "Always dark" works when your main scheme is a light one. The page opens on the side in use and previews it.
