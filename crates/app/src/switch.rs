@@ -175,6 +175,17 @@ mod tests {
     }
 
     #[test]
+    fn text_fields_are_the_rounded_ones() {
+        let app = include_str!("app.rs");
+        for (at, _) in app.match_indices("text_input(") {
+            assert!(
+                app[..at].ends_with("kit::"),
+                "a square text field near byte {at}"
+            );
+        }
+    }
+
+    #[test]
     fn the_settings_use_this_switch_and_no_other() {
         for file in [include_str!("app.rs"), include_str!("settings_ui.rs")] {
             assert!(!file.contains("widget::toggler"), "use switch::switch");

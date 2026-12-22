@@ -13,7 +13,7 @@ use std::time::Duration;
 use iced::futures::{SinkExt, StreamExt, channel::mpsc};
 use iced::widget::{
     Canvas, Column, Row, button, center, column, container, mouse_area, pin, responsive, row,
-    stack, text, text_editor, text_input,
+    stack, text, text_editor,
 };
 use iced::{
     Background, Border, Color, Element, Fill, Font, Length, Point, Size, Subscription, Task, Theme,
@@ -5488,56 +5488,75 @@ impl App {
                 .padding(iced::Padding::ZERO.top(12).bottom(2).left(12))
                 .into()
         };
-        let item =
-            |(name, detail, kind): (String, String, String), editable: bool| -> Element<'_, Msg> {
-                let glyph = if kind == "ssh" {
-                    Icon::Server
-                } else {
-                    Icon::Terminal
-                };
-                let open = button(
-                    row![
-                        icon(glyph, 13.0).color(MUTED),
-                        column![
-                            text(
-                                self.agent_of(&name)
-                                    .map_or_else(|| name.clone(), |a| a.name.clone())
-                            )
-                            .size(14),
-                            text(detail).size(11).color(MUTED)
-                        ]
-                        .spacing(1)
-                        .width(Fill),
+        // The server of the pane in front is tinted with the scheme's accent.
+        let here = self
+            .workspace
+            .active_pane()
+            .and_then(|id| self.panes.get(&id))
+            .map(|p| p.profile.clone());
+        let accent = crate::tokens::Tokens::for_background(look.bg).accent;
+        let item = |(name, detail, kind): (String, String, String),
+                    editable: bool|
+         -> Element<'_, Msg> {
+            let current = here.as_deref() == Some(name.as_str());
+            let glyph = if kind == "ssh" {
+                Icon::Server
+            } else {
+                Icon::Terminal
+            };
+            let open = button(
+                row![
+                    icon(glyph, 13.0).color(if current { accent } else { MUTED }),
+                    column![
+                        text(
+                            self.agent_of(&name)
+                                .map_or_else(|| name.clone(), |a| a.name.clone())
+                        )
+                        .size(14),
+                        text(detail).size(11).color(MUTED)
                     ]
-                    .spacing(10)
-                    .align_y(iced::Center),
-                )
-                .width(Fill)
-                .padding([7, 10])
-                .style(move |_: &Theme, status| button::Style {
-                    background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-                        .then_some(Background::Color(Color { a: 0.08, ..fg })),
+                    .spacing(1)
+                    .width(Fill),
+                ]
+                .spacing(10)
+                .align_y(iced::Center),
+            )
+            .width(Fill)
+            .padding([7, 10])
+            .style(move |_: &Theme, status| {
+                let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                let tint = if current {
+                    Some(Color {
+                        a: if hovered { 0.22 } else { 0.15 },
+                        ..accent
+                    })
+                } else {
+                    hovered.then_some(Color { a: 0.08, ..fg })
+                };
+                button::Style {
+                    background: tint.map(Background::Color),
                     text_color: fg,
                     border: Border {
                         radius: 8.0.into(),
                         ..Border::default()
                     },
                     ..button::Style::default()
-                })
-                .on_press(Msg::NewTabProfile(name.clone()));
-                let mut r = Row::new().align_y(iced::Center).push(open);
-                if editable {
-                    r = r.push(
-                        button(icon(Icon::Highlighter, 11.0).center())
-                            .width(26)
-                            .height(26)
-                            .padding(0)
-                            .style(flat(fg))
-                            .on_press(Msg::SidebarEdit(name)),
-                    );
                 }
-                r.into()
-            };
+            })
+            .on_press(Msg::NewTabProfile(name.clone()));
+            let mut r = Row::new().align_y(iced::Center).push(open);
+            if editable {
+                r = r.push(
+                    button(icon(Icon::Highlighter, 11.0).center())
+                        .width(26)
+                        .height(26)
+                        .padding(0)
+                        .style(flat(fg))
+                        .on_press(Msg::SidebarEdit(name)),
+                );
+            }
+            r.into()
+        };
         let mut list = Column::new()
             .spacing(1)
             .padding(iced::Padding::ZERO.right(4));
@@ -5591,7 +5610,7 @@ impl App {
         container(
             column![
                 header,
-                text_input(crate::i18n::tr("Filter"), &self.sidebar_filter)
+                crate::kit::text_input(crate::i18n::tr("Filter"), &self.sidebar_filter)
                     .on_input(Msg::SidebarFilter)
                     .size(13)
                     .padding([6, 10]),
@@ -7157,7 +7176,7 @@ impl App {
         };
         let bar = container(
             row![
-                text_input(crate::i18n::tr("Find in scrollback"), &s.query)
+                crate::kit::text_input(crate::i18n::tr("Find in scrollback"), &s.query)
                     .id(search_id())
                     .on_input(Msg::SearchInput)
                     .on_submit(Msg::SearchNext)
@@ -7593,7 +7612,7 @@ fn zsend_bar(typed: &str) -> Element<'_, Msg> {
             ))
             .size(13),
             row![
-                text_input("~/file.zip; /tmp/notes.txt", typed)
+                crate::kit::text_input("~/file.zip; /tmp/notes.txt", typed)
                     .id(iced::widget::Id::new("zsend"))
                     .on_input(Msg::ZsendInput)
                     .on_submit(Msg::ZsendDone)
@@ -7615,7 +7634,7 @@ fn ask_bar(a: &AskAi) -> Element<'_, Msg> {
     top_box(
         row![
             icon(Icon::Agent, 13.0).color(MUTED),
-            text_input(
+            crate::kit::text_input(
                 crate::i18n::tr(if a.busy {
                     "Asking…"
                 } else {
@@ -7638,7 +7657,7 @@ fn rename_bar(r: &Rename) -> Element<'_, Msg> {
     top_box(
         row![
             text(crate::i18n::tr("Tab name")).size(13),
-            text_input(
+            crate::kit::text_input(
                 crate::i18n::tr("empty restores the automatic name"),
                 &r.text
             )
@@ -7708,7 +7727,7 @@ fn palette_view(p: &CommandPalette, window: Size) -> Element<'_, Msg> {
     }
     let panel = container(
         column![
-            text_input(crate::i18n::tr("Type a command"), &p.query)
+            crate::kit::text_input(crate::i18n::tr("Type a command"), &p.query)
                 .id(iced::widget::Id::new("palette"))
                 .on_input(Msg::PaletteInput)
                 .on_submit(Msg::PaletteRun(None))
@@ -7752,7 +7771,7 @@ fn unlock_dialog(u: &Unlock) -> Element<'_, Msg> {
             "Type the vault passphrase. It is checked on this computer and never stored."
         ))
         .size(13),
-        text_input(crate::i18n::tr("Passphrase"), &u.pass)
+        crate::kit::text_input(crate::i18n::tr("Passphrase"), &u.pass)
             .id(iced::widget::Id::new("unlock"))
             .secure(true)
             .on_input(Msg::UnlockInput)

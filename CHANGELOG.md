@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The server list tints the server of the pane in front.
+- The filter of the server list and the other fields of the window have rounded corners, like the rest.
 - Settings pages start beside the side bar instead of floating in the middle of a wide window.
 
 - X11 forwarding: windows of graphical programs on an SSH server appear on your computer (`forward_x11 = true`, or the switch on a profile's Advanced tab). Needs an X server here (XQuartz on macOS). The server gets a made-up display key; the real one never leaves your computer. Tested against the test SSH server, not yet with a real X server.
