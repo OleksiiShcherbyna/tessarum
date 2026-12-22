@@ -346,10 +346,24 @@ fn default_identities() -> Vec<PathBuf> {
         return Vec::new();
     };
     let ssh = PathBuf::from(home).join(".ssh");
-    ["id_ed25519", "id_ecdsa", "id_rsa"]
-        .iter()
-        .map(|n| ssh.join(n))
-        .collect()
+    [
+        "id_ed25519",
+        "id_ecdsa",
+        "id_rsa",
+        "id_ed25519_sk",
+        "id_ecdsa_sk",
+    ]
+    .iter()
+    .map(|n| ssh.join(n))
+    .collect()
+}
+
+fn on_a_security_key(algorithm: &russh::keys::Algorithm) -> bool {
+    use russh::keys::Algorithm;
+    matches!(
+        algorithm,
+        Algorithm::SkEd25519 | Algorithm::SkEcdsaSha2NistP256
+    )
 }
 
 async fn rsa_hash(session: &client::Handle<Client>) -> Option<russh::keys::HashAlg> {
@@ -483,6 +497,16 @@ async fn try_key_files(io: &Io, session: &mut client::Handle<Client>, target: &T
             }
         };
         let Some(key) = key else { continue };
+        // The secret of a security key is on the device; the file only points to it. The SSH
+        // agent knows how to ask the device, this program does not.
+        if on_a_security_key(&key.algorithm()) {
+            io.note(&format!(
+                "{} is a key on a security key. Add it to the SSH agent (ssh-add {}) and connect again.",
+                path.display(),
+                path.display()
+            ));
+            continue;
+        }
         let hash = rsa_hash(session).await;
         let mut beside = path.clone().into_os_string();
         beside.push("-cert.pub");
