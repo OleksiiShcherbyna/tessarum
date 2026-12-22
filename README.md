@@ -43,13 +43,32 @@ Open Claude Code, Codex, Gemini CLI and others in a tab with one click. Each tab
 
 ## Your servers, one click away
 
-Keep your servers in groups, connect through a jump host, forward ports in a small window, and move files by clicking them. Long jobs keep running when the Wi-Fi drops, and the tab reconnects by itself. Mosh, telnet and serial ports are there too. Graphical programs from a server can open their windows on your screen (X11 forwarding, in the next release).
+Keep your servers in groups, connect through a jump host, forward ports in a small window, and move files by clicking them. Long jobs keep running when the Wi-Fi drops, and the tab reconnects by itself. Mosh, telnet and serial ports are there too.
+
+Graphical programs on a server can open their windows on your screen (X11 forwarding, coming in the next release). Turn it on in the SSH profile, on the **Advanced** tab, and only for servers you trust. It needs an X server on your computer: XQuartz on macOS, or XWayland, which Wayland desktops on Linux normally have. Programs that speak only Wayland are not forwarded.
 
 <p align="center">
   <img src="assets/readme/ports-window.png" width="520" alt="Adding a port forwarding">
 </p>
 
 Passwords live in an encrypted vault. A new or changed server key is never accepted silently.
+
+## Switch on what you need
+
+Extras are off until you turn them on in **Settings → Plugins**:
+
+| Extra | What it does |
+|---|---|
+| Server load | Load, CPU, memory and disk of the SSH server in the status bar (Linux servers) |
+| Confirm before closing | Asks before a tab, or all tabs, are closed |
+| Automatic sudo password | Types the vault entry named `sudo` when sudo asks |
+| One-time codes | Types the code for a two-step login from the vault |
+| Backups of settings | Keeps the last twenty dated copies of your settings |
+| Keep scrollback on clear | Clear moves the screen into history instead of erasing it |
+| Control from agents (MCP) | An agent can list and read your terminals, and needs your yes each time it types |
+| Read aloud (next release) | Speaks the selected text with your system's voice; on Linux it needs `espeak-ng`, `espeak` or Speech Dispatcher |
+
+You can also add your own plugins, written as WebAssembly. A plugin can do nothing until you allow it.
 
 ## Fast
 
