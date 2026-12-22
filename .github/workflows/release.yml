@@ -45,9 +45,9 @@ jobs:
           mkdir -p out
           v=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
           case "${{ runner.os }}" in
-            macOS) cp dist/Tessarum-*-macos-*.dmg out/ ;;
-            Windows) 7z a "out/Tessarum-$v-${{ matrix.name }}.zip" ./target/release/tessarum.exe ;;
-            Linux) cargo xtask deb && cp dist/*.deb out/ && tar czf "out/Tessarum-$v-${{ matrix.name }}.tar.gz" -C target/release tessarum ;;
+            macOS) cp dist/Tessarum-*-macos-*.dmg out/ && tar czf "out/Tessarum-$v-${{ matrix.name }}.app.tar.gz" -C dist Tessarum.app ;;
+            Windows) 7z a "out/Tessarum-$v-${{ matrix.name }}.zip" ./target/release/tessarum.exe && cp target/release/tessarum.exe "out/Tessarum-$v-${{ matrix.name }}.exe" ;;
+            Linux) cargo xtask deb && cp dist/*.deb out/ && tar czf "out/Tessarum-$v-${{ matrix.name }}.tar.gz" -C target/release tessarum && cp target/release/tessarum "out/Tessarum-$v-${{ matrix.name }}.bin" ;;
           esac
       - uses: actions/upload-artifact@v7
         with:
@@ -63,6 +63,14 @@ jobs:
         with:
           path: files
           merge-multiple: true
+      - uses: dtolnay/rust-toolchain@stable
+      # What installed copies update themselves from: without the signature they refuse it.
+      - name: Signed description for updates
+        env:
+          TESSARUM_UPDATE_KEY: ${{ secrets.TESSARUM_UPDATE_KEY }}
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then tag="${GITHUB_REF_NAME}"; else tag="v${{ github.event.inputs.version }}"; fi
+          cargo xtask release-manifest files "$tag"
       - name: Checksums
         run: cd files && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Publish

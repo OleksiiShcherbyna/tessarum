@@ -30,6 +30,7 @@ term-mosh.workspace = true
 term-sftp.workspace = true
 term-ssh.workspace = true
 term-ui.workspace = true
+term-update = { path = "../term-update" }
 term-vault.workspace = true
 zeroize.workspace = true
 thiserror.workspace = true

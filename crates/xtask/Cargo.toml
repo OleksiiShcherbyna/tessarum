@@ -11,4 +11,8 @@ workspace = true
 
 [dependencies]
 tar = "0.4"
+ed25519-dalek = "3"
+sha2 = "0.11"
+serde_json.workspace = true
+getrandom = "0.4"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }

@@ -105,7 +105,7 @@ Coming from another terminal? `tessarum --import path/to/config.yaml` brings you
 
 ## Good to know
 
-Tessarum is young (version 0.2), so you may meet rough edges. Please [tell us](https://github.com/OleksiiShcherbyna/tessarum/issues) when you do. The app does not update itself: new versions appear on the releases page.
+Tessarum is young (version 0.2), so you may meet rough edges. Please [tell us](https://github.com/OleksiiShcherbyna/tessarum/issues) when you do. From the next release on, the app tells you when a new version is out and installs it when you click (**Settings → Application**). It accepts only releases signed with the project's key. The check at start asks GitHub and can be turned off.
 
 To build from source: `cargo build --release -p tessarum`. What changed is in the [changelog](CHANGELOG.md).
 

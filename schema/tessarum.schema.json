@@ -190,6 +190,7 @@
       "description": "Window behaviour.",
       "$ref": "#/$defs/Window",
       "default": {
+        "check_updates": null,
         "hide_tab_close": false,
         "hide_tab_numbers": false,
         "native_titlebar": false,
@@ -874,6 +875,14 @@
       "description": "Window behaviour.",
       "type": "object",
       "properties": {
+        "check_updates": {
+          "description": "Ask the releases page at start whether a newer version is out (nothing is installed\nwithout your click). Empty: yes.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
         "hide_tab_close": {
           "description": "Do not show the close button on tabs (close with the shortcut or the menu).",
           "type": "boolean",

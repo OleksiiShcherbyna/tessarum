@@ -287,6 +287,9 @@ pub struct Window {
     pub tab_position: TabPosition,
     /// Restore tabs and panes when the app starts.
     pub restore_session: Option<bool>,
+    /// Ask the releases page at start whether a newer version is out (nothing is installed
+    /// without your click). Empty: yes.
+    pub check_updates: Option<bool>,
     /// A thin strip at the bottom with the profile, the connection and the grid size.
     pub status_bar: bool,
     /// Width of tabs on a horizontal strip: `fill` (share the strip), `fixed` or `dynamic` (fit
@@ -310,6 +313,7 @@ impl Default for Window {
         Self {
             tab_position: TabPosition::default(),
             restore_session: None,
+            check_updates: None,
             status_bar: false,
             tab_width: "fill".into(),
             hide_tab_numbers: false,

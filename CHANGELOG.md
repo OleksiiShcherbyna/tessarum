@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Updates from inside the application. It asks GitHub at start whether a newer version is out (Settings, Application, can be turned off) and installs it on your click; it starts with the next launch. Only a release signed with the project's key is accepted. A copy installed from the `.deb` package cannot replace itself. Works from the release after this one on.
 - A pinned server list no longer covers the terminal: the panes move beside it.
 - The server list tints the server of the pane in front.
 - The filter of the server list and the other fields of the window have rounded corners, like the rest.

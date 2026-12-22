@@ -309,6 +309,10 @@ enum Msg {
     AiFollowGo,
     /// Open the box for writing more about the text.
     AiDetail(PaneId),
+    /// The answer of the releases page; `true`: asked at start, so say something only when
+    /// there is a new version.
+    UpdateFound(Result<Option<term_update::Found>, String>, bool),
+    UpdateInstalled(Result<String, String>),
     /// Speak the selected text of a pane.
     ReadAloud(PaneId),
     AiDetailEdit(text_editor::Action),
@@ -838,6 +842,8 @@ struct App {
     ai_follow: Option<String>,
     /// The box for writing more about a piece of text, before it is sent.
     ai_detail: Option<AiDetail>,
+    /// Where looking for a newer version stands.
+    update_state: settings_ui::Update,
     /// The voice reading selected text.
     speaker: crate::speak::Speaker,
     /// Panes where an assistant is working right now.
@@ -899,6 +905,22 @@ struct App {
 
 fn search_id() -> iced::widget::Id {
     iced::widget::Id::new("search")
+}
+
+/// Runs `work`, which blocks, away from the window.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()))
+}
+
+fn check_for_update(quiet: bool) -> Task<Msg> {
+    Task::perform(
+        blocking(|| term_update::check(env!("CARGO_PKG_VERSION")).map_err(|e| e.to_string())),
+        move |answer| Msg::UpdateFound(answer, quiet),
+    )
 }
 
 impl App {
@@ -997,6 +1019,7 @@ impl App {
             ai_follow: None,
             ai_detail: None,
             speaker: crate::speak::Speaker::default(),
+            update_state: settings_ui::Update::default(),
             agent_working: HashSet::new(),
             agent_stopped: HashMap::new(),
             switch_kick: false,
@@ -1074,12 +1097,23 @@ impl App {
         if cfg!(test) {
             app.paths = None;
         }
+        if let Ok(exe) = std::env::current_exe() {
+            term_update::clean_up(&exe);
+        }
+        // Not from a developer's build, and never from tests.
+        let start_check =
+            if cfg!(debug_assertions) || app.settings.config.window.check_updates == Some(false) {
+                Task::none()
+            } else {
+                check_for_update(true)
+            };
         (
             app,
             Task::batch([
                 iced::system::theme().map(Msg::SystemTheme),
                 title_grip(false),
                 find_containers(),
+                start_check,
             ]),
         )
     }
@@ -2179,6 +2213,28 @@ impl App {
                 };
                 return self.start_ai(pane, fix, tail);
             }
+            Msg::UpdateFound(answer, quiet) => {
+                self.update_state = match answer {
+                    Ok(Some(found)) => {
+                        if quiet {
+                            self.notice = Some(crate::i18n::trf(
+                                "Version {} is out: install it in Settings, Application.",
+                                &[&found.version],
+                            ));
+                        }
+                        settings_ui::Update::Available(found)
+                    }
+                    Ok(None) => settings_ui::Update::UpToDate,
+                    Err(_) if quiet => settings_ui::Update::Unknown,
+                    Err(why) => settings_ui::Update::Failed(why),
+                };
+            }
+            Msg::UpdateInstalled(result) => {
+                self.update_state = match result {
+                    Ok(version) => settings_ui::Update::Installed(version),
+                    Err(why) => settings_ui::Update::Failed(why),
+                };
+            }
             Msg::ReadAloud(pane) => {
                 let picked = self.panes.get(&pane).and_then(|p| {
                     let (a, b) = p.selection.filter(|s| !s.is_empty())?.ordered();
@@ -2622,6 +2678,9 @@ impl App {
                 if let Some(task) = self.on_vault_message(&m) {
                     return task;
                 }
+                if let Some(task) = self.on_update_message(&m) {
+                    return task;
+                }
                 self.on_settings(m);
             }
             Msg::DragWindow => return window::oldest().and_then(window::drag),
@@ -2881,6 +2940,31 @@ impl App {
         self.settings_active = true;
         self.search = None;
         self.profile_menu = false;
+    }
+
+    /// The buttons that look for a newer version and install it.
+    fn on_update_message(&mut self, m: &settings_ui::Msg) -> Option<Task<Msg>> {
+        match m {
+            settings_ui::Msg::CheckUpdates => {
+                self.update_state = settings_ui::Update::Checking;
+                Some(check_for_update(false))
+            }
+            settings_ui::Msg::InstallUpdate => {
+                let settings_ui::Update::Available(found) = self.update_state.clone() else {
+                    return Some(Task::none());
+                };
+                self.update_state = settings_ui::Update::Installing;
+                Some(Task::perform(
+                    blocking(move || {
+                        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+                        term_update::install(&found, &exe).map_err(|e| e.to_string())?;
+                        Ok(found.version)
+                    }),
+                    Msg::UpdateInstalled,
+                ))
+            }
+            _ => None,
+        }
     }
 
     fn on_settings(&mut self, m: settings_ui::Msg) {
@@ -3704,6 +3788,7 @@ impl App {
                 Some(p) if p.section == settings_ui::Section::Agents => self.answers_now(),
                 _ => String::new(),
             },
+            update: self.update_state.clone(),
             narrow: self.window.width - self.dock() < settings_ui::NARROW_WINDOW,
             schemes: self
                 .settings

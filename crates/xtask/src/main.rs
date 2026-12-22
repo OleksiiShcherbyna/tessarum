@@ -4,6 +4,7 @@
 //! `cargo xtask install-mac` pulls the latest source, builds, and replaces /Applications/Tessarum.app.
 
 mod deb;
+mod release;
 mod throughput;
 
 use std::error::Error;
@@ -25,7 +26,11 @@ fn main() {
         ["install-mac"] => install_mac(),
         ["deb"] => deb::command(),
         ["throughput"] => throughput::command(),
-        _ => Err("usage: cargo xtask mac | install-mac | deb | throughput".into()),
+        ["update-key", path] => release::new_key(path),
+        ["release-manifest", dir, tag] => root()
+            .and_then(|r| version(&r))
+            .and_then(|v| release::manifest(dir, tag, &v)),
+        _ => Err("usage: cargo xtask mac | install-mac | deb | throughput | update-key <file> | release-manifest <dir> <tag>".into()),
     };
     if let Err(e) = result {
         eprintln!("error: {e}");

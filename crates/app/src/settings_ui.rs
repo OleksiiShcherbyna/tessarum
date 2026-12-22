@@ -109,8 +109,6 @@ impl Section {
     }
 }
 
-const REPO: &str = "https://github.com/OleksiiShcherbyna/tessarum";
-
 /// What the user can do on the page.
 #[derive(Debug, Clone)]
 pub enum Msg {
@@ -132,6 +130,9 @@ pub enum Msg {
     TrimPaste(bool),
     PasteNewlines(bool),
     RestoreSession(bool),
+    CheckAtStart(bool),
+    CheckUpdates,
+    InstallUpdate,
     Edit(text_editor::Action),
     SaveRaw,
     ReloadRaw,
@@ -382,6 +383,8 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         | Msg::ProfileField(..)
         | Msg::ProfileSave
         | Msg::ProfileAgent(_)
+        | Msg::CheckUpdates
+        | Msg::InstallUpdate
         | Msg::ProfileX11(_)
         | Msg::ProfilePersist(_)
         | Msg::ProfileTab(_)
@@ -504,6 +507,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
                 .unwrap_or(0);
         }
         Msg::RestoreSession(v) => config.window.restore_session = Some(*v),
+        Msg::CheckAtStart(v) => config.window.check_updates = Some(*v),
         // The page itself and the vault are handled by the window.
         _ => {}
     }
@@ -527,6 +531,11 @@ fn muted(fg: Color) -> Color {
 /// Every setting on the pages, for the search box: section, title, extra words (config keys and
 /// synonyms).
 pub const INDEX: &[(Section, &str, &str)] = &[
+    (
+        Section::Application,
+        "Look for updates at start",
+        "update version check_updates",
+    ),
     (
         Section::Application,
         "Restore tabs on start",
@@ -912,9 +921,74 @@ pub struct Colors {
     pub preview: Preview,
 }
 
+/// Where looking for and installing a newer version stands.
+#[derive(Default, Debug, Clone, PartialEq, Eq)]
+pub enum Update {
+    #[default]
+    Unknown,
+    Checking,
+    UpToDate,
+    Available(term_update::Found),
+    Installing,
+    Installed(String),
+    Failed(String),
+}
+
+/// The words and the button for an [`Update`] state.
+fn update_row<'a>(state: &Update, fg: Color) -> Element<'a, Msg> {
+    let tr = crate::i18n::tr;
+    let (line, label, press) = match state {
+        Update::Unknown => (
+            String::new(),
+            tr("Check for updates"),
+            Some(Msg::CheckUpdates),
+        ),
+        Update::Checking => (String::new(), tr("Checking..."), None),
+        Update::UpToDate => (
+            tr("This is the newest version.").to_string(),
+            tr("Check for updates"),
+            Some(Msg::CheckUpdates),
+        ),
+        Update::Available(found) => (
+            crate::i18n::trf("Version {} is out.", &[&found.version]),
+            tr("Install update"),
+            Some(Msg::InstallUpdate),
+        ),
+        Update::Installing => (String::new(), tr("Installing..."), None),
+        Update::Installed(version) => (
+            crate::i18n::trf(
+                "Version {} is installed. It starts the next time you open Tessarum.",
+                &[version],
+            ),
+            tr("Check for updates"),
+            None,
+        ),
+        Update::Failed(why) => (
+            why.clone(),
+            tr("Check for updates"),
+            Some(Msg::CheckUpdates),
+        ),
+    };
+    let button = button(
+        row![icon(Icon::Refresh, 13.0), text(label).size(14)]
+            .spacing(8)
+            .align_y(iced::Center),
+    )
+    .padding([8, 14])
+    .style(kit::secondary)
+    .on_press_maybe(press);
+    let mut all = column![button].spacing(6);
+    if !line.is_empty() {
+        all = all.push(text(line).size(12).color(muted(fg)));
+    }
+    all.into()
+}
+
 /// Facts for the Plugins and SSH pages, gathered by the app.
 #[derive(Default, Clone)]
 pub struct Extras {
+    /// Whether a newer version is out.
+    pub update: Update,
     /// Every colour scheme with the colours the list draws.
     pub schemes: Vec<SchemeSwatch>,
     /// Name, version, what it asks for, what is granted.
@@ -1391,17 +1465,7 @@ fn page_for<'a>(
                 text(format!("{} {}", crate::i18n::tr("Version"), env!("CARGO_PKG_VERSION")))
                     .size(13)
                     .color(muted(fg)),
-                button(
-                    row![
-                        icon(Icon::Refresh, 13.0),
-                        text(crate::i18n::tr("Check for updates")).size(14)
-                    ]
-                    .spacing(8)
-                    .align_y(iced::Center),
-                )
-                .padding([8, 14])
-                .style(kit::secondary)
-                .on_press(Msg::OpenUrl(format!("{REPO}/releases/latest"))),
+                update_row(&extras.update, fg),
             ]
             .spacing(8);
             let links = column![
@@ -1428,6 +1492,13 @@ fn page_for<'a>(
             column![
                 row![about.width(Fill), links.width(Fill)].spacing(24),
                 group("Application settings"),
+                setting(
+                    fg,
+                    "Look for updates at start",
+                    "Asks GitHub whether a newer version is out. Nothing is installed without your click.",
+                    toggler(config.window.check_updates != Some(false))
+                        .on_toggle(Msg::CheckAtStart),
+                ),
                 setting(
                     fg,
                     "Restore tabs on start",
@@ -3015,6 +3086,7 @@ mod picture_tests {
         };
         let extras = Extras {
             narrow: false,
+            update: Update::default(),
             schemes: builtin
                 .iter()
                 .map(|s| SchemeSwatch {

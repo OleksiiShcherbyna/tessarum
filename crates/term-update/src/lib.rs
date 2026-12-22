@@ -2,14 +2,18 @@
 //! valid Ed25519 signature from the project key, the version is newer, and the downloaded file
 //! matches the SHA-256 in the signed manifest.
 //!
-//! Fetching and installing are separate steps; this crate only decides what may be trusted.
+//! Fetching and installing are in [`install`]; the rest only decides what may be trusted.
 #![cfg_attr(test, allow(clippy::expect_used))]
+
+mod install;
 
 use std::path::Path;
 
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+
+pub use install::{Found, check, clean_up, install, platform};
 
 /// Why an update was refused.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -29,6 +33,15 @@ pub enum Error {
     /// No file for this platform.
     #[error("the update has no file for {0}")]
     NoFile(String),
+    /// The releases page could not be reached.
+    #[error("cannot reach the releases page: {0}")]
+    Network(String),
+    /// This program may not be written over, as one installed from a package.
+    #[error("this copy cannot replace itself; download the new version from the releases page")]
+    NotWritable,
+    /// Putting the new version in place failed.
+    #[error("cannot install the update: {0}")]
+    Install(String),
     /// Reading the file failed.
     #[error("cannot read the downloaded file: {0}")]
     Io(String),
