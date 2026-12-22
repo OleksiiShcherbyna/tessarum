@@ -19,7 +19,7 @@ pub enum X11 {
     At {
         /// As in `DISPLAY`.
         display: String,
-        /// The display's key.
+        /// The display's key; empty for a display that has none.
         cookie: Vec<u8>,
     },
 }
@@ -93,7 +93,9 @@ impl X11 {
                     .ok()
                     .filter(|d| !d.is_empty())
                     .ok_or("there is no DISPLAY (on macOS, install XQuartz and log in again)")?;
-                let cookie = local_cookie(&display)?;
+                // Some displays have no key (XWayland of several Wayland compositors): they let
+                // the local user in by itself. The server still has to show the made-up one.
+                let cookie = local_cookie(&display).unwrap_or_default();
                 (display, cookie)
             }
         };
@@ -110,7 +112,7 @@ impl X11 {
     }
 }
 
-fn local_cookie(display: &str) -> Result<Vec<u8>, String> {
+fn local_cookie(display: &str) -> Option<Vec<u8>> {
     // XQuartz's own `xauth` is not on the short PATH of an application.
     let program = ["/opt/X11/bin/xauth", "/usr/bin/xauth"]
         .into_iter()
@@ -120,9 +122,8 @@ fn local_cookie(display: &str) -> Result<Vec<u8>, String> {
         .args(["list", display])
         .stdin(std::process::Stdio::null())
         .output()
-        .map_err(|e| format!("cannot run xauth: {e}"))?;
+        .ok()?;
     parse_xauth(&String::from_utf8_lossy(&out.stdout))
-        .ok_or_else(|| "xauth has no key for this display".to_string())
 }
 
 fn refused(why: &str) -> io::Error {
@@ -169,6 +170,11 @@ pub(crate) async fn open_setup(
     let real = &forwarding.real;
     let len = u16::try_from(real.len()).map_err(|_| refused("key too long"))?;
     let mut out = head.to_vec();
+    if real.is_empty() {
+        // No key: neither its name nor its data is sent.
+        out[6..10].fill(0);
+        return display.write_all(&out).await;
+    }
     out[8..10].copy_from_slice(&if big {
         len.to_be_bytes()
     } else {
@@ -278,5 +284,21 @@ mod tests {
                 .is_err()
         );
         assert!(out.is_empty(), "nothing reaches the display");
+    }
+
+    #[tokio::test]
+    async fn a_display_without_a_key_gets_none() {
+        let forwarding = X11::At {
+            display: ":0".into(),
+            cookie: Vec::new(),
+        }
+        .prepare()
+        .expect("prepare");
+        let sent = setup(&forwarding.fake);
+        let mut out = Vec::new();
+        open_setup(&mut sent.as_slice(), &mut out, &forwarding)
+            .await
+            .expect("setup");
+        assert_eq!(out, [b'l', 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     }
 }
