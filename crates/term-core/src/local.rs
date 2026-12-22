@@ -38,6 +38,125 @@ fn other(e: impl ToString) -> io::Error {
     io::Error::other(e.to_string())
 }
 
+type Streams = (Box<dyn Read + Send>, Box<dyn Write + Send>);
+
+/// The two directions of the master side.
+#[cfg(not(unix))]
+fn streams(master: &dyn MasterPty) -> Result<Streams> {
+    let pty = |e: &dyn std::fmt::Display| Error::Pty(e.to_string());
+    let reader = master.try_clone_reader().map_err(|e| pty(&e))?;
+    let writer = master.take_writer().map_err(|e| pty(&e))?;
+    Ok((reader, writer))
+}
+
+/// The two directions of the master side, with a reader that does not doze off between the
+/// small pieces of a flood.
+#[cfg(unix)]
+fn streams(master: &dyn MasterPty) -> Result<Streams> {
+    let pty = |e: &dyn std::fmt::Display| Error::Pty(e.to_string());
+    let fd = master
+        .as_raw_fd()
+        .ok_or_else(|| Error::Pty("the terminal has no descriptor".into()))?;
+    let mut reader = filedescriptor::FileDescriptor::dup(&fd).map_err(|e| pty(&e))?;
+    let waiter = reader.as_file().map_err(|e| pty(&e))?;
+    let writer = master.take_writer().map_err(|e| pty(&e))?;
+    // Both directions share the flag, so the writer has to be able to wait as well.
+    reader.set_non_blocking(true).map_err(|e| pty(&e))?;
+    let reader = reader.as_file().map_err(|e| pty(&e))?;
+    Ok((
+        Box::new(eager::Reader(reader)),
+        Box::new(eager::Writer {
+            inner: writer,
+            waiter,
+        }),
+    ))
+}
+
+/// Non-blocking input and output on the master side of a PTY.
+///
+/// macOS hands over about 1 KB per read. A reader that sleeps each time it has caught up spends
+/// more time being woken than copying, which holds a flood of output to about three quarters of
+/// what the pseudo-terminal can carry. So the reader asks again for a few microseconds before it
+/// goes to sleep; an idle terminal costs nothing.
+#[cfg(unix)]
+mod eager {
+    use std::fs::File;
+    use std::io::{self, Read, Write};
+    use std::time::{Duration, Instant};
+
+    use rustix::event::{PollFd, PollFlags, poll};
+
+    /// How long the reader goes on asking before it sleeps.
+    const LINGER: Duration = Duration::from_micros(10);
+
+    /// Sleeps until the descriptor is ready for `events`, or the far side is gone. The real
+    /// `poll`: `select`, which some libraries use in its place on macOS, stops at descriptor 1024.
+    fn wait(fd: &File, events: PollFlags) -> io::Result<()> {
+        match poll(&mut [PollFd::new(fd, events)], None) {
+            // A signal ends the sleep early; the caller asks again anyway.
+            Ok(_) | Err(rustix::io::Errno::INTR) => Ok(()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub struct Reader(pub File);
+
+    impl Read for Reader {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let mut since = None;
+            loop {
+                match self.0.read(buf) {
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                        if since.get_or_insert_with(Instant::now).elapsed() >= LINGER {
+                            wait(&self.0, PollFlags::IN)?;
+                        }
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                    // What reading says once the program has closed its side.
+                    Err(e) if e.raw_os_error() == Some(rustix::io::Errno::IO.raw_os_error()) => {
+                        return Ok(0);
+                    }
+                    // Take what else is already here: one hand-over to the parser costs less
+                    // than many.
+                    Ok(mut n) if n > 0 => {
+                        while n < buf.len() {
+                            match self.0.read(&mut buf[n..]) {
+                                Ok(more) if more > 0 => n += more,
+                                _ => break,
+                            }
+                        }
+                        return Ok(n);
+                    }
+                    other => return other,
+                }
+            }
+        }
+    }
+
+    pub struct Writer {
+        /// The library's writer, kept for what it does when it is dropped.
+        pub inner: Box<dyn Write + Send>,
+        pub waiter: File,
+    }
+
+    impl Write for Writer {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            loop {
+                match self.inner.write(buf) {
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                        wait(&self.waiter, PollFlags::OUT)?;
+                    }
+                    other => return other,
+                }
+            }
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.inner.flush()
+        }
+    }
+}
+
 /// A program running on a local PTY.
 pub struct LocalPty {
     reader: Mutex<Box<dyn Read + Send>>,
@@ -74,14 +193,7 @@ impl LocalPty {
             reason: e.to_string(),
         })?;
         drop(pair.slave);
-        let reader = pair
-            .master
-            .try_clone_reader()
-            .map_err(|e| Error::Pty(e.to_string()))?;
-        let writer = pair
-            .master
-            .take_writer()
-            .map_err(|e| Error::Pty(e.to_string()))?;
+        let (reader, writer) = streams(pair.master.as_ref())?;
         Ok(Self {
             reader: Mutex::new(reader),
             writer: Mutex::new(writer),
@@ -204,5 +316,45 @@ impl Module for LocalModule {
             },
         ))?;
         registry.add_command("local.new", "New local shell tab")
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// A paste much larger than what the pseudo-terminal holds arrives whole, although the
+    /// program is slow to take it.
+    #[test]
+    fn a_large_write_waits_for_room() {
+        const SIZE: usize = 1 << 20;
+        let pty = LocalPty::spawn(
+            &LocalConfig {
+                program: Some("/bin/sh".into()),
+                args: vec![
+                    "-c".into(),
+                    format!("stty raw -echo; echo ready; sleep 1; head -c {SIZE} | wc -c"),
+                ],
+                ..LocalConfig::default()
+            },
+            80,
+            24,
+        );
+        let Ok(pty) = pty else {
+            panic!("no pseudo-terminal");
+        };
+        let mut seen = String::new();
+        let mut buf = [0u8; 4096];
+        let mut read_until = |word: &str| {
+            while !seen.contains(word) {
+                match pty.read(&mut buf) {
+                    Ok(0) | Err(_) => panic!("ended early: {seen:?}"),
+                    Ok(n) => seen.push_str(&String::from_utf8_lossy(&buf[..n])),
+                }
+            }
+        };
+        read_until("ready");
+        assert!(pty.write_all(&vec![b'a'; SIZE]).is_ok());
+        read_until(&SIZE.to_string());
     }
 }

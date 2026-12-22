@@ -61,12 +61,22 @@ impl Scanner {
         while i < data.len() {
             // In plain text only an ESC matters: jump to it.
             if matches!(self.state, State::Text) {
-                match memchr::memchr(0x1b, &data[i..]) {
-                    Some(rel) => {
-                        i += rel + 1;
+                // Of the sequences only `ESC ]` starts a mark, and `]` is much rarer than `ESC`.
+                let rest = &data[i..];
+                let found_at =
+                    memchr::memchr_iter(b']', rest).find(|&at| at > 0 && rest[at - 1] == 0x1b);
+                match found_at {
+                    Some(at) => {
+                        i += at;
                         self.state = State::Esc;
                     }
-                    None => return found,
+                    None => {
+                        // The `]` may come with the next chunk.
+                        if rest.last() == Some(&0x1b) {
+                            self.state = State::Esc;
+                        }
+                        return found;
+                    }
                 }
                 continue;
             }

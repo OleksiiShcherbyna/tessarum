@@ -8,6 +8,8 @@
 //! special character set is active, the text is not being inserted, and the cells to write over
 //! are plain. A test compares the two roads cell by cell on random streams.
 
+use std::ops::Range;
+
 use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::{Dimensions, GridCell};
 use alacritty_terminal::index::{Column, Line, Point};
@@ -43,7 +45,11 @@ pub struct Fast {
     carry: Vec<u8>,
     /// Lines found by the scan for a flood: where each starts and ends, and whether it has
     /// colour or style sequences inside.
-    lines: Vec<(usize, usize, bool)>,
+    lines: Vec<Scanned>,
+    /// The text of the lines without sequences, one after another, ready for the history.
+    text: Vec<u16>,
+    /// What the lines with sequences are made of, in order, so that each sequence is read once.
+    ops: Vec<Op>,
     /// The cells of a styled line on its way into the history.
     cells: Vec<Cell>,
     /// The last character written directly, which the parser has not heard of. It needs it
@@ -65,6 +71,8 @@ impl Fast {
             need: 0,
             carry: Vec::new(),
             lines: Vec::new(),
+            text: Vec::new(),
+            ops: Vec::new(),
             cells: Vec::new(),
             unheard: None,
         }
@@ -269,10 +277,12 @@ impl Fast {
             return Err(0);
         }
         self.lines.clear();
+        self.text.clear();
+        self.ops.clear();
         let mut p = from;
-        while let Some((end, styled)) = scan_line(bytes, p, columns) {
-            self.lines.push((p, end, styled));
-            p = end + 2;
+        while let Some(line) = scan_line(bytes, p, columns, &mut self.text, &mut self.ops) {
+            p = line.end + 2;
+            self.lines.push(line);
         }
         let k = self.lines.len();
         if k < rows * 2 {
@@ -282,30 +292,35 @@ impl Fast {
         FLOODS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         term.flood_make_room();
         #[cfg(test)]
-        if self.lines.iter().any(|l| l.2) {
+        if self.lines.iter().any(|l| l.styled) {
             STYLED_FLOODS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         let direct = k - (rows - 1);
         // Whether the style in force is still the plain one.
         let mut plain = true;
-        for &(s, e, styled) in &self.lines[..direct] {
-            let line = &bytes[s..e];
-            if plain && !styled {
-                match plain_text(line) {
-                    Some(text) => term.push_history_text(text),
-                    None => term.push_history_line(|cells| plain_cells(cells, line)),
-                }
+        for scanned in &self.lines[..direct] {
+            if plain && !scanned.styled {
+                term.push_history_text(Box::from(&self.text[scanned.text.clone()]));
                 continue;
             }
             self.cells.clear();
-            styled_cells(term, &mut self.cells, line);
+            // A line without sequences is here because of a style left on: it is one run of text.
+            let mut whole = [Op::Text(scanned.start..scanned.end)];
+            let ops = if scanned.styled {
+                &mut self.ops[scanned.ops.clone()]
+            } else {
+                &mut whole[..]
+            };
+            styled_cells(term, &mut self.cells, bytes, ops);
             plain = is_plain(&term.grid().cursor.template);
             match Cell::to_text(&self.cells) {
                 Some(text) => term.push_history_text(text),
-                None => term.push_history_line(|cells| cells.extend_from_slice(&self.cells)),
+                // The row takes the buffer as it is and leaves its old one for the next line.
+                None => term.push_history_line(|cells| std::mem::swap(cells, &mut self.cells)),
             }
         }
-        for (row, &(s, e, _)) in self.lines[direct..].iter().enumerate() {
+        for (row, scanned) in self.lines[direct..].iter().enumerate() {
+            let (s, e) = (scanned.start, scanned.end);
             let cursor = &mut term.grid_mut().cursor;
             cursor.point = Point::new(Line(row as i32), Column(0));
             cursor.input_needs_wrap = false;
@@ -315,7 +330,7 @@ impl Fast {
                     apply(term, body);
                     i += body.len() + 3;
                 } else {
-                    let end = text_end(bytes, i);
+                    let end = run_end(&bytes[..e], i);
                     print_run(term, &bytes[i..end]);
                     i = end;
                 }
@@ -329,7 +344,7 @@ impl Fast {
             .lines
             .iter()
             .rev()
-            .find_map(|&(s, e, _)| last_text(&bytes[s..e]))
+            .find_map(|l| last_text(&bytes[l.start..l.end]))
         {
             self.unheard = Some(c);
         }
@@ -355,7 +370,7 @@ fn last_text(line: &[u8]) -> Option<char> {
         if let Some(body) = sgr_shape(line, i) {
             i += body.len() + 3;
         } else {
-            let end = text_end(line, i);
+            let end = run_end(line, i);
             last = last_char(&line[i..end]).or(last);
             i = end;
         }
@@ -387,34 +402,140 @@ fn apply<L: EventListener>(term: &mut Term<L>, body: &[u8]) {
     }
 }
 
+/// A line found by [`scan_line`].
+#[derive(Debug)]
+struct Scanned {
+    /// Where it starts in the stream, and where its `CR` is.
+    start: usize,
+    end: usize,
+    /// Whether it has colour or style sequences.
+    styled: bool,
+    /// Its cells as code points, when it has no sequences.
+    text: Range<usize>,
+    /// Its parts, when it has.
+    ops: Range<usize>,
+}
+
+/// A part of a line with sequences.
+#[derive(Debug)]
+enum Op {
+    /// Text at this place in the stream.
+    Text(Range<usize>),
+    /// A colour or style to put into force; taken out when it is.
+    Set(Option<Attr>),
+}
+
 /// A line a flood can take, starting at `from`: text and colour/style sequences that fit in
-/// `columns` cells, leave the background plain and end with `CR LF`. Returns where the `CR` is
-/// and whether there are sequences.
-fn scan_line(bytes: &[u8], from: usize, columns: usize) -> Option<(usize, bool)> {
+/// `columns` cells, leave the background plain and end with `CR LF`. The text of a line without
+/// sequences is added to `out` on the way, and the parts of a line with them to `ops`, so that
+/// nothing is read twice.
+fn scan_line(
+    bytes: &[u8],
+    from: usize,
+    columns: usize,
+    out: &mut Vec<u16>,
+    ops: &mut Vec<Op>,
+) -> Option<Scanned> {
+    let (mark, first_op) = (out.len(), ops.len());
     let (mut p, mut cells, mut styled, mut background) = (from, 0, false, false);
     loop {
-        let e = text_end(bytes, p);
-        cells += cells_of(&bytes[p..e]);
+        let e = if styled {
+            let e = text_end(bytes, p);
+            cells += cells_of(&bytes[p..e]);
+            if e > p {
+                ops.push(Op::Text(p..e));
+            }
+            e
+        } else {
+            let e = take_text(bytes, p, out);
+            cells = out.len() - mark;
+            e
+        };
         if cells > columns {
-            return None;
+            break;
         }
         if bytes.get(e..e + 2) == Some(b"\r\n") {
-            return (!background).then_some((e, styled));
+            if background {
+                break;
+            }
+            // Blanks at the end of a line are not kept.
+            while out.len() > mark && out.last() == Some(&0x20) {
+                out.pop();
+            }
+            return Some(Scanned {
+                start: from,
+                end: e,
+                styled,
+                text: mark..out.len(),
+                ops: first_op..ops.len(),
+            });
         }
-        let body = sgr_shape(bytes, e)?;
-        let mut note = |a| match a {
-            Attr::Reset => background = false,
-            Attr::Background(c) => background = c != Color::Named(NamedColor::Background),
-            _ => {}
+        let Some(body) = sgr_shape(bytes, e) else {
+            break;
+        };
+        if !styled {
+            styled = true;
+            out.truncate(mark);
+            if e > from {
+                ops.push(Op::Text(from..e));
+            }
+        }
+        let mut note = |a: Attr| {
+            match a {
+                Attr::Reset => background = false,
+                Attr::Background(c) => background = c != Color::Named(NamedColor::Background),
+                _ => {}
+            }
+            ops.push(Op::Set(Some(a)));
         };
         if body.is_empty() {
             note(Attr::Reset);
         } else if !sgr(body, &mut note) {
-            return None;
+            break;
         }
-        styled = true;
         p = e + body.len() + 3;
     }
+    out.truncate(mark);
+    ops.truncate(first_op);
+    None
+}
+
+/// Like [`text_end`], adding the cells of the run to `out` as code points (a wide character is
+/// followed by 0xFFFF). Everything [`glyph`] accepts is below that.
+fn take_text(bytes: &[u8], from: usize, out: &mut Vec<u16>) -> usize {
+    let mut i = from;
+    while i < bytes.len() {
+        if bytes[i] >= 0x80 {
+            let Some((cp, len, width)) = glyph(bytes, i) else {
+                break;
+            };
+            out.push(cp);
+            if width == 2 {
+                out.push(0xFFFF);
+            }
+            i += len;
+        } else if let Some(&eight) = bytes[i..].first_chunk::<8>() {
+            let n = printable(eight);
+            out.extend(eight[..n].iter().map(|b| u16::from(*b)));
+            i += n;
+            if n == 8 {
+                while let Some(block) = bytes.get(i..i + 16)
+                    && all_printable(block)
+                {
+                    out.extend(block.iter().map(|b| u16::from(*b)));
+                    i += 16;
+                }
+            } else if n == 0 {
+                break;
+            }
+        } else if (0x20..=0x7e).contains(&bytes[i]) {
+            out.push(u16::from(bytes[i]));
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    i
 }
 
 /// Whether text written now would look like text written with nothing set.
@@ -424,17 +545,34 @@ fn is_plain(template: &Cell) -> bool {
         && template.flags.is_empty()
 }
 
+/// Where the run of text at `from` ends in a line [`scan_line`] has accepted: such a line holds
+/// nothing but text and sequences, so there is only an `ESC` to look for.
+fn run_end(line: &[u8], from: usize) -> usize {
+    line[from..]
+        .iter()
+        .position(|b| *b == 0x1b)
+        .map_or(line.len(), |p| from + p)
+}
+
 /// The cells of a line with colour and style sequences, without the blanks at its end. The
 /// sequences are put into force on `term` as they come.
-fn styled_cells<L: EventListener>(term: &mut Term<L>, cells: &mut Vec<Cell>, line: &[u8]) {
-    let mut i = 0;
-    while i < line.len() {
-        if let Some(body) = sgr_shape(line, i) {
-            apply(term, body);
-            i += body.len() + 3;
-            continue;
-        }
-        let end = text_end(line, i);
+fn styled_cells<L: EventListener>(
+    term: &mut Term<L>,
+    cells: &mut Vec<Cell>,
+    bytes: &[u8],
+    ops: &mut [Op],
+) {
+    for op in ops {
+        let (mut i, end) = match op {
+            Op::Set(attr) => {
+                if let Some(attr) = attr.take() {
+                    term.terminal_attribute(attr);
+                }
+                continue;
+            }
+            Op::Text(at) => (at.start, at.end),
+        };
+        let line = &bytes[..end];
         let t = &term.grid().cursor.template;
         let (fg, bg, flags) = (t.fg, t.bg, t.flags);
         if line[i..end].is_ascii() {
@@ -510,48 +648,73 @@ fn fast_width(cp: u32) -> usize {
     }
 }
 
+/// The letter or sign of two or three bytes at `bytes[at]`, if [`fast_width`] accepts it: its
+/// code point, how many bytes it has and how many cells it takes.
+#[inline(always)]
+fn glyph(bytes: &[u8], at: usize) -> Option<(u16, usize, usize)> {
+    let tail = |k: usize| {
+        let b = *bytes.get(at + k)?;
+        (b & 0xc0 == 0x80).then_some(u32::from(b & 0x3f))
+    };
+    let b = *bytes.get(at)?;
+    let (cp, len) = match b {
+        0xc2..=0xd4 => ((u32::from(b & 0x1f) << 6) | tail(1)?, 2),
+        0xe2..=0xed | 0xef => ((u32::from(b & 0x0f) << 12) | (tail(1)? << 6) | tail(2)?, 3),
+        _ => return None,
+    };
+    // The Cyrillic letters, met often enough to be worth not looking them up.
+    let width = if (0x400..0x480).contains(&cp) {
+        1
+    } else {
+        fast_width(cp)
+    };
+    (width != 0).then_some((cp as u16, len, width))
+}
+
 /// How many bytes of text are at `bytes[at]`: 1 for a printable ASCII byte, 2 or 3 for a letter
 /// or sign that [`fast_width`] accepts, 0 for anything else.
+#[inline]
 fn text_len(bytes: &[u8], at: usize) -> usize {
-    let b = bytes[at];
-    if (0x20..=0x7e).contains(&b) {
+    if (0x20..=0x7e).contains(&bytes[at]) {
         return 1;
     }
-    match b {
-        0xc2..=0xd4 => {
-            let Some(&c) = bytes.get(at + 1) else {
-                return 0;
-            };
-            if c & 0xc0 != 0x80 {
-                return 0;
-            }
-            let cp = (u32::from(b & 0x1f) << 6) | u32::from(c & 0x3f);
-            if fast_width(cp) != 0 { 2 } else { 0 }
-        }
-        0xe2..=0xed | 0xef => {
-            let (Some(&c), Some(&d)) = (bytes.get(at + 1), bytes.get(at + 2)) else {
-                return 0;
-            };
-            if c & 0xc0 != 0x80 || d & 0xc0 != 0x80 {
-                return 0;
-            }
-            let cp = (u32::from(b & 0x0f) << 12) | (u32::from(c & 0x3f) << 6) | u32::from(d & 0x3f);
-            if fast_width(cp) != 0 { 3 } else { 0 }
-        }
-        _ => 0,
-    }
+    glyph(bytes, at).map_or(0, |(_, len, _)| len)
+}
+
+/// How many of the eight bytes are printable ASCII before the first one that is not.
+#[inline]
+fn printable(eight: [u8; 8]) -> usize {
+    const ONES: u64 = 0x0101_0101_0101_0101;
+    const HIGH: u64 = 0x80 * ONES;
+    let x = u64::from_le_bytes(eight);
+    // With the high bits off no addition carries into the next byte.
+    let low = x & !HIGH;
+    let space_or_more = low + 0x60 * ONES;
+    let delete = low + ONES;
+    ((!space_or_more | delete | x) & HIGH).trailing_zeros() as usize / 8
+}
+
+fn all_printable(block: &[u8]) -> bool {
+    block.iter().all(|b| b.wrapping_sub(0x20) < 0x5f)
 }
 
 /// The end of the run of text that starts at `from`.
 fn text_end(bytes: &[u8], from: usize) -> usize {
     let mut i = from;
     while i < bytes.len() {
-        // Sixteen printable ASCII bytes at a time (the compiler turns this into vector code).
-        if let Some(block) = bytes.get(i..i + 16)
-            && block.iter().all(|b| b.wrapping_sub(0x20) < 0x5f)
-        {
-            i += 16;
-            continue;
+        // Eight bytes of ASCII at a time, which also says where a short run ends.
+        if let Some(&eight) = bytes[i..].first_chunk::<8>() {
+            let n = printable(eight);
+            i += n;
+            if n == 8 {
+                // A long run: sixteen at a time (the compiler turns this into vector code).
+                while let Some(block) = bytes.get(i..i + 16)
+                    && all_printable(block)
+                {
+                    i += 16;
+                }
+                continue;
+            }
         }
         let l = text_len(bytes, i);
         if l == 0 {
@@ -725,70 +888,6 @@ fn cells_of(run: &[u8]) -> usize {
         n += w;
     }
     n
-}
-
-/// The code points of a line of the basic plane (a wide character is followed by 0xFFFF),
-/// without the blanks at its end; `None` for anything else.
-fn plain_text(run: &[u8]) -> Option<Box<[u16]>> {
-    let mut text: Vec<u16> = Vec::with_capacity(run.len());
-    if run.is_ascii() {
-        text.extend(run.iter().map(|b| u16::from(*b)));
-    } else {
-        let mut i = 0;
-        while i < run.len() {
-            let (c, len, w) = decode(run, i);
-            let cp = u32::from(c);
-            if cp >= 0xFFFF {
-                return None;
-            }
-            text.push(cp as u16);
-            if w == 2 {
-                text.push(0xFFFF);
-            }
-            i += len;
-        }
-    }
-    while text.last() == Some(&0x20) {
-        text.pop();
-    }
-    Some(text.into_boxed_slice())
-}
-
-/// The cells of a line of plain text in the plain style, without the blanks at its end.
-fn plain_cells(cells: &mut Vec<Cell>, run: &[u8]) {
-    if run.is_ascii() {
-        cells.extend(run.iter().map(|b| Cell {
-            c: char::from(*b),
-            ..Cell::default()
-        }));
-    } else {
-        let mut i = 0;
-        while i < run.len() {
-            let (c, len, w) = decode(run, i);
-            cells.push(Cell {
-                c,
-                flags: if w == 2 {
-                    Flags::WIDE_CHAR
-                } else {
-                    Flags::empty()
-                },
-                ..Cell::default()
-            });
-            if w == 2 {
-                cells.push(Cell {
-                    flags: Flags::WIDE_CHAR_SPACER,
-                    ..Cell::default()
-                });
-            }
-            i += len;
-        }
-    }
-    while cells
-        .last()
-        .is_some_and(|c| c.c == ' ' && c.flags.is_empty())
-    {
-        cells.pop();
-    }
 }
 
 /// Writes a run of text at the cursor: whole stretches of a line at once, and the character at

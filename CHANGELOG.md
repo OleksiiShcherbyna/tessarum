@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Faster output, most of all on macOS. The thread that reads a local shell asks again for a few microseconds before it sleeps: a pseudo-terminal hands over about 1 KB at a time, and waking up for each piece held a flood to about three quarters of what it can carry. Coloured and non-Latin lines are gone through once instead of several times, and the scans for picture and shell-integration sequences no longer stop at every `ESC`. On a MacBook (Apple M4, 230x60) plain ASCII went from about 270 to 410 MB/s, 16 colours from 200 to 330, true colour from 210 to 350, Unicode text from 235 to 430, numbered lines from 170 to 265.
 - Long runs of coloured lines go straight into the scrollback, like plain ones. On a Linux test machine a session takes 16-colour output about 20% faster (49 to about 60 MB/s) and true-colour output about 15% faster (52 to 60); not yet measured on macOS.
 - Fixed: `CSI b` (repeat the last character) after ordinary text could repeat the wrong character.
 - Fixed: after scrolling with a background colour set, a long run of lines could lose the colour left on the blank line under it.

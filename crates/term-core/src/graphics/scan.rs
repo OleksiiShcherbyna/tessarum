@@ -111,6 +111,17 @@ fn judge(head: &[u8]) -> Verdict {
     }
 }
 
+/// The first `ESC` from `from` on that may start a picture: one followed by `_`, `P` or `]`, or
+/// the last byte of the chunk. Coloured output is full of `ESC [`, so it is the byte after the
+/// `ESC`, a much rarer one, that is looked for.
+fn start_in(data: &[u8], from: usize) -> Option<usize> {
+    memchr::memchr3_iter(b'_', b'P', b']', &data[from..])
+        .map(|p| from + p)
+        .find(|&next| next > from && data[next - 1] == 0x1b)
+        .map(|next| next - 1)
+        .or_else(|| (data.len() > from && data.ends_with(&[0x1b])).then(|| data.len() - 1))
+}
+
 impl Scanner {
     /// A scanner at the start of a stream.
     pub fn new() -> Self {
@@ -135,22 +146,17 @@ impl Scanner {
         while i < data.len() {
             match self.state {
                 State::Normal => {
-                    let Some(at) = memchr::memchr(0x1b, &data[i..]).map(|p| p + i) else {
+                    let Some(at) = start_in(data, i) else {
                         break;
                     };
-                    match data.get(at + 1) {
-                        Some(b'_' | b'P' | b']') | None => {
-                            if at > plain {
-                                out.push(Seg::Plain(plain..at));
-                            }
-                            self.held.clear();
-                            self.held.push(0x1b);
-                            self.state = State::Head;
-                            i = at + 1;
-                            plain = i;
-                        }
-                        Some(_) => i = at + 1,
+                    if at > plain {
+                        out.push(Seg::Plain(plain..at));
                     }
+                    self.held.clear();
+                    self.held.push(0x1b);
+                    self.state = State::Head;
+                    i = at + 1;
+                    plain = i;
                 }
                 State::Head => {
                     let b = data[i];
