@@ -56,7 +56,7 @@ impl Icon {
         match self {
             Icon::Agent => '\u{ea86}',
             Icon::Gear => '\u{eb51}',
-            Icon::Pin => '\u{f0931}',
+            Icon::Pin => '\u{eba0}',
             Icon::Plus => '\u{ea60}',
             Icon::Minus => '\u{eaba}',
             Icon::Close => '\u{ea76}',

@@ -185,14 +185,34 @@ impl Settings {
             "dark" => false,
             _ => self.system_light,
         };
-        let light = wants_light
-            .then_some(self.config.appearance.scheme_light.as_deref())
-            .flatten()
-            .and_then(|n| self.scheme(n));
-        own.or(light)
-            .or_else(|| self.scheme(&self.config.appearance.scheme))
-            .unwrap_or(&self.schemes[0])
+        own.unwrap_or_else(|| self.side_scheme(wants_light))
     }
+
+    /// The scheme of the light or of the dark look, for what has none of its own.
+    pub fn side_scheme(&self, light: bool) -> &Scheme {
+        let main = self
+            .scheme(&self.config.appearance.scheme)
+            .unwrap_or(&self.schemes[0]);
+        if !light {
+            return main;
+        }
+        // The scheme chosen for light; without one, the main scheme if it is light already,
+        // else the built-in light one.
+        self.config
+            .appearance
+            .scheme_light
+            .as_deref()
+            .and_then(|n| self.scheme(n))
+            .or_else(|| is_light(main).then_some(main))
+            .or_else(|| self.scheme("light"))
+            .unwrap_or(main)
+    }
+}
+
+/// Whether a scheme has a light background.
+pub fn is_light(scheme: &Scheme) -> bool {
+    let c = scheme.background;
+    2126 * u32::from(c.r) + 7152 * u32::from(c.g) + 722 * u32::from(c.b) > 10_000 * 140
 }
 
 /// The result of a load: usable settings plus anything worth telling the user.
@@ -282,6 +302,9 @@ pub fn load(paths: &Paths, previous: Option<&Settings>) -> Loaded {
         schemes,
         ssh_hosts: previous.map(|p| p.ssh_hosts.clone()).unwrap_or_default(),
         system_light: previous.is_some_and(|p| p.system_light),
+        container_profiles: previous
+            .map(|p| p.container_profiles.clone())
+            .unwrap_or_default(),
         ..Settings::default()
     };
     settings.refresh_agents();
@@ -334,6 +357,36 @@ pub fn watch(paths: &Paths, on_change: impl Fn() + Send + 'static) -> Result<Wat
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn light_and_dark_change_the_scheme_whatever_is_chosen() {
+        let mut s = Settings::default();
+        let name = |s: &Settings| s.scheme_for("shell").name.clone();
+        let set = |s: &mut Settings, mode: &str, system_light: bool| {
+            s.config.appearance.theme_mode = mode.into();
+            s.system_light = system_light;
+        };
+        s.config.appearance.scheme = "nord".into();
+        set(&mut s, "system", false);
+        assert_eq!(name(&s), "nord");
+        set(&mut s, "system", true);
+        assert_eq!(name(&s), "light", "the computer is light");
+        set(&mut s, "light", false);
+        assert_eq!(name(&s), "light");
+        set(&mut s, "dark", true);
+        assert_eq!(name(&s), "nord");
+        // A scheme chosen for light is the one used.
+        s.config.appearance.scheme_light = Some("solarized-light".into());
+        set(&mut s, "light", false);
+        let wanted = s
+            .scheme("solarized-light")
+            .map_or("light", |_| "solarized-light");
+        assert_eq!(name(&s), wanted);
+        // A light main scheme stays when light is wanted.
+        s.config.appearance.scheme_light = None;
+        s.config.appearance.scheme = "light".into();
+        assert_eq!(name(&s), "light");
+    }
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -414,7 +467,7 @@ mod tests {
         s.system_light = true;
         assert_eq!(s.scheme_for("shell").name, "light");
         s.config.appearance.scheme_light = None;
-        assert_eq!(s.scheme_for("shell").name, "dark");
+        assert_eq!(s.scheme_for("shell").name, "light", "the built-in one");
         let bad = Config::parse(
             "[appearance]\nscheme_light = \"nope\"\n",
             "config.toml",

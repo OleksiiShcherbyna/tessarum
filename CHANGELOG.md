@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The pin icon is drawn with the same thin line as the icons beside it.
+- In a light look the shadows under menus and dialogs, and the dimming behind a dialog, are much softer.
+- Fixed: the light and dark buttons on the colour scheme page often changed nothing. "System" on a light computer and "Always light" now give the light scheme unless you chose another one for light, and "Always dark" works when your main scheme is a light one. The page opens on the side in use and previews it.
+- Fixed: running containers disappeared from the lists after any change of the settings.
+
 ## 0.2.3 (2026-12-22)
 
 - The made-up sample servers are no longer added, and the palette command that added them is gone. Those already in your settings stay until you delete them.

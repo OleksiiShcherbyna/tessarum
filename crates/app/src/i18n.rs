@@ -185,9 +185,9 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Вбудовані та ваші з теки схем.",
     ),
     (
-        "Used while the system is in light mode; \"same as above\" keeps one scheme.",
-        "Используется, пока система в светлом режиме; «same as above» оставляет одну схему.",
-        "Використовується, поки система у світлому режимі; «same as above» залишає одну схему.",
+        "Used when the look is light. \"automatic\" takes the built-in light scheme.",
+        "Когда оформление светлое. «автоматически» берёт встроенную светлую схему.",
+        "Коли оформлення світле. «автоматично» бере вбудовану світлу схему.",
     ),
     (
         "Empty means the system monospace font.",
@@ -1389,6 +1389,7 @@ const TABLE: &[(&str, &str, &str)] = &[
     ),
     ("Stop reading", "Остановить чтение", "Зупинити читання"),
     ("AI", "ИИ", "ШІ"),
+    ("automatic", "автоматически", "автоматично"),
     ("Commands", "Команды", "Команди"),
     (
         "Commands after connecting",

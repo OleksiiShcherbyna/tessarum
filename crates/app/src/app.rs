@@ -3177,6 +3177,15 @@ impl App {
         if self.settings_page.is_none() {
             self.settings_page = Some(settings_ui::State::new(&self.config_text()));
         }
+        // The colour scheme page opens on the side in use.
+        let light = match self.settings.config.appearance.theme_mode.as_str() {
+            "light" => true,
+            "dark" => false,
+            _ => self.settings.system_light,
+        };
+        if let Some(page) = &mut self.settings_page {
+            page.scheme_light_tab = light;
+        }
         self.settings_active = true;
         self.search = None;
         self.profile_menu = false;
@@ -3287,6 +3296,14 @@ impl App {
             S::SchemeTab(light) => {
                 page.scheme_light_tab = *light;
                 return;
+            }
+            // Fall through to be saved, with the page turned to the side that was chosen.
+            S::ThemeMode(mode) => {
+                page.scheme_light_tab = match mode.as_str() {
+                    "light" => true,
+                    "dark" => false,
+                    _ => self.settings.system_light,
+                };
             }
             S::ProfileFilter(t) => {
                 page.profile_filter = t.clone();
@@ -5752,9 +5769,15 @@ impl App {
                         bg: Color { a: 1.0, ..look.bg },
                         fg,
                         preview: {
-                            let s = self
-                                .settings
-                                .scheme_for(&self.settings.config.default_profile);
+                            // On the colour scheme page: the side whose tab is open.
+                            let s = match &self.settings_page {
+                                Some(page) if page.section == settings_ui::Section::ColorScheme => {
+                                    self.settings.side_scheme(page.scheme_light_tab)
+                                }
+                                _ => self
+                                    .settings
+                                    .scheme_for(&self.settings.config.default_profile),
+                            };
                             settings_ui::Preview {
                                 fg: rgb(s.foreground),
                                 bg: rgb(s.background),
@@ -8655,8 +8678,8 @@ fn modal<'a>(content: impl Into<Element<'a, Msg>>, width: f32) -> Element<'a, Ms
             .width(Fill)
             .height(Fill)
             .padding(12)
-            .style(|_| container::Style {
-                background: Some(Background::Color(crate::tokens::BACKDROP)),
+            .style(|theme| container::Style {
+                background: Some(Background::Color(crate::tokens::backdrop(theme))),
                 ..container::Style::default()
             }),
     )
@@ -9192,6 +9215,30 @@ pub(super) mod tests {
             .profiles
             .insert("mine".into(), term_config::Profile::default());
         assert_eq!(app.found_under("mine"), None);
+    }
+
+    #[test]
+    fn the_light_and_dark_buttons_repaint_the_window_and_open_panes() {
+        let dir = tempfile::tempdir().expect("dir");
+        let (mut app, _) = App::boot();
+        app.paths = Some(term_config::Paths::at(dir.path()));
+        app.settings = term_config::Settings::default();
+        let pane = app.workspace.active_pane().expect("pane");
+        show(&mut app, pane, (20, 4), "x\n");
+        let pick = |app: &mut App, mode: &str| {
+            let msg = settings_ui::Msg::ThemeMode(mode.into());
+            let _ = app.update(Msg::Settings(msg));
+            app.refresh(pane);
+            (luma(app.look().bg), app.panes[&pane].snapshot.background)
+        };
+        app.open_settings();
+        let light = pick(&mut app, "light");
+        assert!(light.0 > 0.5, "the window is light");
+        let dark = pick(&mut app, "dark");
+        assert!(dark.0 < 0.5, "the window is dark again");
+        assert_ne!(light.1, dark.1, "the open pane was repainted");
+        app.settings.system_light = true;
+        assert!(pick(&mut app, "system").0 > 0.5, "as the computer");
     }
 
     #[test]

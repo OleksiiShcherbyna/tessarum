@@ -130,6 +130,15 @@ pub fn floating(theme: &iced::Theme) -> (Color, Color) {
     }
 }
 
+/// How strong a black over the window is: `dark` over a dark one, `light` over a light one.
+pub fn shade(theme: &iced::Theme, dark: f32, light: f32) -> f32 {
+    if luminance(theme.palette().background) > 0.5 {
+        light
+    } else {
+        dark
+    }
+}
+
 /// The style of a raised layer (menu, dialog, floating bar, card): large corners, the floating
 /// surface and line, and a shadow under it.
 pub fn raised(theme: &iced::Theme) -> iced::widget::container::Style {
@@ -143,7 +152,8 @@ pub fn raised(theme: &iced::Theme) -> iced::widget::container::Style {
             radius: radius::LG.into(),
         },
         shadow: iced::Shadow {
-            color: Color::from_rgba(0.0, 0.0, 0.0, 0.45),
+            // On a light window the same black reads as a dirty halo.
+            color: Color::from_rgba(0.0, 0.0, 0.0, shade(theme, 0.45, 0.16)),
             offset: iced::Vector::new(0.0, 8.0),
             blur_radius: 24.0,
         },
@@ -152,7 +162,9 @@ pub fn raised(theme: &iced::Theme) -> iced::widget::container::Style {
 }
 
 /// The dimming behind a modal dialog.
-pub const BACKDROP: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.5);
+pub fn backdrop(theme: &iced::Theme) -> Color {
+    Color::from_rgba(0.0, 0.0, 0.0, shade(theme, 0.5, 0.25))
+}
 
 /// Spacing, on a 4 px base.
 #[allow(dead_code)]

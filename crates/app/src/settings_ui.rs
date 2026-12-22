@@ -448,9 +448,9 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         Msg::ThemeMode(m) => {
             let a = &mut config.appearance;
             a.theme_mode = m.clone();
-            // "Always light" over the built-in dark scheme would change nothing.
-            if m == "light" && a.scheme_light.is_none() && a.scheme == "dark" {
-                a.scheme_light = Some("light".into());
+            if m == "dark" && built_in_light(&a.scheme) {
+                let light = std::mem::replace(&mut a.scheme, "dark".into());
+                a.scheme_light.get_or_insert(light);
             }
         }
         Msg::DefaultProfile(n) => config.default_profile = n.clone(),
@@ -465,7 +465,8 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
             }
         }
         Msg::SchemeLight(s) => {
-            config.appearance.scheme_light = (s != FOLLOW_OFF).then(|| s.clone());
+            config.appearance.scheme_light =
+                (s != FOLLOW_OFF && s != crate::i18n::tr(FOLLOW_OFF)).then(|| s.clone());
         }
         Msg::FontFamily(f) => config.appearance.font_family = f.trim().to_string(),
         Msg::FontSize(delta) => {
@@ -722,7 +723,13 @@ pub fn search(query: &str) -> Vec<(Section, &'static str)> {
 }
 
 /// The entry that turns the light-mode scheme off.
-const FOLLOW_OFF: &str = "same as above";
+const FOLLOW_OFF: &str = "automatic";
+
+fn built_in_light(name: &str) -> bool {
+    term_config::builtin_schemes()
+        .iter()
+        .any(|s| s.name == name && term_config::is_light(s))
+}
 
 /// The choices for the vault's idle lock, as shown.
 const AUTOLOCK_CHOICES: [&str; 5] = [
@@ -1581,15 +1588,15 @@ fn page_for<'a>(
             setting(
                 fg,
                 "Scheme in light mode",
-                "Used while the system is in light mode; \"same as above\" keeps one scheme.",
+                "Used when the look is light. \"automatic\" takes the built-in light scheme.",
                 pick_list(
-                    std::iter::once(FOLLOW_OFF.to_string())
+                    std::iter::once(crate::i18n::tr(FOLLOW_OFF).to_string())
                         .chain(schemes.iter().cloned())
                         .collect::<Vec<_>>(),
                     Some(
                         a.scheme_light
                             .clone()
-                            .unwrap_or_else(|| FOLLOW_OFF.to_string()),
+                            .unwrap_or_else(|| crate::i18n::tr(FOLLOW_OFF).to_string()),
                     ),
                     Msg::SchemeLight,
                 )
@@ -1885,7 +1892,13 @@ fn page_for<'a>(
                     .into()
             };
             let current = if light_tab {
-                a.scheme_light.clone().unwrap_or_else(|| a.scheme.clone())
+                a.scheme_light.clone().unwrap_or_else(|| {
+                    if built_in_light(&a.scheme) {
+                        a.scheme.clone()
+                    } else {
+                        "light".into()
+                    }
+                })
             } else {
                 a.scheme.clone()
             };
@@ -2915,17 +2928,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn always_light_over_the_built_in_dark_scheme_picks_the_light_one() {
+    fn always_dark_over_a_light_scheme_keeps_it_for_the_light_side() {
         let mut c = Config::default();
-        change(&mut c, &Msg::ThemeMode("light".into()));
-        assert_eq!(c.appearance.scheme_light.as_deref(), Some("light"));
+        c.appearance.scheme = "github-light".into();
+        change(&mut c, &Msg::ThemeMode("dark".into()));
+        assert_eq!(c.appearance.scheme, "dark");
+        assert_eq!(c.appearance.scheme_light.as_deref(), Some("github-light"));
         let mut own = Config::default();
         own.appearance.scheme = "nord".into();
-        change(&mut own, &Msg::ThemeMode("light".into()));
-        assert_eq!(
-            own.appearance.scheme_light, None,
-            "a chosen scheme is left alone"
-        );
+        change(&mut own, &Msg::ThemeMode("dark".into()));
+        assert_eq!(own.appearance.scheme, "nord", "a dark scheme is left alone");
     }
 
     #[test]
