@@ -37,6 +37,20 @@ impl server::Server for Echo {
 impl server::Handler for Echo {
     type Error = russh::Error;
 
+    async fn auth_openssh_certificate(
+        &mut self,
+        user: &str,
+        certificate: &russh::keys::Certificate,
+    ) -> Result<Auth, Self::Error> {
+        // `cleo` is let in by certificate and by nothing else.
+        let named = certificate.valid_principals().iter().any(|p| p == user);
+        Ok(if user == "cleo" && named {
+            Auth::Accept
+        } else {
+            Auth::reject()
+        })
+    }
+
     async fn auth_none(&mut self, user: &str) -> Result<Auth, Self::Error> {
         // `kay` has no password login, only a verification code.
         Ok(if user == "kay" {
@@ -285,6 +299,10 @@ fn sftp_server_path() -> Option<std::path::PathBuf> {
 
 /// Starts a server on a free port with the given host key; returns the port.
 fn start_server(key: PrivateKey) -> u16 {
+    start_server_with(key, Vec::new())
+}
+
+fn start_server_with(key: PrivateKey, certificates: Vec<russh::keys::Certificate>) -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
     listener.set_nonblocking(true).expect("nonblocking");
     let port = listener.local_addr().expect("addr").port();
@@ -297,6 +315,7 @@ fn start_server(key: PrivateKey) -> u16 {
             let listener = tokio::net::TcpListener::from_std(listener).expect("listener");
             let config = Arc::new(server::Config {
                 keys: vec![key],
+                certificates,
                 auth_rejection_time: Duration::from_millis(1),
                 auth_rejection_time_initial: Some(Duration::ZERO),
                 ..server::Config::default()
@@ -305,6 +324,30 @@ fn start_server(key: PrivateKey) -> u16 {
         });
     });
     port
+}
+
+fn certificate(
+    of: &PrivateKey,
+    by: &PrivateKey,
+    host: bool,
+    name: &str,
+) -> russh::keys::Certificate {
+    use russh::keys::ssh_key::certificate::{Builder, CertType};
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_secs();
+    let mut b = Builder::new_with_random_nonce(
+        &mut rand::rng(),
+        of.public_key().key_data().clone(),
+        now - 60,
+        now + 3600,
+    )
+    .expect("builder");
+    b.cert_type(if host { CertType::Host } else { CertType::User })
+        .expect("type");
+    b.valid_principal(name).expect("principal");
+    b.sign(by).expect("sign")
 }
 
 fn host_key() -> PrivateKey {
@@ -439,6 +482,66 @@ fn saying_no_to_a_new_host_stops_the_connection() {
     s.type_line("no");
     s.wait_for("Cannot connect");
     assert!(!dir.path().join("known_hosts").exists());
+}
+
+#[test]
+fn a_server_vouched_for_by_a_trusted_authority_is_not_asked_about() {
+    let dir = tempfile::tempdir().expect("dir");
+    let known = dir.path().join("known_hosts");
+    let authority = host_key();
+    let key = host_key();
+    let cert = certificate(&key, &authority, true, "127.0.0.1");
+    let port = start_server_with(key, vec![cert]);
+    let line = format!(
+        "@cert-authority [127.0.0.1]:{port} {}\n",
+        authority.public_key().to_openssh().expect("text")
+    );
+    std::fs::write(&known, line).expect("write");
+    let s = open(port, "ann", &HostStore::new(known.clone(), None));
+    s.wait_for("password:");
+    assert!(!s.text().contains("Continue connecting"), "{}", s.text());
+    s.t.close();
+
+    // Another authority than the trusted one: the server is as unknown as without it.
+    let other = format!(
+        "@cert-authority * {}\n",
+        host_key().public_key().to_openssh().expect("text")
+    );
+    std::fs::write(&known, other).expect("write");
+    let s = open(port, "ann", &HostStore::new(known, None));
+    s.wait_for("Continue connecting (yes/no)?");
+    assert!(
+        s.text().contains("certificate is not accepted"),
+        "{}",
+        s.text()
+    );
+    s.t.close();
+}
+
+#[test]
+fn a_certificate_beside_the_key_file_signs_in() {
+    let dir = tempfile::tempdir().expect("dir");
+    let store = HostStore::new(dir.path().join("known_hosts"), None);
+    let port = start_server(host_key());
+    let key = host_key();
+    let path = dir.path().join("id_ed25519");
+    let text = key
+        .to_openssh(russh::keys::ssh_key::LineEnding::LF)
+        .expect("text");
+    std::fs::write(&path, text.as_bytes()).expect("write");
+    let cert = certificate(&key, &host_key(), false, "cleo");
+    std::fs::write(
+        dir.path().join("id_ed25519-cert.pub"),
+        cert.to_openssh().expect("text"),
+    )
+    .expect("write");
+    let mut wanted = target(port, "cleo");
+    wanted.identities = vec![path];
+    let s = Screen::new(SshTransport::connect(wanted, store, 80, 24).expect("connect"));
+    s.wait_for("Continue connecting (yes/no)?");
+    s.type_line("yes");
+    s.wait_for("Signed in with a certificate.");
+    s.wait_for("welcome");
 }
 
 #[test]

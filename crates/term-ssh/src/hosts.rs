@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use russh::keys::{HashAlg, PublicKey, known_hosts};
+use russh::keys::{Certificate, HashAlg, PublicKey, known_hosts};
 
 /// What the stores say about a server key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +60,116 @@ impl HostStore {
     }
 }
 
+impl HostStore {
+    /// The authorities trusted to vouch for this host: the `@cert-authority` lines of both lists
+    /// whose pattern names it, without those a `@revoked` line takes back.
+    pub fn authorities(&self, host: &str, port: u16) -> Vec<PublicKey> {
+        let name = if port == 22 {
+            host.to_string()
+        } else {
+            format!("[{host}]:{port}")
+        };
+        let mut trusted: Vec<PublicKey> = Vec::new();
+        let mut revoked: Vec<PublicKey> = Vec::new();
+        for path in std::iter::once(&self.ours).chain(self.openssh.iter()) {
+            let Ok(text) = std::fs::read_to_string(path) else {
+                continue;
+            };
+            for line in text.lines() {
+                let mut words = line.split_whitespace();
+                let (Some(mark), Some(hosts), Some(kind), Some(blob)) =
+                    (words.next(), words.next(), words.next(), words.next())
+                else {
+                    continue;
+                };
+                let list = match mark {
+                    "@cert-authority" => &mut trusted,
+                    "@revoked" => &mut revoked,
+                    _ => continue,
+                };
+                if named(hosts, &name)
+                    && let Ok(key) = PublicKey::from_openssh(&format!("{kind} {blob}"))
+                {
+                    list.push(key);
+                }
+            }
+        }
+        trusted.retain(|k| !revoked.iter().any(|r| r.key_data() == k.key_data()));
+        trusted
+    }
+}
+
+/// Whether a `known_hosts` list of patterns (`*.example.com,!old.example.com`) names `host`.
+fn named(patterns: &str, host: &str) -> bool {
+    let mut yes = false;
+    for p in patterns.split(',') {
+        let (negated, p) = match p.strip_prefix('!') {
+            Some(rest) => (true, rest),
+            None => (false, p),
+        };
+        if wildcard(&p.to_ascii_lowercase(), &host.to_ascii_lowercase()) {
+            if negated {
+                return false;
+            }
+            yes = true;
+        }
+    }
+    yes
+}
+
+/// `*` is any run of characters, `?` any one.
+fn wildcard(pattern: &str, text: &str) -> bool {
+    let (p, t): (Vec<char>, Vec<char>) = (pattern.chars().collect(), text.chars().collect());
+    let (mut i, mut j, mut star, mut back) = (0, 0, None, 0);
+    while j < t.len() {
+        if i < p.len() && (p[i] == '?' || (p[i] != '*' && p[i] == t[j])) {
+            i += 1;
+            j += 1;
+        } else if i < p.len() && p[i] == '*' {
+            star = Some(i);
+            back = j;
+            i += 1;
+        } else if let Some(s) = star {
+            i = s + 1;
+            back += 1;
+            j = back;
+        } else {
+            return false;
+        }
+    }
+    p[i..].iter().all(|c| *c == '*')
+}
+
+/// Whether a certificate a server showed proves it is `host`: a host certificate, signed by one
+/// of `authorities`, in its time, and made out for this name.
+pub fn check_host_certificate(
+    cert: &Certificate,
+    host: &str,
+    authorities: &[PublicKey],
+    now: u64,
+) -> Result<(), &'static str> {
+    if !cert.cert_type().is_host() {
+        return Err("it is not a host certificate");
+    }
+    let prints: Vec<_> = authorities
+        .iter()
+        .map(|k| k.fingerprint(HashAlg::Sha256))
+        .collect();
+    cert.validate_at(now, &prints)
+        .map_err(|_| "its authority is not trusted, or its time has passed or not yet come")?;
+    if !cert.critical_options().is_empty() {
+        return Err("it carries conditions this program does not know");
+    }
+    if !cert
+        .valid_principals()
+        .iter()
+        .any(|p| p.eq_ignore_ascii_case(host))
+    {
+        return Err("it is made out for another name");
+    }
+    Ok(())
+}
+
 /// `SHA256:...` as OpenSSH prints it.
 pub fn fingerprint(key: &PublicKey) -> String {
     key.fingerprint(HashAlg::Sha256).to_string()
@@ -75,6 +185,27 @@ mod tests {
             .expect("key")
             .public_key()
             .clone()
+    }
+
+    #[test]
+    fn authorities_are_found_by_pattern_and_a_revoked_one_is_not() {
+        assert!(named("*.example.com,!old.example.com", "web.Example.com"));
+        assert!(!named("*.example.com,!old.example.com", "old.example.com"));
+        assert!(!named("*.example.com", "example.org"));
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("known_hosts");
+        let (a, b) = (key(), key());
+        let text = |k: &PublicKey| k.to_openssh().expect("text");
+        let lines = format!(
+            "@cert-authority *.example.com {}\n@cert-authority * {}\n@revoked * {}\n",
+            text(&a),
+            text(&b),
+            text(&b)
+        );
+        std::fs::write(&path, lines).expect("write");
+        let store = HostStore::new(path, None);
+        assert_eq!(store.authorities("web.example.com", 22).len(), 1);
+        assert!(store.authorities("web.example.com", 2222).is_empty());
     }
 
     #[test]

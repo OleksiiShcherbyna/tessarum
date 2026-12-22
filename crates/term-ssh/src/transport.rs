@@ -16,7 +16,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use zeroize::Zeroizing;
 
 use crate::forward::{Forward, Kind};
-use crate::hosts::{HostStore, Verdict, fingerprint};
+use crate::hosts::{HostStore, Verdict, check_host_certificate, fingerprint};
 use crate::prompt::{Fed, LineReader};
 use crate::x11::{self, Forwarding, X11};
 
@@ -180,6 +180,8 @@ struct Client {
     store: HostStore,
     host: String,
     port: u16,
+    /// Who may vouch for this host with a certificate.
+    authorities: Vec<russh::keys::PublicKey>,
     /// Agent forwarding is on: where the local agent is (`None` inside means the default one).
     forward_agent: Option<Option<PathBuf>>,
     /// X11 forwarding is set up: where window connections go.
@@ -289,10 +291,23 @@ impl Handler for Client {
         &mut self,
         key: &PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
-        let PublicKeyOrCertificate::PublicKey { key, .. } = key else {
-            self.io
-                .fail("The server offered a certificate, which is not supported yet.");
-            return Ok(false);
+        let inner;
+        let key = match key {
+            PublicKeyOrCertificate::PublicKey { key, .. } => key,
+            PublicKeyOrCertificate::Certificate(cert) => {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs());
+                match check_host_certificate(cert, &self.host, &self.authorities, now) {
+                    Ok(()) => return Ok(true),
+                    // As OpenSSH does: the key inside is then judged like any other key.
+                    Err(why) => self
+                        .io
+                        .note(&format!("The server's certificate is not accepted: {why}.")),
+                }
+                inner = russh::keys::PublicKey::new(cert.public_key().clone(), "");
+                &inner
+            }
         };
         let fp = fingerprint(key);
         match self.store.verdict(&self.host, self.port, key) {
@@ -355,12 +370,19 @@ macro_rules! sign_in_with_agent {
         };
         let hash = rsa_hash($session).await;
         for id in identities {
-            if let russh::keys::agent::AgentIdentity::PublicKey { key, .. } = id
-                && let Ok(res) = $session
-                    .authenticate_publickey_with($user, key, hash, &mut agent)
-                    .await
-                && res.success()
-            {
+            let answer = match id {
+                russh::keys::agent::AgentIdentity::PublicKey { key, .. } => {
+                    $session
+                        .authenticate_publickey_with($user, key, hash, &mut agent)
+                        .await
+                }
+                russh::keys::agent::AgentIdentity::Certificate { certificate, .. } => {
+                    $session
+                        .authenticate_certificate_with($user, certificate, hash, &mut agent)
+                        .await
+                }
+            };
+            if answer.is_ok_and(|res| res.success()) {
                 $io.note("Signed in with a key from the SSH agent.");
                 return true;
             }
@@ -462,6 +484,21 @@ async fn try_key_files(io: &Io, session: &mut client::Handle<Client>, target: &T
         };
         let Some(key) = key else { continue };
         let hash = rsa_hash(session).await;
+        let mut beside = path.clone().into_os_string();
+        beside.push("-cert.pub");
+        if let Ok(cert) = russh::keys::load_openssh_certificate(&beside)
+            && let Ok(res) = session
+                .authenticate_openssh_cert(
+                    &target.user,
+                    PrivateKeyWithHashAlg::new(Arc::new(key.clone()), hash),
+                    cert,
+                )
+                .await
+            && res.success()
+        {
+            io.note("Signed in with a certificate.");
+            return true;
+        }
         if let Ok(res) = session
             .authenticate_publickey(
                 &target.user,
@@ -847,6 +884,38 @@ type Opened = (
     Option<Arc<Forwarding>>,
 );
 
+/// How connections are made. With `certificates`, the server is asked to prove itself with one.
+fn client_config(certificates: bool) -> client::Config {
+    use russh::keys::{Algorithm, EcdsaCurve, HashAlg};
+    let mut config = client::Config {
+        inactivity_timeout: None,
+        keepalive_interval: Some(Duration::from_secs(30)),
+        ..client::Config::default()
+    };
+    if certificates {
+        config.preferred.host_key_certificates = vec![
+            Algorithm::Ed25519,
+            Algorithm::Ecdsa {
+                curve: EcdsaCurve::NistP256,
+            },
+            Algorithm::Ecdsa {
+                curve: EcdsaCurve::NistP384,
+            },
+            Algorithm::Ecdsa {
+                curve: EcdsaCurve::NistP521,
+            },
+            Algorithm::Rsa {
+                hash: Some(HashAlg::Sha512),
+            },
+            Algorithm::Rsa {
+                hash: Some(HashAlg::Sha256),
+            },
+        ]
+        .into();
+    }
+    config
+}
+
 /// Connects to the target (through its jump hosts, if any) and signs in. Also returns the
 /// sessions of the jump hosts, which must stay open while the connection is used.
 fn open_session<'a>(
@@ -856,7 +925,16 @@ fn open_session<'a>(
     config: &'a Arc<client::Config>,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Opened, String>> + 'a>> {
     Box::pin(async move {
+        let authorities = store.authorities(&target.host, target.port);
+        // Certificates are asked for only where an authority is trusted for the host.
+        let config = if authorities.is_empty() {
+            Arc::clone(config)
+        } else {
+            Arc::new(client_config(true))
+        };
+        let config = &config;
         let handler = Client {
+            authorities,
             io: Arc::clone(io),
             store: store.clone(),
             host: target.host.clone(),
@@ -978,11 +1056,7 @@ async fn run(
         "Connecting to {}:{} ...",
         target.host, target.port
     ));
-    let config = Arc::new(client::Config {
-        inactivity_timeout: None,
-        keepalive_interval: Some(Duration::from_secs(30)),
-        ..client::Config::default()
-    });
+    let config = Arc::new(client_config(false));
     // Held for as long as the connection lives: the tunnel runs through these.
     let (session, _jumps, x11) = open_session(&io, &target, &store, &config).await?;
 
