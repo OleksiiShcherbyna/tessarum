@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.3 (2026-12-22)
 
 - The made-up sample servers are no longer added, and the palette command that added them is gone. Those already in your settings stay until you delete them.
 - Russian and Ukrainian: the rest of the command palette is translated, and the buttons under the settings file are no longer cut off.
