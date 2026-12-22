@@ -434,7 +434,14 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         Msg::HotkeyReset(id) => {
             config.keys.remove(id);
         }
-        Msg::ThemeMode(m) => config.appearance.theme_mode = m.clone(),
+        Msg::ThemeMode(m) => {
+            let a = &mut config.appearance;
+            a.theme_mode = m.clone();
+            // "Always light" over the built-in dark scheme would change nothing.
+            if m == "light" && a.scheme_light.is_none() && a.scheme == "dark" {
+                a.scheme_light = Some("light".into());
+            }
+        }
         Msg::DefaultProfile(n) => config.default_profile = n.clone(),
         Msg::QcRemove(i) => {
             if *i < config.quick_commands.len() {
@@ -711,6 +718,15 @@ fn autolock_label(minutes: u32) -> String {
     }
 }
 
+/// The idle time as the list shows it; a time set by hand in the file shows as it is.
+fn shown_autolock(minutes: u32) -> String {
+    let label = autolock_label(minutes);
+    AUTOLOCK_CHOICES
+        .into_iter()
+        .find(|c| *c == label)
+        .map_or(label, |c| crate::i18n::tr(c).to_string())
+}
+
 /// A switch: a quiet track with a grey knob when off, the accent with a white knob when on.
 /// What other terminals offer as plugins, and whether we already have it built in. The ones we
 /// do not have stay switched off and cannot be turned on yet. The third part is `built`, `soon`
@@ -889,14 +905,44 @@ fn group<'a>(title: &'static str) -> Element<'a, Msg> {
     .into()
 }
 
+thread_local! {
+    /// The window is too narrow for the page's usual rows. Set as the page is built.
+    static NARROW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Width of the window under which rows of the page fold.
+pub const NARROW_WINDOW: f32 = 860.0;
+
+fn narrow() -> bool {
+    NARROW.with(std::cell::Cell::get)
+}
+
+/// Two parts of a row: side by side, or one under the other in a narrow window.
+fn folding<'a>(
+    lead: impl Into<Element<'a, Msg>>,
+    tail: impl Into<Element<'a, Msg>>,
+) -> Element<'a, Msg> {
+    if narrow() {
+        column![lead.into(), tail.into()].spacing(8).into()
+    } else {
+        row![lead.into(), tail.into()]
+            .spacing(8)
+            .align_y(iced::Center)
+            .into()
+    }
+}
+
 /// One setting as a flat row with a line under it: title and hint on the left, the control on
 /// the right.
 fn setting<'a>(
     fg: Color,
-    title: &'a str,
-    hint: &'a str,
+    title: &'static str,
+    hint: &'static str,
     control: impl Into<Element<'a, Msg>>,
 ) -> Element<'a, Msg> {
+    let (title, hint) = (crate::i18n::tr(title), crate::i18n::tr(hint));
+    // In a narrow window the control gives way, so the words beside it keep their room.
+    let limit = if narrow() { 160.0 } else { f32::INFINITY };
     let mut label = Column::new()
         .spacing(4)
         .width(Fill)
@@ -911,9 +957,14 @@ fn setting<'a>(
     }
     column![
         container(
-            row![label, container(control.into()).align_right(Length::Shrink)]
-                .spacing(24)
-                .align_y(iced::Center),
+            row![
+                label,
+                container(control.into())
+                    .max_width(limit)
+                    .align_right(Length::Shrink)
+            ]
+            .spacing(24)
+            .align_y(iced::Center),
         )
         .padding([11, 0])
         .width(Fill),
@@ -965,6 +1016,8 @@ pub struct Extras {
     pub ssh_profiles: Vec<String>,
     /// Agents on offer: id, name, found on this machine, provider ids.
     pub agents: Vec<(String, String, bool, Vec<String>)>,
+    /// The window is narrow: rows fold.
+    pub narrow: bool,
 }
 
 /// One scheme as the Color scheme page lists it.
@@ -1083,6 +1136,7 @@ pub fn view<'a>(
     extras: &Extras,
 ) -> Element<'a, Msg> {
     let Colors { bg, fg, preview } = colors;
+    NARROW.with(|n| n.set(extras.narrow));
     let mut nav = Column::new().spacing(1).padding([16, 10]).width(208);
     nav = nav.push(
         text_input(crate::i18n::tr("Search settings"), &state.search)
@@ -1206,9 +1260,12 @@ pub fn view<'a>(
     );
     if !problems.is_empty() && state.section != Section::ConfigFile {
         content = content.push(
-            text(format!("Config problems: {}", problems.join("; ")))
-                .size(12)
-                .color(crate::tokens::WARNING),
+            text(crate::i18n::trf(
+                "Config problems: {}",
+                &[&problems.join("; ")],
+            ))
+            .size(12)
+            .color(crate::tokens::WARNING),
         );
     }
     let content = content
@@ -1524,7 +1581,7 @@ fn page_for<'a>(
                 fg,
                 "Other font",
                 "The name of any installed font.",
-                text_input("system default", &a.font_family)
+                text_input(crate::i18n::tr("system default"), &a.font_family)
                     .on_input(Msg::FontFamily)
                     .width(220),
             ),
@@ -1880,10 +1937,17 @@ fn page_for<'a>(
                 );
             }
             column![
-                setting(
-                    fg,
-                    "Switch color scheme",
-                    "System follows the light or dark mode of the computer.",
+                folding(
+                    column![
+                        text(crate::i18n::tr("Switch color scheme")).size(14),
+                        text(crate::i18n::tr(
+                            "System follows the light or dark mode of the computer."
+                        ))
+                        .size(12)
+                        .color(muted(fg)),
+                    ]
+                    .spacing(4)
+                    .width(Fill),
                     row![
                         seg("System", "system"),
                         seg("Always dark", "dark"),
@@ -1944,12 +2008,13 @@ fn page_for<'a>(
                 );
             }
             let mut form = Column::new().spacing(10).push(
-                row![
+                folding(
                     text_input("ERROR|FAIL", &state.hl_pattern)
                         .on_input(Msg::HighlightPattern)
                         .font(Font::MONOSPACE)
                         .padding([8, 12])
                         .width(Fill),
+                    row![
                     text_input("#ff5555", &state.hl_color)
                         .on_input(Msg::HighlightColor)
                         .padding([8, 12])
@@ -1970,9 +2035,10 @@ fn page_for<'a>(
                         |v| Msg::HighlightBold(v == crate::i18n::tr("bold")),
                     ),
                     button(text(crate::i18n::tr("Add rule")).size(14)).on_press(Msg::HighlightAdd),
-                ]
-                .spacing(8)
-                .align_y(iced::Center),
+                    ]
+                    .spacing(8)
+                    .align_y(iced::Center),
+                ),
             );
             if let Some(e) = &state.hl_error {
                 form = form.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
@@ -2017,23 +2083,27 @@ fn page_for<'a>(
                 rules = rules.push(text(crate::i18n::tr("No commands yet.")).size(13).color(muted(fg)));
             }
             let mut form = Column::new().spacing(10).push(
-                row![
-                    text_input(crate::i18n::tr("Name"), &state.qc_name)
-                        .on_input(Msg::QcName)
-                        .padding([8, 12])
-                        .width(180),
-                    text_input("sudo systemctl status nginx", &state.qc_command)
-                        .on_input(Msg::QcCommand)
-                        .on_submit(Msg::QcAdd)
-                        .font(Font::MONOSPACE)
-                        .padding([8, 12])
-                        .width(Fill),
+                folding(
+                    folding(
+                        text_input(crate::i18n::tr("Name"), &state.qc_name)
+                            .on_input(Msg::QcName)
+                            .padding([8, 12])
+                            .width(180),
+                        text_input("sudo systemctl status nginx", &state.qc_command)
+                            .on_input(Msg::QcCommand)
+                            .on_submit(Msg::QcAdd)
+                            .font(Font::MONOSPACE)
+                            .padding([8, 12])
+                            .width(Fill),
+                    ),
+                    row![
                     iced::widget::toggler(state.qc_enter).on_toggle(Msg::QcEnter),
                     text(crate::i18n::tr("Enter")).size(13),
                     button(text(crate::i18n::tr("Add command")).size(14)).on_press(Msg::QcAdd),
-                ]
-                .spacing(8)
-                .align_y(iced::Center),
+                    ]
+                    .spacing(8)
+                    .align_y(iced::Center),
+                ),
             );
             if let Some(e) = &state.qc_error {
                 form = form.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
@@ -2077,7 +2147,7 @@ fn page_for<'a>(
                 );
             }
             let mut form = Column::new().spacing(10).push(
-                row![
+                folding(
                     text_input(crate::i18n::tr("Name of this layout"), &state.ws_name)
                         .on_input(Msg::WsName)
                         .on_submit(Msg::WsSave)
@@ -2085,8 +2155,7 @@ fn page_for<'a>(
                         .width(Fill),
                     button(text(crate::i18n::tr("Save current tabs")).size(14))
                         .on_press(Msg::WsSave),
-                ]
-                .spacing(8),
+                ),
             );
             if let Some(e) = &state.ws_error {
                 form = form.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
@@ -2373,11 +2442,11 @@ fn page_for<'a>(
                 .size(12)
                 .color(muted(fg)),
             );
-            col = col.push(text(format!("Profiles in the config: {}", extras.ssh_profiles.len())).size(13));
+            col = col.push(text(crate::i18n::trf("Profiles in the config: {}", &[&extras.ssh_profiles.len().to_string()])).size(13));
             for n in &extras.ssh_profiles {
                 col = col.push(text(n.clone()).size(12));
             }
-            col = col.push(text(format!("Hosts from ~/.ssh/config: {}", extras.ssh_hosts.len())).size(13));
+            col = col.push(text(crate::i18n::trf("Hosts from ~/.ssh/config: {}", &[&extras.ssh_hosts.len().to_string()])).size(13));
             for n in &extras.ssh_hosts {
                 col = col.push(text(n.clone()).size(12));
             }
@@ -2553,14 +2622,13 @@ fn page_for<'a>(
                 .collect();
             let mut names: Vec<String> = config.profiles.keys().cloned().collect();
             names.extend(extras.ssh_hosts.iter().cloned());
-            let top = row![
+            let top = folding(
                 text(crate::i18n::tr("Default profile for new tabs"))
                     .size(15)
                     .width(Fill),
                 pick_list(names, Some(config.default_profile.clone()), Msg::DefaultProfile)
                     .width(240),
-            ]
-            .align_y(iced::Center);
+            );
             let bar = row![
                 text_input(crate::i18n::tr("Filter"), &state.profile_filter)
                     .on_input(Msg::ProfileFilter)
@@ -2636,10 +2704,10 @@ fn page_for<'a>(
         Section::Vault => {
             let f = &state.vault;
             let secret = |label: &'static str, v: &str, on: fn(String) -> Msg| {
-                text_input(label, v).secure(true).on_input(on).width(260)
+                text_input(crate::i18n::tr(label), v).secure(true).on_input(on).width(260)
             };
             let mut col = Column::new().spacing(16).push(
-                text("Passwords and key passphrases, encrypted with a passphrase of your own. Profiles refer to an entry by name, for example vault_password = \"work\".")
+                text(crate::i18n::tr("Passwords and key passphrases, encrypted with a passphrase of your own. Profiles refer to an entry by name, for example vault_password = \"work\"."))
                     .size(12)
                     .color(muted(fg)),
             );
@@ -2649,9 +2717,17 @@ fn page_for<'a>(
                     "Lock after",
                     "The vault locks itself after this much time without use.",
                     pick_list(
-                        AUTOLOCK_CHOICES.map(String::from).to_vec(),
-                        Some(autolock_label(config.vault.autolock_minutes)),
-                        Msg::VaultAutolock,
+                        AUTOLOCK_CHOICES
+                            .map(|c| crate::i18n::tr(c).to_string())
+                            .to_vec(),
+                        Some(shown_autolock(config.vault.autolock_minutes)),
+                        |shown| {
+                            // The message carries the English choice, whatever was shown.
+                            let choice = AUTOLOCK_CHOICES
+                                .into_iter()
+                                .find(|c| crate::i18n::tr(c) == shown);
+                            Msg::VaultAutolock(choice.map_or(shown, str::to_string))
+                        },
                     )
                     .width(150),
                 ))
@@ -2665,28 +2741,28 @@ fn page_for<'a>(
             match vault {
                 VaultInfo::Missing => {
                     body = body
-                        .push(text("There is no vault yet. Choose a passphrase; it cannot be recovered if you forget it.").size(13))
+                        .push(text(crate::i18n::tr("There is no vault yet. Choose a passphrase; it cannot be recovered if you forget it.")).size(13))
                         .push(secret("Passphrase", &f.first, Msg::VaultFirst))
                         .push(secret("Repeat the passphrase", &f.second, Msg::VaultSecond))
-                        .push(button(text("Create the vault").size(14)).on_press(Msg::VaultCreate));
+                        .push(button(text(crate::i18n::tr("Create the vault")).size(14)).on_press(Msg::VaultCreate));
                 }
                 VaultInfo::Locked => {
                     body = body
-                        .push(text("The vault is locked.").size(13))
-                        .push(button(text("Unlock").size(14)).on_press(Msg::VaultUnlock));
+                        .push(text(crate::i18n::tr("The vault is locked.")).size(13))
+                        .push(button(text(crate::i18n::tr("Unlock")).size(14)).on_press(Msg::VaultUnlock));
                 }
                 VaultInfo::Open(entries) => {
                     body = body.push(
                         row![
-                            text("The vault is open.").size(13).width(Fill),
-                            button(text("Lock").size(13))
+                            text(crate::i18n::tr("The vault is open.")).size(13).width(Fill),
+                            button(text(crate::i18n::tr("Lock")).size(13))
                                 .style(kit::secondary)
                                 .on_press(Msg::VaultLock),
                         ]
                         .align_y(iced::Center),
                     );
                     if entries.is_empty() {
-                        body = body.push(text("No entries yet.").size(13).color(muted(fg)));
+                        body = body.push(text(crate::i18n::tr("No entries yet.")).size(13).color(muted(fg)));
                     }
                     for (name, kind) in entries {
                         body = body.push(
@@ -2702,10 +2778,10 @@ fn page_for<'a>(
                         );
                     }
                     body = body
-                        .push(text("Add an entry").size(15))
+                        .push(text(crate::i18n::tr("Add an entry")).size(15))
                         .push(
                             row![
-                                text_input("Name, e.g. work", &f.name)
+                                text_input(crate::i18n::tr("Name, e.g. work"), &f.name)
                                     .on_input(Msg::VaultName)
                                     .width(160),
                                 pick_list(
@@ -2722,19 +2798,19 @@ fn page_for<'a>(
                             .spacing(8),
                         )
                         .push(secret("The secret", &f.value, Msg::VaultValue))
-                        .push(button(text("Add").size(14)).on_press(Msg::VaultAdd))
-                        .push(text("Backup and move").size(15))
+                        .push(button(text(crate::i18n::tr("Add")).size(14)).on_press(Msg::VaultAdd))
+                        .push(text(crate::i18n::tr("Backup and move")).size(15))
                         .push(
-                            text("Export writes a copy under its own passphrase. Import adds the entries of such a copy; entries you already have are kept.")
+                            text(crate::i18n::tr("Export writes a copy under its own passphrase. Import adds the entries of such a copy; entries you already have are kept."))
                                 .size(12)
                                 .color(muted(fg)),
                         )
-                        .push(text_input("File, e.g. ~/vault-backup.bin", &f.file).on_input(Msg::VaultFile).width(300))
+                        .push(text_input(crate::i18n::tr("File, e.g. ~/vault-backup.bin"), &f.file).on_input(Msg::VaultFile).width(300))
                         .push(secret("Passphrase of the file", &f.file_pass, Msg::VaultFilePass))
                         .push(
                             row![
-                                button(text("Export").size(14)).on_press(Msg::VaultExport),
-                                button(text("Import").size(14)).style(kit::secondary).on_press(Msg::VaultImport),
+                                button(text(crate::i18n::tr("Export")).size(14)).on_press(Msg::VaultExport),
+                                button(text(crate::i18n::tr("Import")).size(14)).style(kit::secondary).on_press(Msg::VaultImport),
                             ]
                             .spacing(8),
                         );
@@ -2759,7 +2835,7 @@ fn page_for<'a>(
         }
         Section::ConfigFile => {
             let mut col = Column::new().spacing(10).height(Fill).push(
-                text("The raw settings file. Save checks it first; mistakes are shown here and nothing is overwritten.")
+                text(crate::i18n::tr("The raw settings file. Save checks it first; mistakes are shown here and nothing is overwritten."))
                     .size(12)
                     .color(muted(fg)),
             );
@@ -2777,23 +2853,35 @@ fn page_for<'a>(
                         .color(crate::tokens::DANGER),
                 );
             }
-            col.push(
-                row![
-                    button(row![icon(Icon::Check, 13.0), text(crate::i18n::tr("Save and apply")).size(14)].spacing(8).align_y(iced::Center))
-                        .on_press(Msg::SaveRaw),
-                    button(text(crate::i18n::tr("Reload from disk")).size(14))
-                        .on_press(Msg::ReloadRaw)
-                        .style(kit::secondary),
-                    container(text("")).width(Fill),
-                    button(text(crate::i18n::tr("Show defaults")).size(14))
-                        .on_press(Msg::ShowDefaults)
-                        .style(kit::secondary),
-                    button(text(crate::i18n::tr("Show config file")).size(14))
-                        .on_press(Msg::RevealConfig)
-                        .style(kit::secondary),
-                ]
-                .spacing(8),
-            )
+            let save = row![
+                button(
+                    row![
+                        icon(Icon::Check, 13.0),
+                        text(crate::i18n::tr("Save and apply")).size(14)
+                    ]
+                    .spacing(8)
+                    .align_y(iced::Center)
+                )
+                .on_press(Msg::SaveRaw),
+                button(text(crate::i18n::tr("Reload from disk")).size(14))
+                    .on_press(Msg::ReloadRaw)
+                    .style(kit::secondary),
+            ]
+            .spacing(8);
+            let look = row![
+                button(text(crate::i18n::tr("Show defaults")).size(14))
+                    .on_press(Msg::ShowDefaults)
+                    .style(kit::secondary),
+                button(text(crate::i18n::tr("Show config file")).size(14))
+                    .on_press(Msg::RevealConfig)
+                    .style(kit::secondary),
+            ]
+            .spacing(8);
+            col.push(if narrow() {
+                column![save, look].spacing(8).into()
+            } else {
+                Element::from(row![save, container(text("")).width(Fill), look])
+            })
             .into()
         }
     }
@@ -2802,6 +2890,20 @@ fn page_for<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn always_light_over_the_built_in_dark_scheme_picks_the_light_one() {
+        let mut c = Config::default();
+        change(&mut c, &Msg::ThemeMode("light".into()));
+        assert_eq!(c.appearance.scheme_light.as_deref(), Some("light"));
+        let mut own = Config::default();
+        own.appearance.scheme = "nord".into();
+        change(&mut own, &Msg::ThemeMode("light".into()));
+        assert_eq!(
+            own.appearance.scheme_light, None,
+            "a chosen scheme is left alone"
+        );
+    }
 
     #[test]
     fn steppers_stay_inside_their_limits_and_round() {
@@ -3003,6 +3105,7 @@ mod picture_tests {
             },
         };
         let extras = Extras {
+            narrow: false,
             schemes: builtin
                 .iter()
                 .map(|s| SchemeSwatch {

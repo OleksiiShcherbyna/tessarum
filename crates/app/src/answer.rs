@@ -327,7 +327,7 @@ pub fn view<'a, M: Clone + 'a>(
     }
     let panel = container(column![head, scrollable(body).height(Length::Shrink)].spacing(10))
         .padding(16)
-        .width(560)
+        .max_width(560)
         .max_height(460)
         .style(glass_panel);
     container(panel)

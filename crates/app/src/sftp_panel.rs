@@ -292,9 +292,10 @@ pub fn format_mode(is_dir: bool, is_link: bool, mode: u32) -> String {
     s
 }
 
-fn action<'a>(i: Icon, label: &'static str, fg: Color, msg: Msg) -> Element<'a, Msg> {
-    button(
-        row![icon(i, 12.0), text(crate::i18n::tr(label)).size(13)]
+fn action<'a>(i: Icon, label: &'static str, words: bool, fg: Color, msg: Msg) -> Element<'a, Msg> {
+    let pressed = button(
+        row![icon(i, 12.0)]
+            .push(words.then(|| text(crate::i18n::tr(label)).size(13)))
             .spacing(6)
             .align_y(iced::Center),
     )
@@ -309,12 +310,32 @@ fn action<'a>(i: Icon, label: &'static str, fg: Color, msg: Msg) -> Element<'a, 
         },
         ..button::Style::default()
     })
-    .on_press(msg)
+    .on_press(msg);
+    if words {
+        return pressed.into();
+    }
+    // A picture alone says what it does when pointed at.
+    iced::widget::tooltip(
+        pressed,
+        container(text(crate::i18n::tr(label)).size(12))
+            .padding([4, 8])
+            .style(crate::tokens::raised),
+        iced::widget::tooltip::Position::Bottom,
+    )
     .into()
 }
 
 /// Draws the panel as a dock along the bottom of the pane.
-pub fn view<'a>(panel: &'a Panel, fg: Color, chrome: Color, height: f32) -> Element<'a, Msg> {
+pub fn view<'a>(
+    panel: &'a Panel,
+    fg: Color,
+    chrome: Color,
+    (width, height): (f32, f32),
+) -> Element<'a, Msg> {
+    // A narrow panel drops the words from its buttons, then the less needed columns.
+    let words = width >= 720.0;
+    let (show_date, show_mode) = (width >= 520.0, width >= 640.0);
+    let action = |i, label, fg, msg| action(i, label, words, fg, msg);
     let accent = crate::tokens::Tokens::for_background(chrome).accent;
     let header = row![
         text("SFTP").size(14).color(accent).font(iced::Font {
@@ -347,7 +368,7 @@ pub fn view<'a>(panel: &'a Panel, fg: Color, chrome: Color, height: f32) -> Elem
             .size(13)
             .color(muted(fg))
             .into(),
-        Status::Failed(why) => text(format!("Cannot open files: {why}"))
+        Status::Failed(why) => text(crate::i18n::trf("Cannot open files: {}", &[why]))
             .size(13)
             .color(crate::tokens::DANGER)
             .into(),
@@ -370,10 +391,13 @@ pub fn view<'a>(panel: &'a Panel, fg: Color, chrome: Color, height: f32) -> Elem
                 let folder_tint = if e.is_dir { accent } else { muted(fg) };
                 let label = row![
                     icon(kind, 14.0).color(folder_tint).width(22),
-                    text(e.name.as_str())
-                        .size(14)
-                        .width(Fill)
-                        .wrapping(iced::widget::text::Wrapping::None),
+                    container(
+                        text(e.name.as_str())
+                            .size(14)
+                            .wrapping(iced::widget::text::Wrapping::None),
+                    )
+                    .width(Fill)
+                    .clip(true),
                     text(if e.is_dir {
                         String::new()
                     } else {
@@ -382,20 +406,24 @@ pub fn view<'a>(panel: &'a Panel, fg: Color, chrome: Color, height: f32) -> Elem
                     .size(12)
                     .color(muted(fg))
                     .width(70),
+                ]
+                .push(show_date.then(|| {
                     text(e.modified.map(format_time).unwrap_or_default())
                         .size(12)
                         .color(muted(fg))
-                        .width(130),
+                        .width(130)
+                }))
+                .push(show_mode.then(|| {
                     text(
                         e.mode
                             .map(|m| format_mode(e.is_dir, e.is_symlink, m))
-                            .unwrap_or_default()
+                            .unwrap_or_default(),
                     )
                     .size(12)
                     .font(iced::Font::MONOSPACE)
                     .color(muted(fg))
-                    .width(90),
-                ]
+                    .width(90)
+                }))
                 .spacing(10)
                 .align_y(iced::Center);
                 let open = button(label)

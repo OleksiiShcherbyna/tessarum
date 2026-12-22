@@ -201,13 +201,15 @@ impl ProfileForm {
     pub fn build(&self, taken: &[String]) -> Result<(String, Profile), String> {
         let name = self.name.trim();
         if name.is_empty() {
-            return Err("The profile needs a name.".into());
+            return Err(crate::i18n::tr("The profile needs a name.").into());
         }
         if name.ends_with(term_config::SSH_CONFIG_SUFFIX) {
-            return Err("That name is reserved for hosts from the SSH config.".into());
+            return Err(
+                crate::i18n::tr("That name is reserved for hosts from the SSH config.").into(),
+            );
         }
         if Some(name) != self.original.as_deref() && taken.iter().any(|t| t == name) {
-            return Err("A profile with this name already exists.".into());
+            return Err(crate::i18n::tr("A profile with this name already exists.").into());
         }
         let opt = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_string());
         let num = |s: &str, what: &str| -> Result<Option<u32>, String> {
@@ -223,7 +225,7 @@ impl ProfileForm {
         if let Some(c) = &color
             && term_config::parse_hex_color(c).is_none()
         {
-            return Err("The tab colour must look like #0275d8.".into());
+            return Err(crate::i18n::tr("The tab colour must look like #0275d8.").into());
         }
         let mut env = std::collections::BTreeMap::new();
         for part in self.env.split(',').map(str::trim).filter(|s| !s.is_empty()) {
@@ -232,7 +234,10 @@ impl ProfileForm {
                 .ok_or("Environment entries look like NAME=value, separated by commas.")?;
             let k = k.trim();
             if k.is_empty() || k.contains(char::is_whitespace) {
-                return Err("An environment name cannot be empty or contain spaces.".into());
+                return Err(crate::i18n::tr(
+                    "An environment name cannot be empty or contain spaces.",
+                )
+                .into());
             }
             env.insert(k.to_string(), v.trim().to_string());
         }
@@ -286,12 +291,12 @@ impl ProfileForm {
                 p.data_bits = match num(&self.data_bits, "Data bits")? {
                     None => None,
                     Some(v @ 5..=8) => Some(v as u8),
-                    Some(_) => return Err("Data bits are 5 to 8.".into()),
+                    Some(_) => return Err(crate::i18n::tr("Data bits are 5 to 8.").into()),
                 };
                 p.stop_bits = match num(&self.stop_bits, "Stop bits")? {
                     None => None,
                     Some(v @ 1..=2) => Some(v as u8),
-                    Some(_) => return Err("Stop bits are 1 or 2.".into()),
+                    Some(_) => return Err(crate::i18n::tr("Stop bits are 1 or 2.").into()),
                 };
                 p.parity = opt(&self.parity);
                 p.flow = opt(&self.flow);

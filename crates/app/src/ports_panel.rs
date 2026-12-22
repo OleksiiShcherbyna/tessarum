@@ -91,7 +91,10 @@ impl Panel {
         let host = |s: &str, what: &str| {
             let h = s.trim().trim_matches(['[', ']']);
             if h.is_empty() || h.contains(char::is_whitespace) {
-                Err(format!("{what}: the address is empty or has spaces"))
+                Err(crate::i18n::trf(
+                    "{}: the address is empty or has spaces",
+                    &[what],
+                ))
             } else {
                 Ok(h.to_string())
             }

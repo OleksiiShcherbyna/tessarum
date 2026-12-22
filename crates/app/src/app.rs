@@ -434,6 +434,8 @@ enum Closing {
 }
 
 struct PendingPaste {
+    /// The pane the paste was asked for.
+    pane: PaneId,
     text: String,
     warnings: Vec<Warning>,
 }
@@ -615,6 +617,17 @@ const TAB_MIN_WIDTH: f32 = 64.0;
 /// Room the strip keeps besides the tabs: window buttons, sidebar button, new-tab and menu
 /// buttons, the gear and a sliver to drag the window by.
 const STRIP_EXTRAS: f32 = 190.0;
+/// A tab narrower than this shows its title only, without the number or the shortcut.
+const HINT_MIN_TAB_WIDTH: f32 = 110.0;
+/// A connection strip narrower than this shows pictures without words.
+const CONN_WORDS_WIDTH: f32 = 520.0;
+/// Height of the macOS title bar, which the window buttons lie in.
+const TITLE_HEIGHT: f32 = 28.0;
+/// Height of one tab in a column of tabs.
+const SIDE_ROW: f32 = 34.0;
+const MENU_WIDTH: f32 = 230.0;
+/// The full tab menu is about this tall.
+const MENU_HEIGHT: f32 = 500.0;
 
 /// Colors offered for tabs.
 const TAB_COLORS: [(&str, &str); 7] = [
@@ -757,6 +770,8 @@ struct App {
     /// The divider under the pointer.
     divider_hover: Option<usize>,
     tab_drag: Option<usize>,
+    /// Where the pointer last was over the strip or a drag.
+    pointer: Point,
     profile_menu: bool,
     /// What is typed in the profile picker.
     picker: String,
@@ -913,6 +928,7 @@ impl App {
             divider_drag: None,
             divider_hover: None,
             tab_drag: None,
+            pointer: Point::ORIGIN,
             profile_menu: false,
             picker: String::new(),
             agent_tunnels: std::collections::HashMap::new(),
@@ -1108,7 +1124,7 @@ impl App {
                 (self.window.width - SIDE_TABS, self.window.height)
             }
         };
-        Rect::new(0.0, 0.0, w.max(1.0), h.max(1.0))
+        Rect::new(0.0, 0.0, w.max(1.0), (h - self.title_inset()).max(1.0))
     }
 
     fn grid_hint(&self) -> (u16, u16) {
@@ -1438,15 +1454,43 @@ impl App {
             self.remember_tab(i);
         }
         let result = self.workspace.close_pane(pane);
+        self.forget_pane(pane);
+        self.tab_menu = None;
+        self.rename = None;
+        result == Closed::Workspace
+    }
+
+    /// Drops everything kept for a pane that is gone.
+    fn forget_pane(&mut self, pane: PaneId) {
         self.panes.remove(&pane);
         self.sftp.remove(&pane);
         self.ports.remove(&pane);
         self.agent_tunnels.retain(|(p, _), _| *p != pane);
         self.dirty.remove(&pane);
+        self.load.remove(&pane);
+        self.progress.remove(&pane);
+        self.failed.remove(&pane);
+        self.alerts.remove(&pane);
+        self.reconnects.remove(&pane);
+        self.transfers.remove(&pane);
         if self.search.as_ref().is_some_and(|s| s.pane == pane) {
             self.search = None;
         }
-        result == Closed::Workspace
+        if self.zsend.as_ref().is_some_and(|z| z.0 == pane) {
+            self.zsend = None;
+        }
+        if self.ai_answer.as_ref().is_some_and(|c| c.pane == pane) {
+            self.ai_answer = None;
+        }
+        if self.ask_ai.as_ref().is_some_and(|a| a.pane == pane) {
+            self.ask_ai = None;
+        }
+        if self.quick_menu == Some(pane) {
+            self.quick_menu = None;
+        }
+        if self.maximized == Some(pane) {
+            self.maximized = None;
+        }
     }
 
     fn restore(&mut self, saved: &Saved) {
@@ -1977,6 +2021,7 @@ impl App {
                     if verdict.needs_confirmation() && self.settings.config.terminal.paste_warnings
                     {
                         self.pending_paste = Some(PendingPaste {
+                            pane,
                             text,
                             warnings: verdict.warnings,
                         });
@@ -1987,10 +2032,10 @@ impl App {
             }
             Msg::Pasted(_) => {}
             Msg::ConfirmPaste => {
-                if let (Some(p), Some(pane)) =
-                    (self.pending_paste.take(), self.workspace.active_pane())
+                if let Some(p) = self.pending_paste.take()
+                    && self.panes.contains_key(&p.pane)
                 {
-                    self.paste(pane, &p.text);
+                    self.paste(p.pane, &p.text);
                 }
             }
             Msg::CancelPaste => self.pending_paste = None,
@@ -2016,6 +2061,8 @@ impl App {
                 self.tab_drag = Some(i);
                 self.search = None;
                 self.profile_menu = false;
+                self.tab_menu = None;
+                self.rename = None;
                 self.sync_title();
             }
             Msg::TabLeave => {
@@ -2389,12 +2436,15 @@ impl App {
                 let remote = panel.remote(&name);
                 return self.sftp_job(
                     pane,
-                    format!("Downloading {name}"),
+                    crate::i18n::trf("Downloading {}", &[&name]),
                     move |client, progress| {
                         client
                             .download(&remote, &dest, &progress)
                             .map(|n| {
-                                format!("Saved {} ({})", dest.display(), term_sftp::human_size(n))
+                                crate::i18n::trf(
+                                    "Saved {} ({})",
+                                    &[&dest.display().to_string(), &term_sftp::human_size(n)],
+                                )
                             })
                             .map_err(|e| e.to_string())
                     },
@@ -2415,12 +2465,12 @@ impl App {
                             .map(|n| n.to_string_lossy())
                             .unwrap_or_default()
                     ),
-                    many => format!("Uploading {} items", many.len()),
+                    many => crate::i18n::trf("Uploading {} items", &[&many.len().to_string()]),
                 };
                 return self.sftp_job(pane, label, move |client, progress| {
                     client
                         .upload_paths(&paths, &remote, &progress)
-                        .map(|n| format!("Uploaded ({})", term_sftp::human_size(n)))
+                        .map(|n| crate::i18n::trf("Uploaded ({})", &[&term_sftp::human_size(n)]))
                         .map_err(|e| e.to_string())
                 });
             }
@@ -2632,19 +2682,28 @@ impl App {
             }
             Msg::SearchClose => self.search = None,
             Msg::Escape => {
+                // One press closes what is on top, and nothing else.
                 if let Some(m) = self.pending_mcp.take() {
                     let _ = m.reply.send(Err("the person declined".to_string()));
-                } else if self.pending_close.take().is_some() {
-                    // The question is gone; nothing else is closed by this key.
-                } else if self.pending_paste.take().is_none() {
-                    self.palette = None;
-                    self.search = None;
-                    self.rename = None;
-                    self.ask_ai = None;
-                    self.ai_answer = None;
-                    self.cancel_zsend();
-                    self.profile_menu = false;
-                    self.tab_menu = None;
+                } else {
+                    let closed = self.pending_close.take().is_some()
+                        || self.pending_paste.take().is_some()
+                        || self.unlock.take().is_some()
+                        || self.quick_menu.take().is_some()
+                        || self
+                            .workspace
+                            .active_pane()
+                            .is_some_and(|p| self.ports.remove(&p).is_some());
+                    if !closed {
+                        self.palette = None;
+                        self.search = None;
+                        self.rename = None;
+                        self.ask_ai = None;
+                        self.ai_answer = None;
+                        self.cancel_zsend();
+                        self.profile_menu = false;
+                        self.tab_menu = None;
+                    }
                 }
             }
             Msg::ConfigChanged => self.reload(),
@@ -2895,8 +2954,8 @@ impl App {
                             .collect();
                         Saved::capture(&self.workspace, &cwds, &profiles).save_named(paths, &name)
                     }
-                    Some(_) => Err("Give the layout a name.".to_string()),
-                    None => Err("There is no config folder.".to_string()),
+                    Some(_) => Err(crate::i18n::tr("Give the layout a name.").to_string()),
+                    None => Err(crate::i18n::tr("There is no config folder.").to_string()),
                 };
                 page.ws_error = result.clone().err();
                 if result.is_ok() {
@@ -2913,7 +2972,7 @@ impl App {
             S::WsOpen(name) => {
                 let loaded = match &self.paths {
                     Some(paths) => Saved::load_named(paths, name),
-                    None => Err("There is no config folder.".to_string()),
+                    None => Err(crate::i18n::tr("There is no config folder.").to_string()),
                 };
                 match loaded {
                     Ok(saved) => {
@@ -3263,28 +3322,38 @@ impl App {
         if local.is_dir() {
             return self.sftp_job(
                 pane,
-                format!("Uploading {name}"),
+                crate::i18n::trf("Uploading {}", &[&name]),
                 move |client, progress| {
                     client
                         .upload_tree(&local, &remote, &progress)
-                        .map(|n| format!("Uploaded {name} ({})", term_sftp::human_size(n)))
+                        .map(|n| {
+                            crate::i18n::trf(
+                                "Uploaded {} ({})",
+                                &[&name, &term_sftp::human_size(n)],
+                            )
+                        })
                         .map_err(|e| e.to_string())
                 },
             );
         }
         if !local.is_file() {
             if let Some(p) = self.sftp.get_mut(&pane) {
-                p.message = Some(format!("`{name}` is neither a file nor a folder"));
+                p.message = Some(crate::i18n::trf(
+                    "`{}` is neither a file nor a folder",
+                    &[&name],
+                ));
             }
             return Task::none();
         }
         self.sftp_job(
             pane,
-            format!("Uploading {name}"),
+            crate::i18n::trf("Uploading {}", &[&name]),
             move |client, progress| {
                 client
                     .upload(&local, &remote, &progress)
-                    .map(|n| format!("Uploaded {name} ({})", term_sftp::human_size(n)))
+                    .map(|n| {
+                        crate::i18n::trf("Uploaded {} ({})", &[&name, &term_sftp::human_size(n)])
+                    })
                     .map_err(|e| e.to_string())
             },
         )
@@ -3320,7 +3389,7 @@ impl App {
                 return self.sftp_job(pane, format!("Deleting {name}"), move |client, _| {
                     client
                         .remove(&remote, is_dir)
-                        .map(|()| format!("Deleted {name}"))
+                        .map(|()| crate::i18n::trf("Deleted {}", &[&name]))
                         .map_err(|e| e.to_string())
                 });
             }
@@ -3340,7 +3409,10 @@ impl App {
                     return Task::none();
                 }
                 if term_sftp::safe_name(&name).is_err() {
-                    panel.message = Some(format!("`{name}` is not a valid folder name"));
+                    panel.message = Some(crate::i18n::trf(
+                        "`{}` is not a valid folder name",
+                        &[&name],
+                    ));
                     return Task::none();
                 }
                 let remote = panel.remote(&name);
@@ -3391,7 +3463,7 @@ impl App {
             }
             P::Download(name) => {
                 let Some(dir) = dirs::download_dir().or_else(dirs::home_dir) else {
-                    panel.message = Some("No Downloads folder found".into());
+                    panel.message = Some(crate::i18n::tr("No Downloads folder found").into());
                     return Task::none();
                 };
                 if let Err(e) = term_sftp::safe_name(&name) {
@@ -3403,15 +3475,14 @@ impl App {
                 if panel.entries.iter().any(|e| e.name == name && e.is_dir) {
                     return self.sftp_job(
                         pane,
-                        format!("Downloading {name}"),
+                        crate::i18n::trf("Downloading {}", &[&name]),
                         move |client, progress| {
                             client
                                 .download_tree(&remote, &dest, &progress)
                                 .map(|n| {
-                                    format!(
+                                    crate::i18n::trf(
                                         "Saved {} ({})",
-                                        dest.display(),
-                                        term_sftp::human_size(n)
+                                        &[&dest.display().to_string(), &term_sftp::human_size(n)],
                                     )
                                 })
                                 .map_err(|e| e.to_string())
@@ -3420,12 +3491,15 @@ impl App {
                 }
                 return self.sftp_job(
                     pane,
-                    format!("Downloading {name}"),
+                    crate::i18n::trf("Downloading {}", &[&name]),
                     move |client, progress| {
                         client
                             .download(&remote, &dest, &progress)
                             .map(|n| {
-                                format!("Saved {} ({})", dest.display(), term_sftp::human_size(n))
+                                crate::i18n::trf(
+                                    "Saved {} ({})",
+                                    &[&dest.display().to_string(), &term_sftp::human_size(n)],
+                                )
                             })
                             .map_err(|e| e.to_string())
                     },
@@ -3438,6 +3512,7 @@ impl App {
     /// What the Plugins and SSH pages list.
     fn settings_extras(&self) -> settings_ui::Extras {
         settings_ui::Extras {
+            narrow: self.window.width < settings_ui::NARROW_WINDOW,
             schemes: self
                 .settings
                 .schemes
@@ -3516,7 +3591,7 @@ impl App {
                 continue;
             }
             items.push(palette::Item {
-                title: cmd.title().to_string(),
+                title: crate::i18n::tr(cmd.title()).to_string(),
                 hint: id.to_string(),
                 action: palette::Action::Builtin(cmd),
             });
@@ -3531,7 +3606,7 @@ impl App {
                 continue;
             }
             items.push(palette::Item {
-                title: format!("New tab: {name}"),
+                title: format!("{}: {name}", crate::i18n::tr("New tab")),
                 hint: p.kind.clone(),
                 action: palette::Action::Profile(name.clone()),
             });
@@ -3893,10 +3968,12 @@ impl App {
             }
             self.remember_tab(i);
             for pane in self.workspace.close_tab(i) {
-                self.panes.remove(&pane);
-                self.dirty.remove(&pane);
+                self.forget_pane(pane);
             }
         }
+        // The menu and the name box point at a tab by its place, which has changed.
+        self.tab_menu = None;
+        self.rename = None;
         self.search = None;
         if self.workspace.tabs().is_empty() {
             return self.quit();
@@ -4185,9 +4262,9 @@ impl App {
             S::VaultCreate => {
                 f.error = None;
                 if f.first.len() < 8 {
-                    f.error = Some("Use at least 8 characters.".into());
+                    f.error = Some(crate::i18n::tr("Use at least 8 characters.").into());
                 } else if *f.first != *f.second {
-                    f.error = Some("The two passphrases differ.".into());
+                    f.error = Some(crate::i18n::tr("The two passphrases differ.").into());
                 } else if let Some(path) = self.paths.as_ref().map(Paths::vault) {
                     match term_vault::Vault::create(&path, &f.first, term_vault::KdfCost::STRONG) {
                         Ok(v) => {
@@ -4221,7 +4298,7 @@ impl App {
                     _ => term_vault::Kind::Password,
                 };
                 if name.is_empty() || f.value.is_empty() {
-                    f.error = Some("Give the entry a name and a secret.".into());
+                    f.error = Some(crate::i18n::tr("Give the entry a name and a secret.").into());
                 } else if let Some(v) = &mut self.vault {
                     match v.set(&name, kind, &f.value) {
                         Ok(()) => {
@@ -4239,7 +4316,7 @@ impl App {
                 f.info = None;
                 let file = expand_home(f.file.trim());
                 if f.file.trim().is_empty() || f.file_pass.is_empty() {
-                    f.error = Some("Give a file and a passphrase for it.".into());
+                    f.error = Some(crate::i18n::tr("Give a file and a passphrase for it.").into());
                 } else if let Some(v) = &mut self.vault {
                     let done = if matches!(m, S::VaultExport) {
                         v.export_to(&file, &f.file_pass)
@@ -4370,7 +4447,41 @@ impl App {
         self.send(pane, &bytes);
     }
 
+    /// The width of a tab in the horizontal strip, with the tabs open now.
+    fn tab_width(&self) -> f32 {
+        let shown = self.workspace.tabs().len() + usize::from(self.settings_page.is_some());
+        tab_width_for(self.window.width - traffic_lights(), shown)
+    }
+
+    /// Height the window buttons take from a corner the tab strip does not cover (macOS, tabs
+    /// in the title bar).
+    fn buttons_height(&self) -> f32 {
+        if traffic_lights() > 0.0 && !self.fullscreen {
+            TITLE_HEIGHT
+        } else {
+            0.0
+        }
+    }
+
+    /// The room above the panes for the window buttons, when the strip is not at the top.
+    fn title_inset(&self) -> f32 {
+        match self.settings.config.window.tab_position {
+            TabPosition::Bottom | TabPosition::Right => self.buttons_height(),
+            TabPosition::Top | TabPosition::Left => 0.0,
+        }
+    }
+
+    /// Where the panes and the floating boxes begin: below and to the right of the tabs.
+    fn origin(&self) -> (f32, f32) {
+        match self.settings.config.window.tab_position {
+            TabPosition::Top => (0.0, TAB_BAR),
+            TabPosition::Left => (SIDE_TABS, 0.0),
+            TabPosition::Bottom | TabPosition::Right => (0.0, self.title_inset()),
+        }
+    }
+
     fn on_pointer(&mut self, p: Point) {
+        self.pointer = p;
         // A tab held and dragged along a horizontal strip follows the pointer: it takes the
         // place of the tab under it (tabs have one width, so the place is plain arithmetic).
         if let Some(from) = self.tab_drag
@@ -4382,7 +4493,7 @@ impl App {
         {
             let count = self.workspace.tabs().len();
             if count > 1 {
-                let slot = ((p.x - strip_lead()) / TAB_WIDTH).floor().max(0.0) as usize;
+                let slot = ((p.x - strip_lead()) / self.tab_width()).floor().max(0.0) as usize;
                 let to = slot.min(count - 1);
                 if to != from {
                     self.workspace.move_tab(from, to);
@@ -4392,11 +4503,7 @@ impl App {
             return;
         }
         let Some(d) = &self.divider_drag else { return };
-        let (ox, oy) = match self.settings.config.window.tab_position {
-            TabPosition::Top => (0.0, TAB_BAR),
-            TabPosition::Left => (SIDE_TABS, 0.0),
-            TabPosition::Bottom | TabPosition::Right => (0.0, 0.0),
-        };
+        let (ox, oy) = self.origin();
         let (x, y) = (p.x - ox, p.y - oy);
         let ratio = match d.split {
             Split::Columns => (x - d.area.x) / (d.area.w - GAP).max(1.0),
@@ -4677,6 +4784,8 @@ impl App {
                 self.workspace.focus_pane(pane);
                 self.search = None;
                 self.profile_menu = false;
+                self.tab_menu = None;
+                self.rename = None;
                 self.sync_title();
             }
             TermMessage::Command(cmd) => return self.command(pane, cmd),
@@ -4944,6 +5053,23 @@ impl App {
             _ => responsive(move |size| self.panes_view(size)).into(),
         };
         let strip = self.tab_strip(&look);
+        let inset = self.title_inset();
+        let panes: Element<'_, Msg> =
+            if inset > 0.0 {
+                let chrome = look.chrome;
+                let grip = mouse_area(container(text("")).width(Fill).height(inset).style(
+                    move |_| container::Style {
+                        background: Some(Background::Color(chrome)),
+                        ..container::Style::default()
+                    },
+                ))
+                .on_press(Msg::DragWindow)
+                .on_enter(Msg::TitleGrip(true))
+                .on_exit(Msg::TitleGrip(false));
+                column![grip, panes].width(Fill).into()
+            } else {
+                panes
+            };
         let body: Element<'_, Msg> = match self.settings.config.window.tab_position {
             TabPosition::Top => column![strip, panes].into(),
             TabPosition::Bottom => column![panes, strip].into(),
@@ -4960,13 +5086,14 @@ impl App {
         let mut layers: Vec<Element<'_, Msg>> = vec![body];
         // The servers sidebar slides in over the terminal; a thin strip at the left edge wakes it.
         let t = self.anim.get(AnimKey::Sidebar);
+        let (left, top) = self.origin();
         if t > 0.01 {
             layers.push(
-                pin(mouse_area(self.sidebar_view(&look))
+                pin(mouse_area(iced::widget::opaque(self.sidebar_view(&look)))
                     .on_enter(Msg::SidebarHover(true))
                     .on_exit(Msg::SidebarHover(false)))
-                .x(-SIDEBAR_W * (1.0 - t))
-                .y(TAB_BAR)
+                .x(left - SIDEBAR_W * (1.0 - t))
+                .y(top)
                 .into(),
             );
         } else {
@@ -4977,8 +5104,8 @@ impl App {
                     )))
                     .on_enter(Msg::SidebarHover(true)),
                 )
-                .x(0.0)
-                .y(TAB_BAR + 8.0)
+                .x(left)
+                .y(top + 8.0)
                 .into(),
             );
         }
@@ -5002,6 +5129,7 @@ impl App {
         if let Some(i) = self.tab_menu {
             layers.push(self.tab_menu_view(i));
         }
+        let window = self.window;
         if let Some(search) = &self.search {
             layers.push(self.search_bar(search));
         }
@@ -5026,16 +5154,16 @@ impl App {
             ));
         }
         if let Some(p) = &self.pending_paste {
-            layers.push(paste_dialog(p));
+            layers.push(paste_dialog(p, window));
         }
         if let Some(c) = &self.pending_close {
             layers.push(close_dialog(c));
         }
         if let Some(m) = &self.pending_mcp {
-            layers.push(mcp_dialog(m));
+            layers.push(mcp_dialog(m, window));
         }
         if let Some(p) = &self.palette {
-            layers.push(palette_view(p));
+            layers.push(palette_view(p, window));
         }
         if let Some(u) = &self.unlock {
             layers.push(unlock_dialog(u));
@@ -5084,7 +5212,11 @@ impl App {
                     row![
                         icon(glyph, 13.0).color(MUTED),
                         column![
-                            text(name.clone()).size(14),
+                            text(
+                                self.agent_of(&name)
+                                    .map_or_else(|| name.clone(), |a| a.name.clone())
+                            )
+                            .size(14),
                             text(detail).size(11).color(MUTED)
                         ]
                         .spacing(1)
@@ -5182,7 +5314,9 @@ impl App {
         )
         .padding(12)
         .width(SIDEBAR_W)
-        .height(Length::Fixed((self.window.height - TAB_BAR).max(120.0)))
+        .height(Length::Fixed(
+            (self.window.height - self.origin().1).max(120.0),
+        ))
         .style(move |_| container::Style {
             background: Some(Background::Color(chrome)),
             border: Border {
@@ -5219,8 +5353,8 @@ impl App {
                 if let Some(l) = &p.label {
                     left = format!("{left}  {l}");
                 }
-                let state = if p.ended { "ended" } else { "connected" };
-                let mut right = format!("{} x {}   {state}", p.snapshot.cols, p.snapshot.rows);
+                let state = crate::i18n::tr(if p.ended { "ended" } else { "connected" });
+                let mut right = format!("{} \u{d7} {}   {state}", p.snapshot.cols, p.snapshot.rows);
                 if self.settings.config.features.server_load
                     && let Some((r, cpu)) = self
                         .workspace
@@ -5229,7 +5363,8 @@ impl App {
                 {
                     let cpu = cpu.map_or(String::new(), |c| format!("   CPU {c:.0}%"));
                     right = format!(
-                        "load {:.2}{cpu}   {} {:.0}%   {} {:.0}%   {right}",
+                        "{} {:.2}{cpu}   {} {:.0}%   {} {:.0}%   {right}",
+                        crate::i18n::tr("load"),
                         r.load,
                         crate::i18n::tr("memory"),
                         r.memory,
@@ -5277,10 +5412,14 @@ impl App {
                 let done = p.done.load(std::sync::atomic::Ordering::Relaxed);
                 let total = p.total.load(std::sync::atomic::Ordering::Relaxed);
                 let percent = (done * 100).checked_div(total).unwrap_or(0);
-                lines.push(format!(
-                    "Transfer {name}: {} of {} KiB ({percent}%)",
-                    done / 1024,
-                    total / 1024
+                lines.push(crate::i18n::trf(
+                    "Transfer {}: {} of {} KiB ({}%)",
+                    &[
+                        &name,
+                        &(done / 1024).to_string(),
+                        &(total / 1024).to_string(),
+                        &percent.to_string(),
+                    ],
                 ));
             }
         }
@@ -5298,9 +5437,10 @@ impl App {
         )
         .padding(10)
         .max_width(720)
+        .max_height((self.window.height * 0.4).max(80.0))
         .style(crate::tokens::raised);
         Some(
-            container(body)
+            container(iced::widget::opaque(body))
                 .width(Fill)
                 .height(Fill)
                 .align_bottom(Fill)
@@ -5325,8 +5465,7 @@ impl App {
         };
         let dim = Color { a: 0.45, ..fg };
         // Many tabs share the strip, each narrower, so the buttons after them stay in reach.
-        let shown = self.workspace.tabs().len() + usize::from(self.settings_page.is_some());
-        let tab_width = tab_width_for(self.window.width - traffic_lights(), shown);
+        let tab_width = self.tab_width();
         let mut cells: Vec<Element<'_, Msg>> = Vec::new();
         for (i, tab) in self.workspace.tabs().iter().enumerate() {
             let selected = i == active && !self.settings_active;
@@ -5335,11 +5474,12 @@ impl App {
             let mut label = Row::new().spacing(8).align_y(iced::Center);
             // On macOS the number is shown at the right end as the shortcut (`⌘1`), as a
             // terminal's tabs do; elsewhere it stays at the left.
-            let hint = cfg!(target_os = "macos")
-                && !vertical
-                && i < 9
-                && !self.settings.config.window.hide_tab_numbers;
-            if !hint {
+            let mac_strip = cfg!(target_os = "macos") && !vertical;
+            let numbered = !self.settings.config.window.hide_tab_numbers;
+            // A narrow tab keeps its room for the title.
+            let roomy = tab_width >= HINT_MIN_TAB_WIDTH;
+            let hint = mac_strip && numbered && roomy && i < 9;
+            if numbered && !mac_strip && (vertical || roomy) {
                 label = label.push(
                     text(format!("{}", i + 1))
                         .size(12)
@@ -5414,16 +5554,6 @@ impl App {
                     .into()
             };
             let mut layers: Vec<Element<'_, Msg>> = vec![title_text.into()];
-            if hint && !hovered {
-                layers.push(
-                    container(text(format!("\u{2318}{}", i + 1)).size(12).color(dim))
-                        .width(Fill)
-                        .height(Fill)
-                        .align_right(Fill)
-                        .center_y(Fill)
-                        .into(),
-                );
-            }
             if hovered {
                 let mut controls = Row::new()
                     .spacing(2)
@@ -5461,6 +5591,11 @@ impl App {
                     Fill
                 },
             ));
+            // The shortcut has room of its own beside the title; the dots and the cross take
+            // its place while the pointer is on the tab.
+            if hint && !hovered {
+                label = label.push(text(format!("\u{2318}{}", i + 1)).size(12).color(dim));
+            }
             let accent: Option<Color> = tab.color.as_deref().and_then(parse_hex);
             // A line along the whole bottom edge of the tab.
             let bar = |c: Color| {
@@ -5470,7 +5605,7 @@ impl App {
                         ..container::Style::default()
                     }
                 }))
-                .height(if vertical { 0.0 } else { 3.0 })
+                .height(3.0)
                 .width(Fill)
             };
             let activity = self.activity.contains(&tab.id) && !selected;
@@ -5491,28 +5626,25 @@ impl App {
                     },
                     ..container::Style::default()
                 });
-            let stack_item: Element<'_, Msg> = if vertical {
-                body.into()
-            } else {
-                column![
-                    body,
-                    match tab
-                        .root
-                        .panes()
-                        .iter()
-                        .find_map(|p| self.progress.get(p).copied())
-                    {
-                        Some(report) => progress_bar(report, bg),
-                        None => bar(accent.unwrap_or(if activity {
-                            Color { a: 0.25, ..fg }
-                        } else {
-                            Color { a: 0.12, ..fg }
-                        }))
-                        .into(),
-                    },
-                ]
-                .into()
+            let progress = tab
+                .root
+                .panes()
+                .iter()
+                .find_map(|p| self.progress.get(p).copied());
+            // In a column of tabs the line appears only when it says something.
+            let line: Option<Element<'_, Msg>> = match progress {
+                Some(report) => Some(progress_bar(report, bg)),
+                None if vertical && accent.is_none() && !activity => None,
+                None => Some(
+                    bar(accent.unwrap_or(if activity {
+                        Color { a: 0.25, ..fg }
+                    } else {
+                        Color { a: 0.12, ..fg }
+                    }))
+                    .into(),
+                ),
             };
+            let stack_item: Element<'_, Msg> = Column::new().push(body).push(line).into();
             let tip = tab.shown_title().to_string();
             let stack_item: Element<'_, Msg> = if self.tab_drag.is_some() {
                 stack_item
@@ -5620,6 +5752,12 @@ impl App {
             for c in cells {
                 col = col.push(c);
             }
+            // Tabs on the left start below the window buttons, which lie over this corner.
+            if self.settings.config.window.tab_position == TabPosition::Left {
+                col = Column::new()
+                    .push(container(text("")).height(self.buttons_height()))
+                    .push(col);
+            }
             container(col.push(controls).push(gear))
                 .width(SIDE_TABS)
                 .height(Fill)
@@ -5691,8 +5829,11 @@ impl App {
             container(text(""))
                 .width(Fill)
                 .height(1)
-                .style(|_| container::Style {
-                    background: Some(Background::Color(Color::from_rgba(1.0, 1.0, 1.0, 0.1))),
+                .style(|t: &Theme| container::Style {
+                    background: Some(Background::Color(Color {
+                        a: 0.12,
+                        ..t.palette().text
+                    })),
                     ..container::Style::default()
                 })
                 .into()
@@ -5705,7 +5846,7 @@ impl App {
                     .width(16)
                     .height(16)
                     .padding(0)
-                    .style(move |_: &Theme, status| button::Style {
+                    .style(move |t: &Theme, status| button::Style {
                         background: Some(Background::Color(c)),
                         border: Border {
                             radius: 8.0.into(),
@@ -5714,7 +5855,7 @@ impl App {
                             } else {
                                 0.0
                             },
-                            color: Color::WHITE,
+                            color: t.palette().text,
                         },
                         ..button::Style::default()
                     })
@@ -5772,32 +5913,57 @@ impl App {
             .push(item("Save as profile", TabAction::SaveAsProfile))
             .push(item("Save output to a file", TabAction::Export))
             .push(item("Type into all panes", TabAction::Broadcast));
-        let menu = container(col)
-            .padding(6)
-            .width(230)
-            .style(crate::tokens::raised);
-        // Under the tab: every tab has the same width.
-        let tab_w = TAB_WIDTH;
-        let left = match self.settings.config.window.tab_position {
-            TabPosition::Top | TabPosition::Bottom => 90.0 + tab_w * index as f32,
-            _ => SIDE_TABS,
+        let (w, h) = (self.window.width, self.window.height);
+        let position = self.settings.config.window.tab_position;
+        let under_tab = if self.settings.config.window.tab_width == "dynamic" {
+            // Tabs are as wide as their titles: the menu opens where the pointer is.
+            self.pointer.x - 20.0
+        } else {
+            strip_lead() + self.tab_width() * index as f32
         };
-        let top = match self.settings.config.window.tab_position {
-            TabPosition::Bottom => 80.0,
-            _ => TAB_BAR,
+        let (x, y, room) = match position {
+            TabPosition::Top => (under_tab, TAB_BAR, h - TAB_BAR),
+            TabPosition::Bottom => (under_tab, 0.0, h - TAB_BAR),
+            TabPosition::Left | TabPosition::Right => {
+                let y = self.buttons_height() * f32::from(position == TabPosition::Left)
+                    + SIDE_ROW * index as f32;
+                let x = if position == TabPosition::Left {
+                    SIDE_TABS
+                } else {
+                    w - SIDE_TABS - MENU_WIDTH
+                };
+                (x, y.min(h - MENU_HEIGHT).max(4.0), h - 8.0)
+            }
         };
+        let menu = container(iced::widget::opaque(
+            container(crate::tokens::vscroll(col).height(Length::Shrink))
+                .padding(6)
+                .width(MENU_WIDTH)
+                .max_height((room - 4.0).max(120.0))
+                .style(crate::tokens::raised),
+        ));
         let backdrop = mouse_area(container(text("")).width(Fill).height(Fill))
             .on_press(Msg::CloseTabMenu)
             .on_right_press(Msg::CloseTabMenu);
-        stack![
-            backdrop,
-            container(menu).padding(iced::Padding {
-                top,
-                left: left.min((self.window.width - 240.0).max(0.0)),
-                ..iced::Padding::ZERO
-            }),
-        ]
-        .into()
+        let placed = container(menu)
+            .width(Fill)
+            .height(Fill)
+            .padding(iced::Padding {
+                top: y,
+                left: x.min(w - MENU_WIDTH - 8.0).max(0.0),
+                bottom: if position == TabPosition::Bottom {
+                    TAB_BAR
+                } else {
+                    0.0
+                },
+                right: 0.0,
+            });
+        let placed = if position == TabPosition::Bottom {
+            placed.align_bottom(Fill)
+        } else {
+            placed
+        };
+        stack![backdrop, placed].into()
     }
 
     /// Profiles whose name or address contains the text, as (name, detail, kind).
@@ -5906,8 +6072,8 @@ impl App {
     }
 
     fn profile_menu_view(&self) -> Element<'_, Msg> {
-        let order = self.picker_order();
-        let chosen = order.get(self.picker_sel).cloned();
+        // Lines are counted as they are built, in the order of `picker_order`.
+        let line = std::cell::Cell::new(0_usize);
         let fg_c = if luma(self.look().bg) > 0.5 {
             Color::BLACK
         } else {
@@ -5915,7 +6081,7 @@ impl App {
         };
         let row_for =
             |name: String, detail: String, kind: String, recent: bool| -> Element<'_, Msg> {
-                let selected = chosen.as_deref() == Some(name.as_str()) && !recent;
+                let selected = line.replace(line.get() + 1) == self.picker_sel;
                 let is_agent = name.starts_with(term_config::AGENT_PROFILE_PREFIX);
                 let shown = self
                     .agent_of(&name)
@@ -6118,10 +6284,13 @@ impl App {
             Color::WHITE
         };
         let (dot, state) = if p.ended {
-            (crate::tokens::DANGER, "disconnected")
+            (crate::tokens::DANGER, crate::i18n::tr("disconnected"))
         } else {
-            (crate::tokens::OK, "connected")
+            (crate::tokens::OK, crate::i18n::tr("connected"))
         };
+        // In a narrow pane the buttons keep their pictures and drop the words.
+        let wide = width >= CONN_WORDS_WIDTH;
+        let word = move |t: &'static str| wide.then(|| text(crate::i18n::tr(t)).size(12));
         let mut r = Row::new()
             .spacing(8)
             .align_y(iced::Center)
@@ -6139,8 +6308,15 @@ impl App {
                         ..container::Style::default()
                     }),
             )
-            .push(text(p.label.clone().unwrap_or_default()).size(13))
-            .push(text(state).size(12).color(Color { a: 0.5, ..fg }));
+            .push(
+                container(
+                    text(p.label.clone().unwrap_or_default())
+                        .size(13)
+                        .wrapping(iced::widget::text::Wrapping::None),
+                )
+                .clip(true),
+            )
+            .push(wide.then(|| text(state).size(12).color(Color { a: 0.5, ..fg })));
         r = r.push(container(text("")).width(Fill));
         r = r.push(
             button(icon(Icon::Bulb, 12.0).center())
@@ -6151,12 +6327,11 @@ impl App {
         if p.ended {
             r = r.push(
                 button(
-                    row![
-                        icon(Icon::Refresh, 11.0),
-                        text(crate::i18n::tr("Reconnect")).size(12)
-                    ]
-                    .spacing(6)
-                    .align_y(iced::Center),
+                    Row::new()
+                        .push(icon(Icon::Refresh, 11.0))
+                        .push(word("Reconnect"))
+                        .spacing(6)
+                        .align_y(iced::Center),
                 )
                 .padding([3, 8])
                 .style(flat(fg))
@@ -6167,12 +6342,11 @@ impl App {
             let open = self.sftp.contains_key(&id);
             r = r.push(
                 button(
-                    row![
-                        icon(Icon::Folder, 11.0),
-                        text(crate::i18n::tr("SFTP")).size(12)
-                    ]
-                    .spacing(6)
-                    .align_y(iced::Center),
+                    Row::new()
+                        .push(icon(Icon::Folder, 11.0))
+                        .push(word("SFTP"))
+                        .spacing(6)
+                        .align_y(iced::Center),
                 )
                 .padding([3, 8])
                 .style(move |t: &Theme, s| {
@@ -6189,12 +6363,11 @@ impl App {
             let open = self.ports.contains_key(&id);
             r = r.push(
                 button(
-                    row![
-                        icon(Icon::Plug, 11.0),
-                        text(crate::i18n::tr("Ports")).size(12)
-                    ]
-                    .spacing(6)
-                    .align_y(iced::Center),
+                    Row::new()
+                        .push(icon(Icon::Plug, 11.0))
+                        .push(word("Ports"))
+                        .spacing(6)
+                        .align_y(iced::Center),
                 )
                 .padding([3, 8])
                 .style(move |t: &Theme, s| {
@@ -6214,12 +6387,11 @@ impl App {
             .any(|t| t.pinned && t.root.panes().contains(&id));
         r = r.push(
             button(
-                row![
-                    icon(Icon::Pin, 11.0),
-                    text(if pinned { "Unpin" } else { "Pin" }).size(12)
-                ]
-                .spacing(6)
-                .align_y(iced::Center),
+                Row::new()
+                    .push(icon(Icon::Pin, 11.0))
+                    .push(word(if pinned { "Unpin" } else { "Pin" }))
+                    .spacing(6)
+                    .align_y(iced::Center),
             )
             .padding([3, 8])
             .style(flat(fg))
@@ -6482,11 +6654,18 @@ impl App {
                 } else {
                     Color::WHITE
                 };
-                layers.push(
-                    pin(sftp_panel::view(panel, fg, look.chrome, h).map(move |m| Msg::Sftp(id, m)))
-                        .x(r.x)
-                        .y(r.y + r.h - h)
-                        .into(),
+                // Over the text, so that lines the pane has not yet given up stay under it.
+                floating.push(
+                    pin(iced::widget::opaque(
+                        container(
+                            sftp_panel::view(panel, fg, look.chrome, (r.w, h))
+                                .map(move |m| Msg::Sftp(id, m)),
+                        )
+                        .width(r.w),
+                    ))
+                    .x(r.x)
+                    .y(r.y + r.h - h)
+                    .into(),
                 );
                 Rect::new(r.x, r.y, r.w, (r.h - h).max(1.0))
             } else {
@@ -6699,25 +6878,13 @@ impl App {
                 button(icon(Icon::ArrowUp, 12.0).center()).on_press(Msg::SearchPrev),
                 button(icon(Icon::ArrowDown, 12.0).center()).on_press(Msg::SearchNext),
                 button(text("Aa").size(13))
-                    .style(if s.case_sensitive {
-                        button::primary
-                    } else {
-                        button::secondary
-                    })
+                    .style(switch_style(s.case_sensitive))
                     .on_press(Msg::SearchCase),
                 button(text("W").size(13))
-                    .style(if s.whole_word {
-                        button::primary
-                    } else {
-                        button::secondary
-                    })
+                    .style(switch_style(s.whole_word))
                     .on_press(Msg::SearchWord),
                 button(text(".*").size(13))
-                    .style(if s.regex {
-                        button::primary
-                    } else {
-                        button::secondary
-                    })
+                    .style(switch_style(s.regex))
                     .on_press(Msg::SearchRegex),
                 button(icon(Icon::Close, 11.0).center())
                     .style(button::text)
@@ -6728,7 +6895,7 @@ impl App {
         )
         .padding(8)
         .style(crate::tokens::raised);
-        container(bar)
+        container(iced::widget::opaque(bar))
             .width(Fill)
             .padding([TAB_BAR + 8.0, 12.0])
             .align_right(Fill)
@@ -6918,11 +7085,57 @@ fn font_weights(a: &term_config::Appearance) -> (iced::font::Weight, iced::font:
     (normal, bold)
 }
 
+/// A button that stays down while what it stands for is on.
+fn switch_style(on: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |t: &Theme, status| {
+        if on {
+            button::primary(t, status)
+        } else {
+            let text_color = t.palette().text;
+            button::Style {
+                background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                    .then(|| {
+                        Background::Color(Color {
+                            a: 0.1,
+                            ..text_color
+                        })
+                    }),
+                text_color,
+                border: Border {
+                    color: Color {
+                        a: 0.2,
+                        ..text_color
+                    },
+                    width: 1.0,
+                    radius: 2.0.into(),
+                },
+                ..button::Style::default()
+            }
+        }
+    }
+}
+
 /// Whether a notice reports a failure (it then stays until clicked).
 fn notice_is_error(text: &str) -> bool {
     let t = text.to_lowercase();
     [
-        "cannot", "can't", "failed", "error", "refused", "stopped", "no ",
+        "cannot",
+        "can't",
+        "failed",
+        "error",
+        "refused",
+        "stopped",
+        "no ",
+        "не удал",
+        "не вдал",
+        "нельзя",
+        "не можна",
+        "ошиб",
+        "помил",
+        "отклон",
+        "відхил",
+        "нет ",
+        "немає",
     ]
     .iter()
     .any(|w| t.contains(w))
@@ -7009,29 +7222,13 @@ fn dirs_home() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-fn zsend_bar(typed: &str) -> Element<'_, Msg> {
-    let bar = container(
-        row![
-            text(crate::i18n::tr(
-                "The other side waits for files (ZMODEM or trz). Paths, separated by ;"
-            ))
-            .size(13),
-            text_input("~/file.zip; /tmp/notes.txt", typed)
-                .id(iced::widget::Id::new("zsend"))
-                .on_input(Msg::ZsendInput)
-                .on_submit(Msg::ZsendDone)
-                .width(320),
-            button(text(crate::i18n::tr("Send")).size(13)).on_press(Msg::ZsendDone),
-            button(text(crate::i18n::tr("Cancel")).size(13))
-                .on_press(Msg::ZsendCancel)
-                .style(button::secondary),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-    )
-    .padding(8)
-    .style(crate::tokens::raised);
-    container(bar)
+/// A box just under the top of the window that takes its own presses.
+fn top_box<'a>(content: impl Into<Element<'a, Msg>>, width: f32) -> Element<'a, Msg> {
+    let bar = container(content)
+        .padding(8)
+        .max_width(width)
+        .style(crate::tokens::raised);
+    container(iced::widget::opaque(bar))
         .width(Fill)
         .padding([TAB_BAR + 8.0, 12.0])
         .center_x(Fill)
@@ -7039,8 +7236,34 @@ fn zsend_bar(typed: &str) -> Element<'_, Msg> {
         .into()
 }
 
+fn zsend_bar(typed: &str) -> Element<'_, Msg> {
+    top_box(
+        column![
+            text(crate::i18n::tr(
+                "The other side waits for files (ZMODEM or trz). Paths, separated by ;"
+            ))
+            .size(13),
+            row![
+                text_input("~/file.zip; /tmp/notes.txt", typed)
+                    .id(iced::widget::Id::new("zsend"))
+                    .on_input(Msg::ZsendInput)
+                    .on_submit(Msg::ZsendDone)
+                    .width(Fill),
+                button(text(crate::i18n::tr("Send")).size(13)).on_press(Msg::ZsendDone),
+                button(text(crate::i18n::tr("Cancel")).size(13))
+                    .on_press(Msg::ZsendCancel)
+                    .style(button::secondary),
+            ]
+            .spacing(8)
+            .align_y(iced::Center),
+        ]
+        .spacing(8),
+        560.0,
+    )
+}
+
 fn ask_bar(a: &AskAi) -> Element<'_, Msg> {
-    let bar = container(
+    top_box(
         row![
             icon(Icon::Agent, 13.0).color(MUTED),
             text_input(
@@ -7054,23 +7277,16 @@ fn ask_bar(a: &AskAi) -> Element<'_, Msg> {
             .id(iced::widget::Id::new("ask-ai"))
             .on_input(Msg::AskInput)
             .on_submit(Msg::AskGo)
-            .width(420),
+            .width(Fill),
         ]
         .spacing(8)
         .align_y(iced::Center),
+        470.0,
     )
-    .padding(8)
-    .style(crate::tokens::raised);
-    container(bar)
-        .width(Fill)
-        .padding([TAB_BAR + 8.0, 12.0])
-        .center_x(Fill)
-        .align_top(Fill)
-        .into()
 }
 
 fn rename_bar(r: &Rename) -> Element<'_, Msg> {
-    let bar = container(
+    top_box(
         row![
             text(crate::i18n::tr("Tab name")).size(13),
             text_input(
@@ -7080,26 +7296,27 @@ fn rename_bar(r: &Rename) -> Element<'_, Msg> {
             .id(iced::widget::Id::new("rename"))
             .on_input(Msg::RenameInput)
             .on_submit(Msg::RenameDone)
-            .width(260),
+            .width(Fill),
             button(text(crate::i18n::tr("Rename")).size(13)).on_press(Msg::RenameDone),
         ]
         .spacing(8)
         .align_y(iced::Center),
+        480.0,
     )
-    .padding(8)
-    .style(crate::tokens::raised);
-    container(bar)
-        .width(Fill)
-        .padding([TAB_BAR + 8.0, 12.0])
-        .center_x(Fill)
-        .align_top(Fill)
-        .into()
 }
 
-fn palette_view(p: &CommandPalette) -> Element<'_, Msg> {
+/// How many palette lines fit in a window this tall.
+fn palette_rows(window: Size) -> usize {
+    (((window.height - TAB_BAR - 120.0) / 32.0).max(0.0) as usize).clamp(4, 12)
+}
+
+fn palette_view(p: &CommandPalette, window: Size) -> Element<'_, Msg> {
     let shown = palette::filter(&p.items, &p.query);
     let mut list = Column::new().spacing(1);
-    for (row_index, i) in shown.iter().take(12).enumerate() {
+    // The list moves along with the highlight.
+    let rows = palette_rows(window);
+    let first = (p.selected + 1).saturating_sub(rows);
+    for (row_index, i) in shown.iter().enumerate().skip(first).take(rows) {
         let item = &p.items[*i];
         let selected = row_index == p.selected;
         list = list.push(
@@ -7113,15 +7330,22 @@ fn palette_view(p: &CommandPalette) -> Element<'_, Msg> {
             )
             .width(Fill)
             .padding([6, 10])
-            .style(move |_: &Theme, status| button::Style {
-                background: (selected || matches!(status, button::Status::Hovered))
-                    .then(|| Background::Color(Color::from_rgba(1.0, 1.0, 1.0, 0.1))),
-                text_color: Color::WHITE,
-                border: Border {
-                    radius: 5.0.into(),
-                    ..Border::default()
-                },
-                ..button::Style::default()
+            .style(move |t: &Theme, status| {
+                let text_color = t.palette().text;
+                button::Style {
+                    background: (selected || matches!(status, button::Status::Hovered)).then_some(
+                        Background::Color(Color {
+                            a: 0.1,
+                            ..text_color
+                        }),
+                    ),
+                    text_color,
+                    border: Border {
+                        radius: 5.0.into(),
+                        ..Border::default()
+                    },
+                    ..button::Style::default()
+                }
             })
             .on_press(Msg::PaletteRun(Some(row_index))),
         );
@@ -7146,13 +7370,18 @@ fn palette_view(p: &CommandPalette) -> Element<'_, Msg> {
         .spacing(8),
     )
     .padding(10)
-    .width(560)
+    .max_width(560)
     .style(crate::tokens::raised);
-    container(panel)
+    container(iced::widget::opaque(panel))
         .width(Fill)
         .height(Fill)
         .center_x(Fill)
-        .padding([TAB_BAR + 24.0, 0.0])
+        .padding(iced::Padding {
+            top: TAB_BAR + 24.0,
+            left: 8.0,
+            right: 8.0,
+            bottom: 0.0,
+        })
         .into()
 }
 
@@ -7179,79 +7408,75 @@ fn unlock_dialog(u: &Unlock) -> Element<'_, Msg> {
             .secure(true)
             .on_input(Msg::UnlockInput)
             .on_submit(Msg::UnlockSubmit)
-            .width(320),
+            .width(Fill),
     ]
-    .spacing(12)
-    .max_width(420);
+    .spacing(12);
     if let Some(e) = &u.error {
         col = col.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
     }
     col = col.push(
         row![
-            button("Cancel")
+            button(text(crate::i18n::tr("Cancel")))
                 .style(button::secondary)
                 .on_press(Msg::UnlockCancel),
-            button("Unlock").on_press(Msg::UnlockSubmit),
+            button(text(crate::i18n::tr("Unlock"))).on_press(Msg::UnlockSubmit),
         ]
         .spacing(10),
     );
-    modal(
-        container(col)
-            .padding(20)
-            .style(crate::tokens::raised)
-            .into(),
-    )
+    modal(col, 460.0)
 }
 
-fn paste_dialog(p: &PendingPaste) -> Element<'_, Msg> {
+/// The text of a dialog's preview: scrolls, and leaves room for the buttons under it.
+fn preview<'a>(shown: String, window: Size, taken: f32) -> Element<'a, Msg> {
+    container(
+        iced::widget::scrollable(
+            container(text(shown).font(Font::MONOSPACE).size(13))
+                .padding(8)
+                .width(Fill),
+        )
+        .height(Length::Shrink),
+    )
+    .max_height((window.height - taken).clamp(48.0, 320.0))
+    .width(Fill)
+    .style(container::dark)
+    .into()
+}
+
+fn paste_dialog(p: &PendingPaste, window: Size) -> Element<'_, Msg> {
     let reasons: Vec<&str> = p
         .warnings
         .iter()
-        .map(|w| match w {
-            Warning::ControlCharacters => "it contains control characters",
-            Warning::MultipleLines => "it contains several lines, which the shell runs at once",
-            Warning::PasteEndMarker => "it tries to end the paste early",
+        .map(|w| {
+            crate::i18n::tr(match w {
+                Warning::ControlCharacters => "it contains control characters",
+                Warning::MultipleLines => "it contains several lines, which the shell runs at once",
+                Warning::PasteEndMarker => "it tries to end the paste early",
+            })
         })
         .collect();
-    let dialog = container(
+    modal(
         column![
             text(crate::i18n::tr("Paste this text?")).size(18),
-            text(format!("Careful: {}.", reasons.join("; "))),
-            container(
-                iced::widget::scrollable(
-                    container(text(visible(&p.text)).font(Font::MONOSPACE).size(13))
-                        .padding(8)
-                        .width(Fill)
-                )
-                .height(Length::Shrink)
-            )
-            .max_height(320)
-            .width(Fill)
-            .style(container::dark),
+            text(crate::i18n::trf("Careful: {}.", &[&reasons.join("; ")])),
+            preview(visible(&p.text), window, 260.0),
             row![
-                button("Cancel").on_press(Msg::CancelPaste),
-                button("Paste anyway")
+                button(text(crate::i18n::tr("Cancel"))).on_press(Msg::CancelPaste),
+                button(text(crate::i18n::tr("Paste anyway")))
                     .on_press(Msg::ConfirmPaste)
                     .style(button::danger),
             ]
             .spacing(10),
         ]
-        .spacing(12)
-        .max_width(760),
+        .spacing(12),
+        720.0,
     )
-    .padding(20)
-    .style(crate::tokens::raised);
-    modal(dialog.into())
 }
 
-fn mcp_dialog(m: &McpSend) -> Element<'_, Msg> {
-    let dialog = container(
+fn mcp_dialog(m: &McpSend, window: Size) -> Element<'_, Msg> {
+    modal(
         column![
             text(crate::i18n::tr("An agent wants to type into a terminal.")).size(18),
-            container(text(visible(&m.text)).font(Font::MONOSPACE).size(13))
-                .padding(8)
-                .width(Fill)
-                .style(container::dark),
+            preview(visible(&m.text), window, 190.0),
             row![
                 button(text(crate::i18n::tr("Decline")))
                     .style(button::secondary)
@@ -7262,24 +7487,30 @@ fn mcp_dialog(m: &McpSend) -> Element<'_, Msg> {
             ]
             .spacing(10),
         ]
-        .spacing(12)
-        .max_width(560),
+        .spacing(12),
+        560.0,
     )
-    .padding(20)
-    .style(crate::tokens::raised);
-    modal(dialog.into())
 }
 
 fn close_dialog(c: &Closing) -> Element<'_, Msg> {
+    let mut many = false;
     let what = match c {
         Closing::Pane(_) => crate::i18n::tr("Close this pane?").to_string(),
         Closing::Tabs(list) if list.len() == 1 => crate::i18n::tr("Close this tab?").to_string(),
-        Closing::Tabs(list) => crate::i18n::trf("Close {} tabs?", &[&list.len().to_string()]),
+        Closing::Tabs(list) => {
+            many = true;
+            crate::i18n::trf("Close {} tabs?", &[&list.len().to_string()])
+        }
     };
-    let dialog = container(
+    modal(
         column![
             text(what).size(18),
-            text(crate::i18n::tr("Programs running in it will be stopped.")).size(13),
+            text(crate::i18n::tr(if many {
+                "Programs running in them will be stopped."
+            } else {
+                "Programs running in it will be stopped."
+            }))
+            .size(13),
             row![
                 button(text(crate::i18n::tr("Cancel")))
                     .style(button::secondary)
@@ -7290,24 +7521,28 @@ fn close_dialog(c: &Closing) -> Element<'_, Msg> {
             ]
             .spacing(10),
         ]
-        .spacing(12)
-        .max_width(420),
+        .spacing(12),
+        440.0,
     )
-    .padding(20)
-    .style(crate::tokens::raised);
-    modal(dialog.into())
 }
 
-/// A dialog in the middle of the window over a dimmed backdrop.
-fn modal(dialog: Element<'_, Msg>) -> Element<'_, Msg> {
-    container(center(dialog))
-        .width(Fill)
-        .height(Fill)
-        .style(|_| container::Style {
-            background: Some(Background::Color(crate::tokens::BACKDROP)),
-            ..container::Style::default()
-        })
-        .into()
+/// A dialog at most `width` wide in the middle of the window, over a dimmed backdrop that
+/// keeps every press from what is behind it.
+fn modal<'a>(content: impl Into<Element<'a, Msg>>, width: f32) -> Element<'a, Msg> {
+    let dialog = container(content)
+        .padding(20)
+        .max_width(width)
+        .style(crate::tokens::raised);
+    iced::widget::opaque(
+        container(center(dialog))
+            .width(Fill)
+            .height(Fill)
+            .padding(12)
+            .style(|_| container::Style {
+                background: Some(Background::Color(crate::tokens::BACKDROP)),
+                ..container::Style::default()
+            }),
+    )
 }
 
 /// Shows control characters in a paste preview instead of acting on them.
@@ -7809,6 +8044,69 @@ mod tests {
                 answered: false,
                 answered_at: None,
             },
+        );
+    }
+
+    #[test]
+    fn a_paste_goes_to_the_pane_it_was_asked_for_and_escape_closes_the_passphrase_box() {
+        let (mut app, _) = App::boot();
+        app.paths = None;
+        let first = app.workspace.active_pane().expect("pane");
+        app.pending_paste = Some(PendingPaste {
+            pane: first,
+            text: "ls\nls".into(),
+            warnings: vec![Warning::MultipleLines],
+        });
+        let _ = app.update(Msg::Escape);
+        assert!(app.pending_paste.is_none());
+        app.unlock = Some(Unlock {
+            pass: Zeroizing::new(String::new()),
+            error: None,
+            then: None,
+        });
+        let _ = app.update(Msg::Escape);
+        assert!(app.unlock.is_none());
+    }
+
+    #[test]
+    fn closing_a_tab_drops_what_was_kept_for_its_pane_and_its_open_boxes() {
+        let (mut app, _) = App::boot();
+        app.paths = None;
+        app.workspace.open_tab("shell");
+        let gone = app.workspace.active_pane().expect("pane");
+        let index = app.workspace.active_index();
+        app.sftp.insert(gone, sftp_panel::Panel::connecting());
+        app.ports.insert(gone, ports_panel::Panel::default());
+        app.failed.insert(gone, 1);
+        app.alerts.insert(gone);
+        app.tab_menu = Some(index);
+        app.rename = Some(Rename {
+            index,
+            text: "x".into(),
+        });
+        let _ = app.close_tabs_now(&[index]);
+        assert!(app.sftp.is_empty() && app.ports.is_empty());
+        assert!(app.failed.is_empty() && app.alerts.is_empty());
+        assert!(app.tab_menu.is_none() && app.rename.is_none());
+    }
+
+    #[test]
+    fn a_press_beside_a_dialog_does_not_reach_what_is_behind_it() {
+        let (mut app, _) = App::boot();
+        app.paths = None;
+        app.pending_close = Some(Closing::Tabs(vec![0]));
+        // The new-tab button of the strip, which the backdrop covers.
+        let plus = Point::new(strip_lead() + app.tab_width() + 20.0, TAB_BAR / 2.0);
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.window, app.view());
+        ui.point_at(plus);
+        let _ = ui.simulate(iced_test::simulator::click());
+        let messages: Vec<Msg> = ui.into_messages().collect();
+        assert!(
+            !messages
+                .iter()
+                .any(|m| matches!(m, Msg::NewTab | Msg::DragWindow)),
+            "{messages:?}"
         );
     }
 
