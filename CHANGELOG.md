@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.0 (2026-12-22)
+
+Tessarum is now an AI terminal that works with the subscription you already have, shows what your assistants are doing, and takes in output a lot faster.
+
 - Passwords, keys and tokens are replaced with `[hidden]` in terminal text before it is sent to a model.
 - The answer card takes a follow-up question.
 - Tabs show what an assistant in them is doing: working, waiting for your answer, or finished.

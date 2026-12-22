@@ -1008,7 +1008,11 @@ impl App {
         let fresh = std::env::args().any(|a| a == "--fresh")
             || app.secondary
             || app.settings.config.window.restore_session == Some(false);
-        let saved = paths.as_ref().filter(|_| !fresh).and_then(Saved::load);
+        // Tests neither read the session of the person who runs them nor write over it.
+        let saved = paths
+            .as_ref()
+            .filter(|_| !fresh && !cfg!(test))
+            .and_then(Saved::load);
         if let Some(saved) = saved {
             app.restore(&saved);
         }
@@ -1025,6 +1029,9 @@ impl App {
                 .unwrap_or_else(|| app.settings.config.default_profile.clone());
             let cwd = after("--cwd").map(PathBuf::from).filter(|d| d.is_dir());
             app.new_tab(&profile, cwd);
+        }
+        if cfg!(test) {
+            app.paths = None;
         }
         (
             app,
@@ -8301,10 +8308,10 @@ mod tests {
         }
         // Boot opens a tab with a real shell; its screen is replaced below.
         let first = app.workspace.active_pane().expect("first pane");
-        for name in ["shell", "api", "prod (ssh)", "Claude Code"] {
+        for name in ["api", "prod (ssh)", "Claude Code", "Codex"] {
             app.workspace.open_tab(name);
         }
-        app.workspace.rename_tab(0, Some("tessarum".into()));
+        app.workspace.rename_tab(0, Some("shop".into()));
         app.workspace.activate(0);
         let second = app.workspace.split_active(Split::Columns).expect("split");
         let placed = app
@@ -8319,31 +8326,51 @@ mod tests {
                 .map(|(_, r)| app.metrics.grid_for(r.w, r.h))
                 .unwrap_or((80, 24))
         };
-        let left = "\x1b[1;32mquix@tessarum\x1b[0m \x1b[1;34m~/tessarum\x1b[0m \x1b[35m(main)\x1b[0m $ cargo test --workspace\n\
-   \x1b[1;32mCompiling\x1b[0m term-aigate v0.0.1\n\
-   \x1b[1;32mCompiling\x1b[0m term-ssh v0.0.1\n\
-   \x1b[1;32mCompiling\x1b[0m tessarum v0.0.1\n\
-    \x1b[1;32mFinished\x1b[0m `test` profile in 14.2s\n\
-\x1b[2mrunning 6 tests\x1b[0m\n\
-test tests::the_token_is_swapped_for_the_key ... \x1b[32mok\x1b[0m\n\
-test tests::a_wrong_or_missing_token_is_refused ... \x1b[32mok\x1b[0m\n\
-test tests::bearer_tokens_work_and_the_body_follows ... \x1b[32mok\x1b[0m\n\
-test a_reverse_tunnel_brings_connections_to_this_side ... \x1b[32mok\x1b[0m\n\
-\n\
-test result: \x1b[32mok\x1b[0m. 6 passed; 0 failed\n\
-\x1b[1;32mquix@tessarum\x1b[0m \x1b[1;34m~/tessarum\x1b[0m \x1b[35m(main)\x1b[0m $ \x1b[7m \x1b[0m";
-        let right = "\x1b[1;32mquix@tessarum\x1b[0m \x1b[1;34m~/tessarum\x1b[0m \x1b[35m(main)\x1b[0m $ git log --oneline -5\n\
-\x1b[33m05fe8bb\x1b[0m Agents over SSH: reverse tunnel\n\
-\x1b[33m6c349e7\x1b[0m README rewritten with pictures\n\
-\x1b[33m9e5e50e\x1b[0m AI agents page: API keys in the vault\n\
-\x1b[33m9b083da\x1b[0m Grab cursor on tabs\n\
-\x1b[33mbb428b6\x1b[0m Powerline and Nerd Font glyphs\n\
-\x1b[1;32mquix@tessarum\x1b[0m \x1b[1;34m~/tessarum\x1b[0m \x1b[35m(main)\x1b[0m $ ls --color\n\
-\x1b[1;34massets\x1b[0m  \x1b[1;34mcrates\x1b[0m  \x1b[1;34mpackaging\x1b[0m  Cargo.toml  README.md\n\
-\x1b[1;32mquix@tessarum\x1b[0m \x1b[1;34m~/tessarum\x1b[0m \x1b[35m(main)\x1b[0m $ ";
+        let prompt =
+            "\x1b[1;32mann@tessarum\x1b[0m \x1b[1;34m~/shop\x1b[0m \x1b[35m(main)\x1b[0m $ ";
+        let left = [
+            prompt,
+            "npm test\n\n",
+            " \x1b[32m\u{2713}\x1b[0m cart adds an item \x1b[2m(4 ms)\x1b[0m\n",
+            " \x1b[32m\u{2713}\x1b[0m cart keeps the total \x1b[2m(2 ms)\x1b[0m\n",
+            " \x1b[32m\u{2713}\x1b[0m checkout asks for an address \x1b[2m(11 ms)\x1b[0m\n",
+            " \x1b[32m\u{2713}\x1b[0m checkout refuses an empty cart \x1b[2m(3 ms)\x1b[0m\n\n",
+            "\x1b[1;32mTests: 4 passed\x1b[0m, 4 total\n\n",
+            prompt,
+            "npm start\n",
+            "\x1b[1;31mError:\x1b[0m listen EADDRINUSE: address already in use :::8080\n",
+            "    at Server.setupListenHandle (node:net:1872:16)\n",
+            "    at listenInCluster (node:net:1920:12)\n\n",
+            prompt,
+            "\x1b[7m \x1b[0m",
+        ]
+        .concat();
+        let right = [
+            prompt,
+            "git log --oneline -5\n",
+            "\x1b[33m4f1c2aa\x1b[0m Checkout: ask for the address first\n",
+            "\x1b[33m9d07b31\x1b[0m Cart: keep the total in cents\n",
+            "\x1b[33m1a6e9c4\x1b[0m Health check for the load balancer\n",
+            "\x1b[33mc02d5f8\x1b[0m Read the port from the environment\n",
+            "\x1b[33m7be13d0\x1b[0m First page of the shop\n\n",
+            prompt,
+            "ls\n",
+            "\x1b[1;34mnode_modules\x1b[0m  \x1b[1;34msrc\x1b[0m  \x1b[1;34mtest\x1b[0m  package.json  README.md\n\n",
+            prompt,
+        ]
+        .concat();
         let (g1, g2) = (grid(first, &app), grid(second, &app));
-        show(&mut app, first, g1, left);
-        show(&mut app, second, g2, right);
+        show(&mut app, first, g1, &left);
+        show(&mut app, second, g2, &right);
+        // The assistants in two other tabs: one asks for an answer, one has finished.
+        let tabs: Vec<PaneId> = app
+            .workspace
+            .tabs()
+            .iter()
+            .filter_map(|t| t.root.panes().first().copied())
+            .collect();
+        app.agent_stopped.insert(tabs[3], Stopped::Waiting);
+        app.agent_stopped.insert(tabs[4], Stopped::Done);
         // PICTURE_ANSWER=1 shows an answer card.
         if std::env::var_os("PICTURE_ANSWER").is_some()
             && let Some(id) = app.workspace.active_pane()
@@ -8352,7 +8379,7 @@ test result: \x1b[32mok\x1b[0m. 6 passed; 0 failed\n\
                 pane: id,
                 title: None,
                 fix: false,
-                body: Some(Ok("# Why it fails\nThe port `8080` is already **in use** by another process, so the server cannot start.\n\n- Find the process that holds it\n- Stop it, or start yours on another port\n\n```bash\nsudo lsof -i :8080 | grep LISTEN\nkill -9 $(lsof -t -i :8080) # stop it\nPORT=\"8081\" npm start\n```\nThen run it again.".into())),
+                body: Some(Ok("# Why it fails\nPort `8080` is already **in use**: another program is listening on it, so your server cannot start.\n\n- See which program holds the port\n- Stop it, or start the shop on another port\n\n```bash\nlsof -i :8080\n```\nTo use another port, run `PORT=8081 npm start`.".into())),
                 context: String::new(),
             });
         }
@@ -8377,7 +8404,11 @@ test result: \x1b[32mok\x1b[0m. 6 passed; 0 failed\n\
         };
         let mut ui = iced_test::Simulator::with_size(settings, app.window, app.view());
         let shot = ui.snapshot(&app.theme()).expect("draw");
-        let path = std::path::Path::new(&out).join("window");
+        let path = std::path::Path::new(&out).join(if app.ai_answer.is_some() {
+            "ai-answer"
+        } else {
+            "window"
+        });
         assert!(shot.matches_image(&path).expect("write"));
         let written = path.with_file_name("window-tiny-skia.png");
         let _ = std::fs::rename(written, path.with_extension("png"));

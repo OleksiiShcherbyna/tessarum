@@ -131,13 +131,8 @@ fn inline(text: &str, tk: Tokens, mono: Font) -> Vec<Span<'static, (), Font>> {
         } else if let Some(body) = tail.strip_prefix("**")
             && let Some(end) = body.find("**")
         {
-            let mut bold = Font::DEFAULT;
-            bold.weight = iced::font::Weight::Bold;
-            spans.push(
-                span(body[..end].to_string())
-                    .font(bold)
-                    .color(tk.text_primary),
-            );
+            // Marked by colour: the variable interface font has no bold face to switch to.
+            spans.push(span(body[..end].to_string()).color(tk.accent_hover));
             rest = &body[end + 2..];
         } else {
             // A lone mark: keep it as text.
@@ -239,7 +234,7 @@ pub fn glass_panel(theme: &Theme) -> container::Style {
     let tk = crate::kit::tk(theme);
     container::Style {
         background: Some(Background::Color(Color {
-            a: 0.95,
+            a: 0.985,
             ..tk.surface_1
         })),
         border: Border {
