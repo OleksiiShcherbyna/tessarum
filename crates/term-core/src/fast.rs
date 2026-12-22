@@ -9,7 +9,7 @@
 //! are plain. A test compares the two roads cell by cell on random streams.
 
 use alacritty_terminal::event::EventListener;
-use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::grid::{Dimensions, GridCell};
 use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::{Term, TermMode};
@@ -41,8 +41,14 @@ pub struct Fast {
     /// The start of a character cut off by the end of a read, kept until the rest arrives. The
     /// parser is never given half a character: it loses a byte after one.
     carry: Vec<u8>,
-    /// Lines found by the scan for a flood: where the text starts and ends.
-    lines: Vec<(usize, usize)>,
+    /// Lines found by the scan for a flood: where each starts and ends, and whether it has
+    /// colour or style sequences inside.
+    lines: Vec<(usize, usize, bool)>,
+    /// The cells of a styled line on its way into the history.
+    cells: Vec<Cell>,
+    /// The last character written directly, which the parser has not heard of. It needs it
+    /// for `CSI b`, which repeats the character printed last.
+    unheard: Option<char>,
 }
 
 impl Default for Fast {
@@ -59,6 +65,8 @@ impl Fast {
             need: 0,
             carry: Vec::new(),
             lines: Vec::new(),
+            cells: Vec::new(),
+            unheard: None,
         }
     }
 
@@ -80,6 +88,8 @@ impl Fast {
             (Pos::Esc, 0x1b) => Pos::Esc,
             // Intermediate bytes and controls keep the escape open; a final byte closes it.
             (Pos::Esc, 0x00..=0x2f) => Pos::Esc,
+            // The parser skips these after `ESC` and goes on waiting for the final byte.
+            (Pos::Esc, 0x7f..=0xff) => Pos::Esc,
             (Pos::Esc, _) => Pos::Ground,
             (Pos::Csi, 0x1b) => Pos::Esc,
             (Pos::Csi, 0x40..=0x7e) => Pos::Ground,
@@ -139,48 +149,52 @@ impl Fast {
         // Whether a direct write is allowed; only the parser can change it, so it is looked at
         // again after the parser has been given something.
         let mut ok: Option<bool> = None;
+        // Where the last scan for a flood gave up: looking again before that finds no more.
+        let mut scanned = 0;
         while i < n {
             if self.pos == Pos::Ground {
                 // A complete colour/style sequence is applied directly.
-                if bytes[i] == 0x1b
-                    && self.need == 0
-                    && bytes.get(i + 1) == Some(&b'[')
-                    && let Some(m) = bytes[i + 2..]
-                        .iter()
-                        .position(|b| !(b.is_ascii_digit() || *b == b';'))
-                    && bytes[i + 2 + m] == b'm'
-                    && sgr(&bytes[i + 2..i + 2 + m], &mut |_| {})
+                if self.need == 0
+                    && let Some(body) = sgr_at(bytes, i)
                 {
                     if pending < i {
-                        parser.advance(term, &bytes[pending..i]);
+                        self.pass(parser, term, &bytes[pending..i]);
                         pending = i;
                         ok = None;
                     }
                     if *ok.get_or_insert_with(|| ready(parser, term)) {
-                        if m == 0 {
-                            term.terminal_attribute(Attr::Reset);
-                        } else {
-                            sgr(&bytes[i + 2..i + 2 + m], &mut |a| {
-                                term.terminal_attribute(a)
-                            });
+                        // It may be the start of a flood of coloured lines.
+                        if i >= scanned {
+                            match self.flood(term, bytes, i) {
+                                Ok(next) => {
+                                    i = next;
+                                    pending = i;
+                                    continue;
+                                }
+                                Err(seen) => scanned = seen,
+                            }
                         }
-                        i += m + 3;
+                        i += body.len() + 3;
+                        apply(term, body);
                         pending = i;
                         continue;
                     }
                 }
                 if self.need == 0 && (0x20..0x7f).contains(&bytes[i]) | (bytes[i] >= 0xc2) {
                     if pending < i {
-                        parser.advance(term, &bytes[pending..i]);
+                        self.pass(parser, term, &bytes[pending..i]);
                         pending = i;
                         ok = None;
                     }
-                    if *ok.get_or_insert_with(|| ready(parser, term))
-                        && let Some(next) = self.flood(term, bytes, i)
-                    {
-                        i = next;
-                        pending = i;
-                        continue;
+                    if i >= scanned && *ok.get_or_insert_with(|| ready(parser, term)) {
+                        match self.flood(term, bytes, i) {
+                            Ok(next) => {
+                                i = next;
+                                pending = i;
+                                continue;
+                            }
+                            Err(seen) => scanned = seen,
+                        }
                     }
                 }
                 let end = text_end(bytes, i);
@@ -189,13 +203,14 @@ impl Fast {
                     // What came before has to take effect first: it may have changed the
                     // character set or switched on insert mode.
                     if pending < i {
-                        parser.advance(term, &bytes[pending..i]);
+                        self.pass(parser, term, &bytes[pending..i]);
                         pending = i;
                         ok = None;
                     }
                     if *ok.get_or_insert_with(|| ready(parser, term)) {
                         if end > i {
                             print_run(term, &bytes[i..end]);
+                            self.unheard = last_char(&bytes[i..end]);
                         }
                         i = end;
                         while i < n && matches!(bytes[i], b'\r' | b'\n') {
@@ -221,64 +236,243 @@ impl Fast {
             }
         }
         if pending < n {
-            parser.advance(term, &bytes[pending..n]);
+            self.pass(parser, term, &bytes[pending..n]);
         }
     }
 
-    /// A long run of plain lines at the bottom of a quiet screen: most of them only ever pass
-    /// into the history, so they are built there directly instead of being drawn on the screen
-    /// and moved. Returns where the stream goes on, or `None` when the general road has to take
-    /// it (nothing has been changed then).
+    /// Gives the parser its share of the stream.
+    fn pass<L: EventListener>(&mut self, parser: &mut Processor, term: &mut Term<L>, bytes: &[u8]) {
+        if let Some(c) = self.unheard.take() {
+            parser.advance(&mut Deaf, c.encode_utf8(&mut [0; 4]).as_bytes());
+        }
+        parser.advance(term, bytes);
+    }
+
+    /// A long run of lines at the bottom of a quiet screen: most of them only ever pass into
+    /// the history, so they are built there directly instead of being drawn on the screen and
+    /// moved. A line may change colours and styles, but has to end with the plain background,
+    /// which is what the line opened under it is filled with. Returns where the stream goes on,
+    /// or, when the general road has to take it (nothing has been changed then), how far it is
+    /// no use to look again.
     fn flood<L: EventListener>(
         &mut self,
         term: &mut Term<L>,
         bytes: &[u8],
         from: usize,
-    ) -> Option<usize> {
+    ) -> Result<usize, usize> {
         if !term.flood_ready() {
-            return None;
+            return Err(0);
         }
         let columns = term.columns();
         let rows = term.screen_lines();
         if rows < 2 {
-            return None;
+            return Err(0);
         }
         self.lines.clear();
         let mut p = from;
-        loop {
-            let e = text_end(bytes, p);
-            if bytes.get(e..e + 2) != Some(b"\r\n") || cells_of(&bytes[p..e]) > columns {
-                break;
-            }
-            self.lines.push((p, e));
-            p = e + 2;
+        while let Some((end, styled)) = scan_line(bytes, p, columns) {
+            self.lines.push((p, end, styled));
+            p = end + 2;
         }
         let k = self.lines.len();
         if k < rows * 2 {
-            return None;
+            return Err(p);
         }
         #[cfg(test)]
         FLOODS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         term.flood_make_room();
+        #[cfg(test)]
+        if self.lines.iter().any(|l| l.2) {
+            STYLED_FLOODS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         let direct = k - (rows - 1);
-        for &(s, e) in &self.lines[..direct] {
-            match plain_text(&bytes[s..e]) {
+        // Whether the style in force is still the plain one.
+        let mut plain = true;
+        for &(s, e, styled) in &self.lines[..direct] {
+            let line = &bytes[s..e];
+            if plain && !styled {
+                match plain_text(line) {
+                    Some(text) => term.push_history_text(text),
+                    None => term.push_history_line(|cells| plain_cells(cells, line)),
+                }
+                continue;
+            }
+            self.cells.clear();
+            styled_cells(term, &mut self.cells, line);
+            plain = is_plain(&term.grid().cursor.template);
+            match Cell::to_text(&self.cells) {
                 Some(text) => term.push_history_text(text),
-                None => term.push_history_line(|cells| plain_cells(cells, &bytes[s..e])),
+                None => term.push_history_line(|cells| cells.extend_from_slice(&self.cells)),
             }
         }
-        for (row, &(s, e)) in self.lines[direct..].iter().enumerate() {
+        for (row, &(s, e, _)) in self.lines[direct..].iter().enumerate() {
             let cursor = &mut term.grid_mut().cursor;
             cursor.point = Point::new(Line(row as i32), Column(0));
             cursor.input_needs_wrap = false;
-            if e > s {
-                print_run(term, &bytes[s..e]);
+            let mut i = s;
+            while i < e {
+                if let Some(body) = sgr_shape(bytes, i) {
+                    apply(term, body);
+                    i += body.len() + 3;
+                } else {
+                    let end = text_end(bytes, i);
+                    print_run(term, &bytes[i..end]);
+                    i = end;
+                }
             }
         }
         let cursor = &mut term.grid_mut().cursor;
         cursor.point = Point::new(Line(rows as i32 - 1), Column(0));
         cursor.input_needs_wrap = false;
-        Some(p)
+        // The last character of the flood, wherever the line that has it went.
+        if let Some(c) = self
+            .lines
+            .iter()
+            .rev()
+            .find_map(|&(s, e, _)| last_text(&bytes[s..e]))
+        {
+            self.unheard = Some(c);
+        }
+        Ok(p)
+    }
+}
+
+/// A handler that does nothing: for telling the parser something without the terminal.
+struct Deaf;
+
+impl Handler for Deaf {}
+
+/// The last character of a run of accepted text.
+fn last_char(run: &[u8]) -> Option<char> {
+    let at = run.iter().rposition(|b| b & 0xc0 != 0x80)?;
+    Some(decode(run, at).0)
+}
+
+/// The last character of a line a flood has taken.
+fn last_text(line: &[u8]) -> Option<char> {
+    let (mut i, mut last) = (0, None);
+    while i < line.len() {
+        if let Some(body) = sgr_shape(line, i) {
+            i += body.len() + 3;
+        } else {
+            let end = text_end(line, i);
+            last = last_char(&line[i..end]).or(last);
+            i = end;
+        }
+    }
+    last
+}
+
+/// The parameters of the complete sequence of the colour/style shape at `bytes[at]`; whether
+/// [`sgr`] understands them is for the caller to find out.
+fn sgr_shape(bytes: &[u8], at: usize) -> Option<&[u8]> {
+    let rest = bytes.get(at..)?.strip_prefix(b"\x1b[")?;
+    let m = rest
+        .iter()
+        .position(|b| !(b.is_ascii_digit() || *b == b';'))?;
+    (rest[m] == b'm').then(|| &rest[..m])
+}
+
+/// The same, only for a sequence [`sgr`] understands.
+fn sgr_at(bytes: &[u8], at: usize) -> Option<&[u8]> {
+    sgr_shape(bytes, at).filter(|body| sgr(body, &mut |_| {}))
+}
+
+/// Puts a sequence found by [`sgr_at`] into force.
+fn apply<L: EventListener>(term: &mut Term<L>, body: &[u8]) {
+    if body.is_empty() {
+        term.terminal_attribute(Attr::Reset);
+    } else {
+        sgr(body, &mut |a| term.terminal_attribute(a));
+    }
+}
+
+/// A line a flood can take, starting at `from`: text and colour/style sequences that fit in
+/// `columns` cells, leave the background plain and end with `CR LF`. Returns where the `CR` is
+/// and whether there are sequences.
+fn scan_line(bytes: &[u8], from: usize, columns: usize) -> Option<(usize, bool)> {
+    let (mut p, mut cells, mut styled, mut background) = (from, 0, false, false);
+    loop {
+        let e = text_end(bytes, p);
+        cells += cells_of(&bytes[p..e]);
+        if cells > columns {
+            return None;
+        }
+        if bytes.get(e..e + 2) == Some(b"\r\n") {
+            return (!background).then_some((e, styled));
+        }
+        let body = sgr_shape(bytes, e)?;
+        let mut note = |a| match a {
+            Attr::Reset => background = false,
+            Attr::Background(c) => background = c != Color::Named(NamedColor::Background),
+            _ => {}
+        };
+        if body.is_empty() {
+            note(Attr::Reset);
+        } else if !sgr(body, &mut note) {
+            return None;
+        }
+        styled = true;
+        p = e + body.len() + 3;
+    }
+}
+
+/// Whether text written now would look like text written with nothing set.
+fn is_plain(template: &Cell) -> bool {
+    template.fg == Color::Named(NamedColor::Foreground)
+        && template.bg == Color::Named(NamedColor::Background)
+        && template.flags.is_empty()
+}
+
+/// The cells of a line with colour and style sequences, without the blanks at its end. The
+/// sequences are put into force on `term` as they come.
+fn styled_cells<L: EventListener>(term: &mut Term<L>, cells: &mut Vec<Cell>, line: &[u8]) {
+    let mut i = 0;
+    while i < line.len() {
+        if let Some(body) = sgr_shape(line, i) {
+            apply(term, body);
+            i += body.len() + 3;
+            continue;
+        }
+        let end = text_end(line, i);
+        let t = &term.grid().cursor.template;
+        let (fg, bg, flags) = (t.fg, t.bg, t.flags);
+        if line[i..end].is_ascii() {
+            cells.extend(line[i..end].iter().map(|b| Cell {
+                c: char::from(*b),
+                fg,
+                bg,
+                flags,
+                extra: None,
+            }));
+            i = end;
+        }
+        while i < end {
+            let (c, len, w) = decode(line, i);
+            let mut cell = Cell {
+                c,
+                fg,
+                bg,
+                flags,
+                ..Cell::default()
+            };
+            if w == 2 {
+                cell.flags |= Flags::WIDE_CHAR;
+                cells.push(cell);
+                cells.push(Cell {
+                    fg,
+                    bg,
+                    flags: flags | Flags::WIDE_CHAR_SPACER,
+                    ..Cell::default()
+                });
+            } else {
+                cells.push(cell);
+            }
+            i += len;
+        }
+    }
+    while cells.last().is_some_and(GridCell::is_blank) {
+        cells.pop();
     }
 }
 
@@ -511,6 +705,8 @@ fn sgr(body: &[u8], emit: &mut impl FnMut(Attr)) -> bool {
 /// How many times the direct road into the history was taken (counted in tests only).
 #[cfg(test)]
 static FLOODS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[cfg(test)]
+static STYLED_FLOODS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// How many cells a run of accepted text takes.
 fn cells_of(run: &[u8]) -> usize {
@@ -805,6 +1001,10 @@ mod tests {
         "\x1b[?2026h",
         "\x1b[?2026l",
         "\x1b[2;4Hxx",
+        "\x1b\u{e9}",
+        "\x1b\x7f",
+        "\x1b[b",
+        "\x1b[3b",
         "\x1b[1;1H",
     ];
 
@@ -826,6 +1026,21 @@ mod tests {
     /// wrap, wide ones, odd line ends, after a start that may leave the terminal in any state.
     fn flood_stream(rng: &mut Rng, cols: usize) -> Vec<u8> {
         const ALPHABET: &[&str] = &["a", "b", "x", " ", "7", "Я", "ж", "日", "本", "│", "─", "é"];
+        const STYLES: &[&str] = &[
+            "\x1b[31m",
+            "\x1b[1;32m",
+            "\x1b[38;5;200m",
+            "\x1b[38;2;1;2;3;4m",
+            "\x1b[7m",
+            "\x1b[9m",
+            "\x1b[39m",
+            "\x1b[0m",
+            "\x1b[m",
+            "\x1b[44m",
+            "\x1b[49m",
+            "\x1b[0;3m",
+        ];
+        let coloured = rng.below(2) == 0;
         let mut out = Vec::new();
         match rng.below(4) {
             0 => out.extend(stream(rng)),
@@ -840,8 +1055,16 @@ mod tests {
                 2 => cols + 1 + rng.below(5),
                 _ => rng.below(cols),
             };
+            // Some streams are coloured: sequences inside the lines, some of them leaving a
+            // background or a style set over the line end.
             for _ in 0..len {
+                if coloured && rng.below(12) == 0 {
+                    out.extend_from_slice(STYLES[rng.below(STYLES.len())].as_bytes());
+                }
                 out.extend_from_slice(ALPHABET[rng.below(ALPHABET.len())].as_bytes());
+            }
+            if coloured && rng.below(3) != 0 {
+                out.extend_from_slice(b"\x1b[0m");
             }
             match rng.below(40) {
                 0 => out.push(b'\n'),
@@ -849,6 +1072,9 @@ mod tests {
                 2 => out.extend_from_slice(b"\x1b[1m"),
                 _ => out.extend_from_slice(b"\r\n"),
             }
+        }
+        if rng.below(3) == 0 {
+            out.extend_from_slice(b"\x1b[2b");
         }
         for _ in 0..rng.below(20) {
             out.push(b'a' + rng.below(26) as u8);
@@ -885,6 +1111,11 @@ mod tests {
         assert!(went_direct > 100, "floods were rarely tried: {went_direct}");
         let taken = FLOODS.load(std::sync::atomic::Ordering::Relaxed);
         assert!(taken > 50, "the direct road was taken only {taken} times");
+        let styled = STYLED_FLOODS.load(std::sync::atomic::Ordering::Relaxed);
+        assert!(
+            styled > 20,
+            "coloured floods were taken only {styled} times"
+        );
     }
 
     fn dump(term: &Term<Null>) -> String {

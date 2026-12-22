@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Long runs of coloured lines go straight into the scrollback, like plain ones. On a Linux test machine a session takes 16-colour output about 20% faster (49 to about 60 MB/s) and true-colour output about 15% faster (52 to 60); not yet measured on macOS.
+- Fixed: `CSI b` (repeat the last character) after ordinary text could repeat the wrong character.
+- Fixed: after scrolling with a background colour set, a long run of lines could lose the colour left on the blank line under it.
+- Fixed: bytes from `0x7F` up right after `ESC` (broken or binary output) could show the following text differently from what the terminal protocol asks.
 - `TESSARUM_STATS=1` makes a terminal started from a shell print, every 16 MB of output, where the time of receiving goes: the reading thread in `read` or waiting for room, the parser asleep, waiting or busy. For finding what limits speed on a given machine.
 - Pasting several lines no longer asks for confirmation when the program has asked for bracketed paste (shells, editors, AI assistants): it gets the text as one paste and runs nothing by itself. The question stays for control characters, a faked end of paste, and programs without bracketed paste. The question window is wider and scrolls for long text.
 - Reading the connection and parsing it now run on two threads. A pseudo-terminal hands over only about 1 KB per read on macOS, and the reader used to parse each piece before reading again, so the program on the other side waited. Now one thread only reads into a mailbox (at most 8 MB pending, then the program waits) and the parser takes everything that has arrived in one piece, which also lets long runs of lines take the direct road into the scrollback. File transfers (ZMODEM, trzsz) read through the same mailbox, so they see the bytes in order.

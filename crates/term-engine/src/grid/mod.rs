@@ -193,6 +193,9 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
             && self.display_offset == 0
             && self.lines > 1
             && self.raw[Line(self.lines as i32 - 1)].occ == 0
+            // Untouched is not the same as blank: a line opened while a background colour was
+            // set is filled with it. All its cells are like the last one.
+            && self.raw[Line(self.lines as i32 - 1)][Column(self.columns - 1)].is_blank()
     }
 
     /// Adds a line to the history without it having been on the screen. The screen must be blank
