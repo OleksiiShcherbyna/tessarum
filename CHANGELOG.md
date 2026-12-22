@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Long names in the server list are cut at the edge instead of wrapping into the next row, and servers from `.ssh/config` are listed without "(.ssh/config)" after each name.
+- macOS: the red, yellow and green window buttons are in the middle of the tab strip.
+- The server list marks the server in front with the soft fill alone, without the bar beside it.
+- The cross on a tab is smaller and in the middle of its round highlight.
 - The lightbulb above an SSH pane is now a button that says Commands, and it is shown only when you have saved commands (Settings, Quick commands). Each saved command is also in the command palette as "Run: name", which works in local terminals too.
 - Downloads are smaller: releases are built with full link-time optimisation (on Linux the program went from 59 to 49 MB).
 - Check server (the button above an SSH pane, or "Server: what is wrong here?" in the palette) reads load, disks, memory, failed services, the busiest processes and recent errors from the server, and the model says what is wrong. Only reading commands are run.

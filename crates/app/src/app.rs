@@ -60,6 +60,17 @@ fn title_grip(movable: bool) -> Task<Msg> {
     Task::none()
 }
 
+/// macOS, tabs in the title bar: puts the window buttons in the middle of the strip.
+fn center_window_buttons() -> Task<Msg> {
+    #[cfg(target_os = "macos")]
+    if !NATIVE_TITLEBAR.load(std::sync::atomic::Ordering::Relaxed) {
+        return window::oldest().and_then(|id| {
+            window::run(id, |w| crate::mac::center_buttons(w, f64::from(TAB_BAR))).discard()
+        });
+    }
+    Task::none()
+}
+
 /// Room the strip leaves on the left for the window buttons drawn in the title bar area.
 /// The width of one tab when `count` tabs share a strip `strip` pixels wide.
 fn tab_width_for(strip: f32, count: usize) -> f32 {
@@ -740,7 +751,7 @@ fn tab_button(fg: Color) -> impl Fn(&Theme, button::Status) -> button::Style {
             background: bg.map(Background::Color),
             text_color: Color { a: icon, ..fg },
             border: Border {
-                radius: 9.0.into(),
+                radius: 8.0.into(),
                 ..Border::default()
             },
             ..button::Style::default()
@@ -1152,6 +1163,7 @@ impl App {
             Task::batch([
                 iced::system::theme().map(Msg::SystemTheme),
                 title_grip(false),
+                center_window_buttons(),
                 find_containers(),
                 start_check,
             ]),
@@ -2034,7 +2046,14 @@ impl App {
     // ---- update -----------------------------------------------------------------------------
 
     fn update(&mut self, msg: Msg) -> Task<Msg> {
-        let task = self.update_inner(msg);
+        // The system puts the window buttons back where it had them when it lays the title bar
+        // out again: after a resize or a new title. The tick catches whatever else does.
+        let resized = matches!(msg, Msg::Resized(_) | Msg::Autosave | Msg::TitleGrip(_));
+        let title = self.title.clone();
+        let mut task = self.update_inner(msg);
+        if resized || title != self.title {
+            task = Task::batch([task, center_window_buttons()]);
+        }
         self.anim
             .aim(AnimKey::Picker, if self.profile_menu { 1.0 } else { 0.0 });
         self.anim.aim(
@@ -5968,34 +5987,25 @@ impl App {
             };
             // The second line only when there is one: an empty line kept under a lone name
             // would push the name above its icon.
-            let mut words = column![
-                text(
-                    self.agent_of(&name)
-                        .map_or_else(|| name.clone(), |a| a.name.clone())
-                )
-                .size(14)
-            ]
-            .spacing(1)
-            .width(Fill);
+            // One line each, cut at the edge: a long name that wrapped ran into the next row.
+            // The heading already says which were read from the SSH configuration.
+            let shown = self.agent_of(&name).map_or_else(
+                || {
+                    name.strip_suffix(term_config::SSH_CONFIG_SUFFIX)
+                        .unwrap_or(&name)
+                        .to_string()
+                },
+                |a| a.name.clone(),
+            );
+            let line = iced::widget::text::Wrapping::None;
+            let mut words = column![text(shown).size(14).wrapping(line)].spacing(1);
             if !detail.is_empty() {
-                words = words.push(text(detail).size(11).color(MUTED));
+                words = words.push(text(detail).size(11).color(MUTED).wrapping(line));
             }
-            // A short bar in the accent marks where you are.
-            let mark = container(text(""))
-                .width(3)
-                .height(22)
-                .style(move |_: &Theme| container::Style {
-                    background: current.then_some(Background::Color(accent)),
-                    border: Border {
-                        radius: 2.0.into(),
-                        ..Border::default()
-                    },
-                    ..container::Style::default()
-                });
+            let words = container(words).width(Fill).clip(true);
             let open = button(
                 container(
                     row![
-                        mark,
                         icon(glyph, 13.0).color(if production {
                             crate::tokens::DANGER
                         } else if current {
@@ -6012,7 +6022,7 @@ impl App {
             )
             .width(Fill)
             .height(44)
-            .padding(iced::Padding::ZERO.left(2).right(10))
+            .padding(iced::Padding::ZERO.left(14).right(10))
             .style(move |_: &Theme, status| {
                 let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
                 // The current one: the accent fading out to the right, inside a thin line.
@@ -6384,9 +6394,9 @@ impl App {
             // right end only while the pointer is on the tab (or it is the selected one), with
             // the title fading out beneath them.
             let tiny = |g: Icon, msg: Msg| -> Element<'_, Msg> {
-                button(icon(g, 9.0).center())
-                    .width(18)
-                    .height(18)
+                button(icon(g, 8.0).center().width(Fill).height(Fill))
+                    .width(16)
+                    .height(16)
                     .padding(0)
                     .style(tab_button(fg))
                     .on_press(msg)
@@ -6544,9 +6554,9 @@ impl App {
                     .size(13)
                     .color(if selected { fg } else { Color { a: 0.7, ..fg } })
                     .width(Fill),
-                button(icon(Icon::Close, 9.0).center())
-                    .width(18)
-                    .height(18)
+                button(icon(Icon::Close, 8.0).center().width(Fill).height(Fill))
+                    .width(16)
+                    .height(16)
                     .padding(0)
                     .style(tab_button(fg))
                     .on_press(Msg::CloseSettings),
@@ -9181,6 +9191,30 @@ mod tests {
                 mode: term_ui::selection::Mode::Simple,
             });
             p.selection_done = true;
+        }
+        app.paths = None;
+        app.hover_tab = Some(1);
+        app.sidebar_pinned = true;
+        app.anim.aim(AnimKey::Sidebar, 1.0);
+        app.anim.aim(AnimKey::Dock, 1.0);
+        app.anim.aim(AnimKey::Tab(1), 1.0);
+        for _ in 0..60 {
+            std::thread::sleep(Duration::from_millis(10));
+            let _ = app.update(Msg::Frame(std::time::Instant::now()));
+        }
+        let name = app
+            .settings
+            .config
+            .profiles
+            .keys()
+            .next()
+            .cloned()
+            .expect("a profile");
+        if let Some(id) = app.workspace.active_pane()
+            && let Some(p) = app.panes.get_mut(&id)
+        {
+            p.profile = name.clone();
+            p.label = Some(name);
         }
         let font = include_bytes!("../assets/fonts/SourceSans3-Variable.ttf").as_slice();
         let symbols = include_bytes!("../assets/fonts/SymbolsNerdFontMono-Regular.ttf").as_slice();
