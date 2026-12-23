@@ -188,6 +188,26 @@ fn profile_from_address(text: &str) -> Option<term_config::Profile> {
     })
 }
 
+/// A copy made for editing: the path on the server, the path here, the server's file then.
+type EditCopy = (String, PathBuf, crate::sftp_edit::Stamp);
+
+/// Waits for the next save of a copy and reports it; says nothing once the panel is gone.
+fn sftp_edit_watch(
+    pane: PaneId,
+    remote: String,
+    local: PathBuf,
+    since: std::time::SystemTime,
+    alive: &Arc<()>,
+) -> Task<Msg> {
+    Task::perform(
+        crate::sftp_edit::next_save(local, since, Arc::downgrade(alive)),
+        move |found| match found {
+            Some(at) => Msg::SftpEditSaved(pane, remote.clone(), at),
+            None => Msg::Noop,
+        },
+    )
+}
+
 /// Opens a web page in the default browser; nothing happens when there is none.
 fn open_url(url: &str) {
     use std::process::Command;
@@ -302,6 +322,12 @@ enum Msg {
     /// The open dialog answered: what to send.
     SftpUploadPicked(PaneId, Vec<PathBuf>),
     Sftp(PaneId, sftp_panel::Msg),
+    /// The copy of a server file is ready to be edited.
+    SftpEditReady(PaneId, Result<EditCopy, String>),
+    /// The copy of the file at this path was saved.
+    SftpEditSaved(PaneId, String, std::time::SystemTime),
+    /// How sending a saved copy went: the path, and the server's file afterwards.
+    SftpEditSent(PaneId, String, Result<crate::sftp_edit::Stamp, String>),
     SftpReady(
         PaneId,
         Result<(SftpHandle, String, Vec<term_sftp::Entry>), String>,
@@ -3261,6 +3287,11 @@ impl App {
                     }
                 }
             }
+            Msg::SftpEditReady(pane, result) => return self.sftp_edit_ready(pane, result),
+            Msg::SftpEditSaved(pane, remote, at) => return self.sftp_edit_send(pane, remote, at),
+            Msg::SftpEditSent(pane, remote, result) => {
+                return self.sftp_edit_sent(pane, remote, result);
+            }
             Msg::SftpListed(pane, path, result) => {
                 if let Some(panel) = self.sftp.get_mut(&pane) {
                     match result {
@@ -3268,6 +3299,7 @@ impl App {
                             panel.path = path;
                             panel.entries = entries;
                             panel.confirm_delete = None;
+                            panel.change = None;
                         }
                         Err(why) => panel.message = Some(why),
                     }
@@ -4575,6 +4607,28 @@ impl App {
                         .map_err(|e| e.to_string())
                 });
             }
+            P::Edit(name) => return self.sftp_edit_start(pane, name),
+            P::Change(name, field) => {
+                let value = match field {
+                    sftp_panel::Field::Name => name.clone(),
+                    sftp_panel::Field::Mode => panel
+                        .entries
+                        .iter()
+                        .find(|e| e.name == name)
+                        .and_then(|e| e.mode)
+                        .map(|m| format!("{:o}", m & 0o7777))
+                        .unwrap_or_default(),
+                };
+                panel.change = Some(sftp_panel::Change { name, field, value });
+                return iced::widget::operation::focus(sftp_panel::CHANGE_INPUT);
+            }
+            P::ChangeInput(value) => {
+                if let Some(change) = panel.change.as_mut() {
+                    change.value = value;
+                }
+            }
+            P::ChangeCancel => panel.change = None,
+            P::ChangeSubmit => return self.sftp_change(pane),
             P::NewFolderInput(t) => panel.new_folder = t,
             P::NewFolderToggle => panel.new_folder_open = !panel.new_folder_open,
             P::FilterToggle => {
@@ -4689,6 +4743,224 @@ impl App {
             }
         }
         Task::none()
+    }
+
+    /// Renames an item or gives it other permissions, as the box under it says.
+    fn sftp_change(&mut self, pane: PaneId) -> Task<Msg> {
+        let Some(panel) = self.sftp.get_mut(&pane) else {
+            return Task::none();
+        };
+        let Some(change) = panel.change.take() else {
+            return Task::none();
+        };
+        let old = change.name;
+        let value = change.value.trim().to_string();
+        let remote = panel.remote(&old);
+        match change.field {
+            sftp_panel::Field::Name => {
+                if value == old {
+                    return Task::none();
+                }
+                if term_sftp::safe_name(&value).is_err() {
+                    panel.message = Some(crate::i18n::trf("`{}` is not a valid name", &[&value]));
+                    return Task::none();
+                }
+                let to = panel.remote(&value);
+                let label = crate::i18n::trf("Renaming {}", &[&old]);
+                self.sftp_job(pane, label, move |client, _| {
+                    client
+                        .rename(&remote, &to)
+                        .map(|()| crate::i18n::trf("Renamed to {}", &[&value]))
+                        .map_err(|e| e.to_string())
+                })
+            }
+            sftp_panel::Field::Mode => {
+                let Some(mode) = crate::sftp_edit::parse_mode(&value) else {
+                    panel.message = Some(crate::i18n::trf(
+                        "`{}` is not permissions: write three or four digits, like 644",
+                        &[&value],
+                    ));
+                    return Task::none();
+                };
+                let label = crate::i18n::trf("Changing permissions of {}", &[&old]);
+                self.sftp_job(pane, label, move |client, _| {
+                    client
+                        .chmod(&remote, mode)
+                        .map(|()| crate::i18n::trf("Permissions of {} are now {}", &[&old, &value]))
+                        .map_err(|e| e.to_string())
+                })
+            }
+        }
+    }
+
+    /// Fetches a copy of a file to edit on this computer.
+    fn sftp_edit_start(&mut self, pane: PaneId, name: String) -> Task<Msg> {
+        let root = self.paths.as_ref().map(|p| p.root().to_path_buf());
+        let Some(panel) = self.sftp.get_mut(&pane) else {
+            return Task::none();
+        };
+        let remote = panel.remote(&name);
+        // Already open: show the editor again, do not replace what was typed.
+        if let Some(open) = panel.editing.iter().find(|f| f.remote == remote) {
+            let editor = self.settings.config.sftp_editor.as_deref();
+            if let Err(why) = crate::sftp_edit::open(&open.local, editor) {
+                panel.message = Some(why);
+            }
+            return Task::none();
+        }
+        let too_big = panel
+            .entries
+            .iter()
+            .any(|e| e.name == name && e.size > crate::sftp_edit::MAX_BYTES);
+        if too_big {
+            panel.message = Some(crate::i18n::tr("Too large to edit: download it instead").into());
+            return Task::none();
+        }
+        let (Some(client), Some(root)) = (panel.client.clone(), root) else {
+            return Task::none();
+        };
+        if let Err(e) = term_sftp::safe_name(&name) {
+            panel.message = Some(e.to_string());
+            return Task::none();
+        }
+        Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || -> Result<EditCopy, String> {
+                    let local = crate::sftp_edit::private_folder(&root)
+                        .map_err(|e| e.to_string())?
+                        .join(&name);
+                    let stamp = client.stamp(&remote).map_err(|e| e.to_string())?;
+                    let progress = term_sftp::Progress::new();
+                    client
+                        .download(&remote, &local, &progress)
+                        .map_err(|e| e.to_string())?;
+                    Ok((remote, local, stamp))
+                })
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()))
+            },
+            move |r| Msg::SftpEditReady(pane, r),
+        )
+    }
+
+    fn sftp_edit_ready(&mut self, pane: PaneId, result: Result<EditCopy, String>) -> Task<Msg> {
+        let editor = self.settings.config.sftp_editor.clone();
+        let Some(panel) = self.sftp.get_mut(&pane) else {
+            return Task::none();
+        };
+        let (remote, local, stamp) = match result {
+            Ok(copy) => copy,
+            Err(why) => {
+                panel.message = Some(why);
+                return Task::none();
+            }
+        };
+        let Some(sent) = crate::sftp_edit::changed(&local) else {
+            return Task::none();
+        };
+        if let Err(why) = crate::sftp_edit::open(&local, editor.as_deref()) {
+            panel.message = Some(why);
+            return Task::none();
+        }
+        panel.message = Some(crate::i18n::trf(
+            "Editing {}: each save is sent while this panel is open",
+            &[&remote],
+        ));
+        let alive = Arc::new(());
+        let watch = sftp_edit_watch(pane, remote.clone(), local.clone(), sent, &alive);
+        panel.editing.push(crate::sftp_edit::Edited {
+            remote,
+            local,
+            on_server: stamp,
+            sent,
+            alive,
+        });
+        watch
+    }
+
+    /// Sends a saved copy back, unless the file on the server changed since it was read.
+    fn sftp_edit_send(
+        &mut self,
+        pane: PaneId,
+        remote: String,
+        at: std::time::SystemTime,
+    ) -> Task<Msg> {
+        let Some(panel) = self.sftp.get_mut(&pane) else {
+            return Task::none();
+        };
+        let Some(client) = panel.client.clone() else {
+            return Task::none();
+        };
+        let Some(file) = panel.editing.iter_mut().find(|f| f.remote == remote) else {
+            return Task::none();
+        };
+        file.sent = at;
+        let (local, expected) = (file.local.clone(), file.on_server);
+        let watch = sftp_edit_watch(pane, remote.clone(), local.clone(), at, &file.alive);
+        let send = Task::perform(
+            {
+                let remote = remote.clone();
+                async move {
+                    tokio::task::spawn_blocking(move || {
+                        let found = client.stamp(&remote).map_err(|e| e.to_string())?;
+                        if found != expected {
+                            return Err(crate::i18n::tr(
+                                "not sent: the file on the server was changed by someone else. Your copy stays on this computer",
+                            )
+                            .to_string());
+                        }
+                        client
+                            .overwrite(&local, &remote)
+                            .map_err(|e| e.to_string())?;
+                        client.stamp(&remote).map_err(|e| e.to_string())
+                    })
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()))
+                }
+            },
+            move |r| Msg::SftpEditSent(pane, remote.clone(), r),
+        );
+        Task::batch([send, watch])
+    }
+
+    fn sftp_edit_sent(
+        &mut self,
+        pane: PaneId,
+        remote: String,
+        result: Result<crate::sftp_edit::Stamp, String>,
+    ) -> Task<Msg> {
+        let Some(panel) = self.sftp.get_mut(&pane) else {
+            return Task::none();
+        };
+        let ok = result.is_ok();
+        let text = match result {
+            Ok(stamp) => {
+                if let Some(file) = panel.editing.iter_mut().find(|f| f.remote == remote) {
+                    file.on_server = stamp;
+                }
+                crate::i18n::trf("Saved {} on the server", &[&remote])
+            }
+            Err(why) => {
+                // Unsent: the copy must survive the panel.
+                if let Some(file) = panel.editing.iter_mut().find(|f| f.remote == remote) {
+                    file.sent = std::time::SystemTime::UNIX_EPOCH;
+                }
+                format!("{remote}: {why}")
+            }
+        };
+        panel.message = Some(text.clone());
+        panel.outcome = Some(sftp_panel::Outcome {
+            label: crate::i18n::trf("Editing {}", &[&remote]),
+            ok,
+            text,
+            at: std::time::Instant::now(),
+        });
+        let path = panel.path.clone();
+        let wait = sftp_panel::outcome_lifetime(ok) + std::time::Duration::from_millis(100);
+        Task::batch([
+            self.sftp_list(pane, path),
+            Task::perform(tokio::time::sleep(wait), |()| Msg::Tick),
+        ])
     }
 
     /// What the Plugins and SSH pages list.

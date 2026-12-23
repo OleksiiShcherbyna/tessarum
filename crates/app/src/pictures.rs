@@ -259,6 +259,31 @@ fn scenes() -> Vec<Scene> {
         ("sftp", |app, pane| {
             app.sftp.insert(pane, sftp_panel::Panel::connecting());
         }),
+        ("sftp-files", |app, pane| {
+            let mut panel = sftp_panel::Panel::connecting();
+            panel.status = sftp_panel::Status::Ready;
+            panel.path = "/etc/nginx".into();
+            let item = |name: &str, is_dir: bool| term_sftp::Entry {
+                name: name.into(),
+                is_dir,
+                is_symlink: false,
+                size: 2_480,
+                modified: Some(1_797_000_000),
+                mode: Some(if is_dir { 0o755 } else { 0o644 }),
+            };
+            panel.entries = vec![
+                item("conf.d", true),
+                item("sites-enabled", true),
+                item("mime.types", false),
+                item("nginx.conf", false),
+            ];
+            panel.change = Some(sftp_panel::Change {
+                name: "nginx.conf".into(),
+                field: sftp_panel::Field::Mode,
+                value: "644".into(),
+            });
+            app.sftp.insert(pane, panel);
+        }),
         ("ports", |app, pane| {
             app.ports.insert(pane, ports_panel::Panel::default());
         }),

@@ -16,4 +16,5 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "fs"] }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["process", "rt-multi-thread"] }
 tempfile.workspace = true

@@ -134,6 +134,7 @@ pub enum Msg {
     CheckUpdates,
     InstallUpdate,
     SyncFolder(String),
+    SftpEditor(String),
     /// Copy the settings to the sync folder (`true`) or take them from it.
     SyncNow(bool),
     Edit(text_editor::Action),
@@ -576,6 +577,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         Msg::RestoreSession(v) => config.window.restore_session = Some(*v),
         Msg::CheckAtStart(v) => config.window.check_updates = Some(*v),
         Msg::SyncFolder(v) => config.sync_folder = (!v.is_empty()).then(|| v.clone()),
+        Msg::SftpEditor(v) => config.sftp_editor = (!v.is_empty()).then(|| v.clone()),
         // The page itself and the vault are handled by the window.
         _ => {}
     }
@@ -2841,7 +2843,15 @@ fn page_for<'a>(
             col.into()
         }
         Section::Ssh => {
-            let mut col = Column::new().spacing(8).push(
+            let editor = setting(
+                fg,
+                "Editor for server files",
+                "Edit in the file panel opens a copy in it, and each save goes back. Empty: the system's text editor. For example: code -w",
+                text_input("code -w", config.sftp_editor.as_deref().unwrap_or_default())
+                    .on_input(Msg::SftpEditor)
+                    .width(240),
+            );
+            let mut col = Column::new().spacing(8).push(editor).push(
                 text(crate::i18n::tr(
                     "Connections are profiles with kind = \"ssh\" in the config file. Hosts from your OpenSSH config are added automatically.",
                 ))

@@ -442,6 +442,10 @@ pub struct Config {
     /// back. Empty: off.
     #[serde(default)]
     pub sync_folder: Option<String>,
+    /// The program that opens files of a server for editing, with its arguments, for example
+    /// `code -w`. Empty: the system's editor for plain text.
+    #[serde(default)]
+    pub sftp_editor: Option<String>,
 }
 
 /// Who answers in the AI chat.
@@ -785,6 +789,7 @@ impl Default for Config {
             ask_ai: AskAi::default(),
             ai_chat: AiChat::default(),
             sync_folder: None,
+            sftp_editor: None,
         }
     }
 }

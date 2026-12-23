@@ -173,6 +173,14 @@
         "type": "string"
       }
     },
+    "sftp_editor": {
+      "description": "The program that opens files of a server for editing, with its arguments, for example\n`code -w`. Empty: the system's editor for plain text.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
     "sync_folder": {
       "description": "A folder that a file-sync service keeps in step between your machines. \"Sync: send\" and\n\"Sync: get\" in the palette copy the settings, schemes and the (encrypted) vault there and\nback. Empty: off.",
       "type": [

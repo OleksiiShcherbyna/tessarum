@@ -39,6 +39,27 @@ pub enum Msg {
     FilterToggle,
     FilterInput(String),
     Close,
+    /// Open a copy of the file in an editor; saves go back to the server.
+    Edit(String),
+    /// Show the box for a new name or new permissions of an item.
+    Change(String, Field),
+    ChangeInput(String),
+    ChangeSubmit,
+    ChangeCancel,
+}
+
+/// What the box under an item changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    Name,
+    Mode,
+}
+
+/// The box open under one item.
+pub struct Change {
+    pub name: String,
+    pub field: Field,
+    pub value: String,
 }
 
 /// Where the panel is in its life.
@@ -86,6 +107,10 @@ pub struct Panel {
     pub filter: String,
     /// The new folder box is open.
     pub new_folder_open: bool,
+    /// The item being renamed or given other permissions.
+    pub change: Option<Change>,
+    /// Files open in an editor.
+    pub editing: Vec<crate::sftp_edit::Edited>,
 }
 
 impl Panel {
@@ -103,6 +128,8 @@ impl Panel {
             filter_open: false,
             filter: String::new(),
             new_folder_open: false,
+            change: None,
+            editing: Vec::new(),
         }
     }
 
@@ -251,6 +278,45 @@ fn small_button<'a>(i: Icon, fg: Color, msg: Msg) -> Element<'a, Msg> {
         .on_press(msg)
         .into()
 }
+
+/// A small button that says what it does when pointed at.
+fn hinted<'a>(i: Icon, label: &'static str, fg: Color, msg: Msg) -> Element<'a, Msg> {
+    iced::widget::tooltip(
+        small_button(i, fg, msg),
+        container(text(crate::i18n::tr(label)).size(12))
+            .padding([4, 8])
+            .style(crate::tokens::raised),
+        iced::widget::tooltip::Position::Bottom,
+    )
+    .into()
+}
+
+/// The box under an item: its new name, or its new permissions as `644`.
+fn change_box<'a>(change: &'a Change, fg: Color) -> Element<'a, Msg> {
+    let title = match change.field {
+        Field::Name => "New name",
+        Field::Mode => "Permissions, for example 644",
+    };
+    row![
+        text(crate::i18n::tr(title)).size(12).color(muted(fg)),
+        text_input("", &change.value)
+            .id(CHANGE_INPUT)
+            .size(13)
+            .on_input(Msg::ChangeInput)
+            .on_submit(Msg::ChangeSubmit)
+            .padding([4, 8])
+            .width(Fill),
+        small_button(Icon::Check, fg, Msg::ChangeSubmit),
+        small_button(Icon::Close, fg, Msg::ChangeCancel),
+    ]
+    .spacing(8)
+    .padding([2, 8])
+    .align_y(iced::Center)
+    .into()
+}
+
+/// The text box for a new name or new permissions.
+pub const CHANGE_INPUT: &str = "sftp-change";
 
 /// A time as `2026-12-20 18:17` (UTC), the way the file list shows it.
 pub fn format_time(secs: u64) -> String {
@@ -446,11 +512,33 @@ pub fn view<'a>(
                     });
                 let mut line = Row::new().align_y(iced::Center).push(open);
                 if !e.is_symlink {
-                    line = line.push(small_button(
-                        Icon::Download,
+                    // Folders keep the place, so that the columns of all rows line up.
+                    line = line.push(if e.is_dir {
+                        container(text("")).width(26).into()
+                    } else {
+                        hinted(Icon::Pencil, "Edit", fg, Msg::Edit(name.clone()))
+                    });
+                    line = line.push(hinted(
+                        Icon::Rename,
+                        "Rename",
                         fg,
-                        Msg::Download(e.name.clone()),
+                        Msg::Change(name.clone(), Field::Name),
                     ));
+                    line = line.push(hinted(
+                        Icon::Key,
+                        "Permissions",
+                        fg,
+                        Msg::Change(name.clone(), Field::Mode),
+                    ));
+                    line = line.push(hinted(
+                        Icon::Download,
+                        "Download",
+                        fg,
+                        Msg::Download(name.clone()),
+                    ));
+                } else {
+                    // A link has only the trash button: the same place as the other four.
+                    line = line.push(container(text("")).width(26 * 4));
                 }
                 if panel.confirm_delete.as_deref() == Some(e.name.as_str()) {
                     line = line.push(
@@ -468,6 +556,9 @@ pub fn view<'a>(
                     ));
                 }
                 list = list.push(line);
+                if let Some(change) = panel.change.as_ref().filter(|c| c.name == e.name) {
+                    list = list.push(change_box(change, fg));
+                }
             }
             if panel.entries.is_empty() {
                 list = list.push(

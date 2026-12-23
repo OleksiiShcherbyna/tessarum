@@ -11,7 +11,7 @@ use std::time::UNIX_EPOCH;
 use term_api::i18n::trf;
 
 use russh_sftp::client::SftpSession;
-use russh_sftp::protocol::OpenFlags;
+use russh_sftp::protocol::{FileAttributes, OpenFlags};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
 use tokio::runtime::Runtime;
 
@@ -229,6 +229,47 @@ impl SftpClient {
                 }
             })
             .map_err(remote)
+    }
+
+    /// Size and time of change of a file.
+    pub fn stamp(&self, path: &str) -> Result<(u64, Option<u64>)> {
+        let found = self
+            .rt
+            .block_on(self.session.metadata(path))
+            .map_err(remote)?;
+        Ok((found.len(), found.mtime.map(u64::from)))
+    }
+
+    /// Sets the permission bits.
+    pub fn chmod(&self, path: &str, mode: u32) -> Result<()> {
+        let attributes = FileAttributes {
+            permissions: Some(mode & 0o7777),
+            ..FileAttributes::empty()
+        };
+        self.rt
+            .block_on(self.session.set_metadata(path, attributes))
+            .map_err(remote)
+    }
+
+    /// Writes the local file over the remote one where it is, so the file keeps its owner and
+    /// permissions. For small files that were edited: an upload makes a new file instead.
+    pub fn overwrite(&self, local: &Path, remote_path: &str) -> Result<u64> {
+        self.rt.block_on(async {
+            let bytes = tokio::fs::read(local)
+                .await
+                .map_err(|source| Error::Local {
+                    path: local.to_path_buf(),
+                    source,
+                })?;
+            let mut file = self
+                .session
+                .open_with_flags(remote_path, OpenFlags::WRITE | OpenFlags::TRUNCATE)
+                .await
+                .map_err(remote)?;
+            file.write_all(&bytes).await.map_err(remote)?;
+            file.shutdown().await.map_err(remote)?;
+            Ok(bytes.len() as u64)
+        })
     }
 
     /// Renames or moves.

@@ -30,6 +30,7 @@ mod quick;
 mod redact;
 mod segments;
 mod settings_ui;
+mod sftp_edit;
 mod sftp_panel;
 mod speak;
 mod stream;
