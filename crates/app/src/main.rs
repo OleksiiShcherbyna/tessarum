@@ -28,6 +28,7 @@ mod profile_form;
 mod quake;
 mod quick;
 mod redact;
+mod replay;
 mod runbook;
 mod segments;
 mod settings_ui;

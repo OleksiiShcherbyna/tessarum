@@ -437,6 +437,9 @@ pub struct Config {
     /// Who answers in the AI chat.
     #[serde(default)]
     pub ai_chat: AiChat,
+    /// The session player (`[player]`).
+    #[serde(default)]
+    pub player: Player,
     /// A folder that a file-sync service keeps in step between your machines. "Sync: send" and
     /// "Sync: get" in the palette copy the settings, schemes and the (encrypted) vault there and
     /// back. Empty: off.
@@ -471,6 +474,28 @@ impl Default for AiChat {
             provider: "auto".into(),
             model: String::new(),
             keep: true,
+        }
+    }
+}
+
+/// Playing recorded sessions back.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Player {
+    /// The speed playing starts with: 1, 2, 4 or 16.
+    pub speed: u32,
+    /// A pause in a recording is never played longer than this many seconds.
+    pub longest_pause: u32,
+    /// The folder of recordings, both written and played. Empty: `recordings` beside this file.
+    pub dir: Option<String>,
+}
+
+impl Default for Player {
+    fn default() -> Self {
+        Self {
+            speed: 1,
+            longest_pause: 2,
+            dir: None,
         }
     }
 }
@@ -530,6 +555,8 @@ pub struct Features {
     pub click_cursor: bool,
     /// Runbooks: Markdown files with commands that run by button.
     pub runbooks: bool,
+    /// Playing recorded sessions back, with search and a summary.
+    pub replay: bool,
 }
 
 impl Default for Features {
@@ -550,13 +577,14 @@ impl Default for Features {
             server_tools: true,
             click_cursor: true,
             runbooks: true,
+            replay: true,
         }
     }
 }
 
 impl Features {
     /// The ids of the switches, in the order the settings list them.
-    pub const IDS: [&'static str; 15] = [
+    pub const IDS: [&'static str; 16] = [
         "chat",
         "confirm_close",
         "keep_scrollback",
@@ -572,6 +600,7 @@ impl Features {
         "server_tools",
         "click_cursor",
         "runbooks",
+        "replay",
     ];
 
     /// Whether the feature with this id is on. An unknown id is off.
@@ -592,6 +621,7 @@ impl Features {
             "server_tools" => self.server_tools,
             "click_cursor" => self.click_cursor,
             "runbooks" => self.runbooks,
+            "replay" => self.replay,
             _ => false,
         }
     }
@@ -614,6 +644,7 @@ impl Features {
             "server_tools" => self.server_tools = on,
             "click_cursor" => self.click_cursor = on,
             "runbooks" => self.runbooks = on,
+            "replay" => self.replay = on,
             _ => {}
         }
     }
@@ -804,6 +835,7 @@ impl Default for Config {
             features: Features::default(),
             ask_ai: AskAi::default(),
             ai_chat: AiChat::default(),
+            player: Player::default(),
             sync_folder: None,
             sftp_editor: None,
             runbooks_dir: None,

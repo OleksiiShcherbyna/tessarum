@@ -136,6 +136,9 @@ pub enum Msg {
     SyncFolder(String),
     SftpEditor(String),
     RunbooksDir(String),
+    PlayerSpeed(u32),
+    PlayerPause(u32),
+    PlayerDir(String),
     /// Copy the settings to the sync folder (`true`) or take them from it.
     SyncNow(bool),
     Edit(text_editor::Action),
@@ -583,6 +586,9 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         Msg::CheckAtStart(v) => config.window.check_updates = Some(*v),
         Msg::SyncFolder(v) => config.sync_folder = (!v.is_empty()).then(|| v.clone()),
         Msg::SftpEditor(v) => config.sftp_editor = (!v.is_empty()).then(|| v.clone()),
+        Msg::PlayerSpeed(v) => config.player.speed = *v,
+        Msg::PlayerPause(v) => config.player.longest_pause = *v,
+        Msg::PlayerDir(v) => config.player.dir = (!v.is_empty()).then(|| v.clone()),
         Msg::RunbooksDir(v) => config.runbooks_dir = (!v.is_empty()).then(|| v.clone()),
         // The page itself and the vault are handled by the window.
         _ => {}
@@ -857,7 +863,7 @@ fn shown_autolock(minutes: u32) -> String {
 /// A switch: a quiet track with a grey knob when off, the accent with a white knob when on.
 /// The extra features of the Plugins page: title, what it does, and the id of its switch under
 /// `[features]`. What is always there is not listed: there is nothing to turn on.
-const CATALOG: [(&str, &str, &str); 15] = [
+const CATALOG: [(&str, &str, &str); 16] = [
     (
         "AI chat",
         "A panel on the right, opened by the button beside the settings. Only what you write in it is sent.",
@@ -877,6 +883,11 @@ const CATALOG: [(&str, &str, &str); 15] = [
         "Runbooks",
         "Markdown files whose commands run one at a time by button, in a panel on the right.",
         "runbooks",
+    ),
+    (
+        "Session player",
+        "Recordings play back in a tab, with search through them and a summary of what was done.",
+        "replay",
     ),
     (
         "Confirm before closing",
@@ -2834,6 +2845,34 @@ fn page_for<'a>(
                         "For example a repository of your team. Empty: the runbooks folder beside the settings file.",
                         text_input("", config.runbooks_dir.as_deref().unwrap_or_default())
                             .on_input(Msg::RunbooksDir)
+                            .width(240),
+                    ));
+                }
+                if id == "replay" && config.features.replay {
+                    col = col.push(setting(
+                        fg,
+                        "Playing speed",
+                        "What playing starts with; the button of the player changes it for one tab.",
+                        pick_list(vec![1, 2, 4, 16], Some(config.player.speed), Msg::PlayerSpeed)
+                            .text_size(13),
+                    ));
+                    col = col.push(setting(
+                        fg,
+                        "Longest pause, seconds",
+                        "Longer waiting in a recording is cut to this.",
+                        pick_list(
+                            vec![1, 2, 5, 10, 60],
+                            Some(config.player.longest_pause),
+                            Msg::PlayerPause,
+                        )
+                        .text_size(13),
+                    ));
+                    col = col.push(setting(
+                        fg,
+                        "Folder of recordings",
+                        "Where they are written and read. Empty: the recordings folder beside the settings file.",
+                        text_input("", config.player.dir.as_deref().unwrap_or_default())
+                            .on_input(Msg::PlayerDir)
                             .width(240),
                     ));
                 }

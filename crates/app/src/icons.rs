@@ -53,6 +53,7 @@ pub enum Icon {
     Sidebar,
     Agent,
     Chat,
+    Pause,
 }
 
 impl Icon {
@@ -61,6 +62,7 @@ impl Icon {
         match self {
             Icon::Agent => '\u{ea86}',
             Icon::Chat => '\u{ea6b}',
+            Icon::Pause => '\u{ead1}',
             Icon::Gear => '\u{eb51}',
             Icon::Pin => '\u{eba0}',
             Icon::Plus => '\u{ea60}',

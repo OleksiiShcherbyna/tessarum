@@ -191,6 +191,8 @@ A program on the server can open its window on your screen. Turn it on in the SS
   <img src="assets/readme/commands.png" width="920" alt="The commands menu by category">
 </p>
 
+**Session player** <code>next</code>. The recordings of your sessions play back in a tab, with long pauses cut short: space pauses, arrows step, up to 16x; speed, the longest pause and the folder are set in Settings, and the player can be switched off there. Search all of them for a command or an error and start playing at that line. One button asks your model what was done on the machine; secrets are blanked out before anything is sent.
+
 **Runbooks** <code>next</code>. Keep the steps of a task in a Markdown file: the panel on the right shows its words, and every command gets a button to run it or to type it at your prompt. A blank like `{?service}` is asked once. Point the folder at a repository and the whole team has the same steps. Production servers still ask before a command that changes things.
 
 ## Keys worth knowing

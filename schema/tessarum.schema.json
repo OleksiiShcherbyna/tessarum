@@ -72,6 +72,7 @@
         "one_time_codes": false,
         "read_aloud": false,
         "record_production": false,
+        "replay": true,
         "runbooks": true,
         "server_load": false,
         "server_tools": true
@@ -100,6 +101,15 @@
         "type": "string"
       },
       "default": {}
+    },
+    "player": {
+      "description": "The session player (`[player]`).",
+      "$ref": "#/$defs/Player",
+      "default": {
+        "dir": null,
+        "longest_pause": 2,
+        "speed": 1
+      }
     },
     "plugins": {
       "description": "What each plugin may do, by plugin id.",
@@ -512,6 +522,11 @@
           "type": "boolean",
           "default": false
         },
+        "replay": {
+          "description": "Playing recorded sessions back, with search and a summary.",
+          "type": "boolean",
+          "default": true
+        },
         "runbooks": {
           "description": "Runbooks: Markdown files with commands that run by button.",
           "type": "boolean",
@@ -553,6 +568,35 @@
         "pattern",
         "color"
       ]
+    },
+    "Player": {
+      "description": "Playing recorded sessions back.",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "description": "The folder of recordings, both written and played. Empty: `recordings` beside this file.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "longest_pause": {
+          "description": "A pause in a recording is never played longer than this many seconds.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 2,
+          "minimum": 0
+        },
+        "speed": {
+          "description": "The speed playing starts with: 1, 2, 4 or 16.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 1,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
     },
     "PluginRights": {
       "description": "The rights the user gave one plugin.",

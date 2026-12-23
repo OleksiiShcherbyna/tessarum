@@ -294,6 +294,35 @@ fn scenes() -> Vec<Scene> {
             doc.done.insert(2);
             app.runbooks.current = Some(doc);
         }),
+        ("player", |app, pane| {
+            let cast = term_core::Cast::parse(
+                "{\"version\":2,\"width\":80,\"height\":24}\n[1.0,\"o\",\"$ uptime\\r\\n\"]\n[95.0,\"o\",\"up 3 days\\r\\n\"]\n",
+                100.0,
+            )
+            .unwrap_or_default();
+            let replay =
+                std::sync::Arc::new(term_core::Replay::new(std::sync::Arc::new(cast), 0.0));
+            replay.toggle();
+            replay.seek(40.0);
+            app.players.insert(pane, crate::replay::Player::new(replay));
+        }),
+        ("library", |app, _| {
+            app.library = Some(crate::replay::Library {
+                files: vec![
+                    crate::replay::File {
+                        path: "web-1798027500.cast".into(),
+                        name: "web-01".into(),
+                        about: "2026-12-23 12:05 UTC, 48 KB".into(),
+                    },
+                    crate::replay::File {
+                        path: "db.cast".into(),
+                        name: "db-replica".into(),
+                        about: "2026-12-22 09:40 UTC, 312 KB".into(),
+                    },
+                ],
+                ..Default::default()
+            });
+        }),
         ("ports", |app, pane| {
             app.ports.insert(pane, ports_panel::Panel::default());
         }),

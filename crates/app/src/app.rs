@@ -339,6 +339,10 @@ enum Msg {
     OverDock(bool),
     /// The left button went down while a panel on the right is open.
     DockPress,
+    /// The recordings and the bar of the tab that plays one.
+    Replay(crate::replay::Msg),
+    /// The pointer came over that bar, or left it.
+    OverPlayer(bool),
     Term(PaneId, TermMessage),
     Session(PaneId, SessionEvent),
     Frame(std::time::Instant),
@@ -1054,6 +1058,13 @@ struct App {
     chat: crate::chat::Chat,
     runbooks: crate::runbook::Runbooks,
     over_dock: bool,
+    /// The window with the recordings, while it is open.
+    library: Option<crate::replay::Library>,
+    /// The tabs that play one.
+    players: HashMap<PaneId, crate::replay::Player>,
+    /// The pointer is on the bar of one, and whether the keyboard was left there.
+    over_player: bool,
+    in_player: bool,
     /// Stops the answer being written.
     chat_stop: Option<iced::task::Handle>,
     /// The pane whose quick commands menu is open.
@@ -1264,6 +1275,10 @@ impl App {
             chat: crate::chat::Chat::default(),
             runbooks: Default::default(),
             over_dock: false,
+            library: None,
+            players: Default::default(),
+            over_player: false,
+            in_player: false,
             chat_stop: None,
             quick_menu: None,
             quick_group: None,
@@ -1487,12 +1502,17 @@ impl App {
 
     /// The folder of runbooks: the one in the settings, else beside them.
     fn runbooks_folder(&self) -> Option<PathBuf> {
-        match self.settings.config.runbooks_dir.as_deref() {
+        self.folder_of(self.settings.config.runbooks_dir.as_deref(), "runbooks")
+    }
+
+    /// A folder named in the settings, else one of that name beside them.
+    fn folder_of(&self, chosen: Option<&str>, usual: &str) -> Option<PathBuf> {
+        match chosen {
             Some(dir) => Some(match (dir.strip_prefix("~/"), dirs::home_dir()) {
                 (Some(rest), Some(home)) => home.join(rest),
                 _ => PathBuf::from(dir),
             }),
-            None => Some(self.paths.as_ref()?.root().join("runbooks")),
+            None => Some(self.paths.as_ref()?.root().join(usual)),
         }
     }
 
@@ -1778,9 +1798,160 @@ impl App {
     ) -> Result<(), String> {
         self.failed.remove(&pane);
         self.tools.remove(&pane);
+        self.players.remove(&pane);
+        if let Some(file) = profile.strip_prefix(crate::replay::PROFILE) {
+            return self.open_replay(pane, profile, file);
+        }
         self.open_session(pane, profile, cwd)?;
         self.record_production(pane);
         Ok(())
+    }
+
+    /// Puts a recording in a pane: it is drawn by the terminal like any session.
+    fn open_replay(&mut self, pane: PaneId, profile: &str, file: &str) -> Result<(), String> {
+        if !self.settings.config.features.replay {
+            return Err(crate::i18n::tr("The session player is switched off.").to_string());
+        }
+        let file = std::path::Path::new(file);
+        let options = &self.settings.config.player;
+        let cast = term_core::Cast::read(file, f64::from(options.longest_pause))
+            .map_err(|e| e.to_string())?;
+        let replay = Arc::new(term_core::Replay::new(Arc::new(cast), 0.0));
+        replay.set_speed(f64::from(options.speed));
+        let cfg = term_config::Profile {
+            kind: "replay".into(),
+            ..term_config::Profile::default()
+        };
+        let size = self.grid_hint();
+        self.attach(pane, profile, &cfg, replay.clone(), size)?;
+        if let Some(p) = self.panes.get_mut(&pane) {
+            p.label = Some(
+                file.file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+            );
+        }
+        self.players
+            .insert(pane, crate::replay::Player::new(replay));
+        Ok(())
+    }
+
+    /// Where recordings are written and played from.
+    fn recordings_folder(&self) -> Option<PathBuf> {
+        self.folder_of(self.settings.config.player.dir.as_deref(), "recordings")
+    }
+
+    fn open_recordings(&mut self) -> Task<Msg> {
+        if !self.settings.config.features.replay {
+            return Task::none();
+        }
+        let files = self
+            .recordings_folder()
+            .map(|f| crate::replay::list(&f))
+            .unwrap_or_default();
+        self.library = Some(crate::replay::Library {
+            files,
+            ..Default::default()
+        });
+        iced::widget::operation::focus(crate::replay::search_id())
+    }
+
+    /// Plays a recording in a new tab, from a second of it.
+    fn play(&mut self, file: &std::path::Path, from: f64) {
+        self.library = None;
+        let profile = format!("{}{}", crate::replay::PROFILE, file.display());
+        let (tab, pane) = self.workspace.open_tab(&profile);
+        if let Some(i) = self.workspace.tabs().iter().position(|t| t.id == tab) {
+            let name = file.file_stem().map(|s| s.to_string_lossy().into_owned());
+            self.workspace.rename_tab(i, name);
+        }
+        if let Err(e) = self.spawn_pane(pane, &profile, None) {
+            self.notice = Some(e);
+            self.workspace.close_pane(pane);
+        } else if from > 0.0
+            && let Some(player) = self.players.get(&pane)
+        {
+            player.replay.toggle();
+            player.replay.seek(from);
+        }
+        self.search = None;
+        self.settings_active = false;
+    }
+
+    fn on_replay(&mut self, msg: crate::replay::Msg) -> Task<Msg> {
+        use crate::replay::Msg as R;
+        match msg {
+            R::Close => self.library = None,
+            R::Query(query) => {
+                let Some(library) = &mut self.library else {
+                    return Task::none();
+                };
+                library.query.clone_from(&query);
+                library.ticket += 1;
+                library.searching = !query.trim().is_empty();
+                library.hits.clear();
+                let (ticket, files) = (library.ticket, library.files.clone());
+                let pause = f64::from(self.settings.config.player.longest_pause);
+                return Task::perform(
+                    async move {
+                        // Typing goes on: only the last words are worth reading the files for.
+                        tokio::time::sleep(Duration::from_millis(250)).await;
+                        tokio::task::spawn_blocking(move || {
+                            crate::replay::search(&files, &query, pause)
+                        })
+                        .await
+                        .unwrap_or_default()
+                    },
+                    move |hits| Msg::Replay(R::Found(ticket, hits)),
+                );
+            }
+            R::Found(ticket, hits) => {
+                if let Some(library) = self.library.as_mut().filter(|l| l.ticket == ticket) {
+                    (library.hits, library.searching) = (hits, false);
+                }
+            }
+            R::Open(file, from) => self.play(&file, from),
+            R::Folder => {
+                if let Some(folder) = self.recordings_folder() {
+                    let _ = std::fs::create_dir_all(&folder);
+                    reveal_in_file_manager(&folder);
+                }
+            }
+            R::List => return self.open_recordings(),
+            R::Toggle(pane) => {
+                if let Some(p) = self.players.get(&pane) {
+                    p.replay.toggle();
+                }
+            }
+            R::Seek(pane, to) => {
+                if let Some(p) = self.players.get(&pane) {
+                    p.replay.seek(to);
+                }
+            }
+            R::Speed(pane) => {
+                if let Some(p) = self.players.get(&pane) {
+                    p.replay.set_speed(crate::replay::faster(p.replay.speed()));
+                }
+            }
+            R::PaneQuery(pane, query) => {
+                self.in_player = true;
+                if let Some(p) = self.players.get_mut(&pane) {
+                    (p.query, p.missing) = (query, false);
+                }
+            }
+            R::FindNext(pane) => {
+                if let Some(p) = self.players.get_mut(&pane) {
+                    p.find();
+                }
+            }
+            R::Summary(pane) => {
+                if let Some(told) = self.players.get(&pane).map(crate::replay::Player::told) {
+                    let question = crate::replay::SUMMARY_QUESTION.to_string();
+                    return self.ask_about(pane, question, true, told);
+                }
+            }
+        }
+        Task::none()
     }
 
     fn open_session(
@@ -2183,6 +2354,7 @@ impl App {
     /// Drops everything kept for a pane that is gone.
     fn forget_pane(&mut self, pane: PaneId) {
         self.panes.remove(&pane);
+        self.players.remove(&pane);
         self.sftp.remove(&pane);
         self.ports.remove(&pane);
         self.agent_tunnels.retain(|(p, _), _| *p != pane);
@@ -2619,6 +2791,7 @@ impl App {
             || self.quick_form.is_some()
             || self.server_agent.is_some()
             || self.everywhere.is_some()
+            || self.library.is_some()
             || self.settings_active
     }
 
@@ -2666,7 +2839,15 @@ impl App {
                 let runbooks = self.settings.config.features.runbooks && self.runbooks.open;
                 self.runbooks.focused = runbooks && self.over_dock;
                 self.chat.focused = !runbooks && self.chat.open && self.over_dock;
+                self.in_player = self.over_player;
             }
+            Msg::OverPlayer(over) => self.over_player = over,
+            Msg::Replay(m) => return self.on_replay(m),
+            // What a recording printed is only shown: its bells, titles, notifications and file
+            // transfers are of the past.
+            Msg::Session(pane, event)
+                if self.players.contains_key(&pane)
+                    && !matches!(event, SessionEvent::Wakeup | SessionEvent::Exited(_)) => {}
             Msg::ToggleRunbooks => self.toggle_runbooks(),
             Msg::Session(pane, SessionEvent::Wakeup) => {
                 self.dirty.insert(pane);
@@ -3795,6 +3976,7 @@ impl App {
                         || self.server_agent.take().is_some()
                         || self.quick_form.take().is_some()
                         || self.everywhere.take().is_some()
+                        || self.library.take().is_some()
                         || self.pending_close.take().is_some()
                         || self.pending_paste.take().is_some()
                         || self.unlock.take().is_some()
@@ -6617,9 +6799,9 @@ impl App {
             .chars()
             .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
             .collect();
-        let path = paths
-            .root()
-            .join("recordings")
+        let path = self
+            .folder_of(self.settings.config.player.dir.as_deref(), "recordings")
+            .unwrap_or_else(|| paths.root().join("recordings"))
             .join(format!("{name}-{stamp}.cast"));
         self.notice = Some(match p.session.start_recording(&path, &p.profile) {
             Ok(()) => crate::i18n::trf(
@@ -6736,6 +6918,7 @@ impl App {
             TermMessage::Focus => {
                 self.chat.focused = false;
                 self.runbooks.focused = false;
+                self.in_player = false;
                 self.workspace.focus_pane(pane);
                 self.search = None;
                 self.profile_menu = false;
@@ -6902,6 +7085,7 @@ impl App {
             Command::Settings => self.open_settings(),
             Command::Chat => return self.toggle_chat(),
             Command::Runbooks => self.toggle_runbooks(),
+            Command::Recordings => return self.open_recordings(),
             Command::Palette => {
                 self.palette = Some(CommandPalette {
                     query: String::new(),
@@ -7207,6 +7391,10 @@ impl App {
         }
         if let Some(found) = &self.everywhere {
             layers.push(self.everywhere_box(found));
+        }
+        if let Some(library) = &self.library {
+            let view = crate::replay::library_view(library, &self.theme()).map(Msg::Replay);
+            layers.push(modal(view, 620.0));
         }
         if let Some(f) = &self.quick_form {
             layers.push(quick_dialog(f));
@@ -8520,6 +8708,22 @@ impl App {
         } else {
             Color::WHITE
         };
+        if let Some(player) = self.players.get(&id) {
+            let bar = crate::replay::bar(id, player, width, fg).map(Msg::Replay);
+            return mouse_area(
+                container(bar)
+                    .width(Length::Fixed(width))
+                    .height(Length::Fixed(CONN_BAR))
+                    .align_y(iced::Center)
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(chrome)),
+                        ..container::Style::default()
+                    }),
+            )
+            .on_enter(Msg::OverPlayer(true))
+            .on_exit(Msg::OverPlayer(false))
+            .into();
+        }
         let (dot, state) = if p.ended {
             (crate::tokens::DANGER, crate::i18n::tr("disconnected"))
         } else {
@@ -9274,7 +9478,8 @@ impl App {
                 },
                 focused: id == tab.active
                     && !overlay
-                    && !((self.chat.focused || self.runbooks.focused) && self.chat_dock() > 0.0),
+                    && !((self.chat.focused || self.runbooks.focused) && self.chat_dock() > 0.0)
+                    && !(self.in_player && self.players.contains_key(&id)),
                 bindings: &self.bindings,
                 right_click_paste: t.right_click_paste,
                 middle_click_paste: true,
@@ -9598,7 +9803,10 @@ impl App {
                 _ => None,
             }));
         }
-        if self.chat_dock() > 0.0 {
+        if self.players.values().any(|p| p.replay.playing()) {
+            subs.push(iced::time::every(Duration::from_millis(200)).map(|_| Msg::Tick));
+        }
+        if self.chat_dock() > 0.0 || !self.players.is_empty() {
             subs.push(iced::event::listen_with(|event, _, _| match event {
                 iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                     Some(Msg::DockPress)
@@ -11450,5 +11658,28 @@ pub(super) mod tests {
         assert!(!app.runbooks.focused);
         let _ = app.update(Msg::ToggleRunbooks);
         assert!(!app.runbooks.open);
+    }
+
+    #[test]
+    fn a_recording_opens_in_a_tab_and_is_closed_with_it() {
+        let dir = tempfile::tempdir().expect("dir");
+        let file = dir.path().join("web-1798027500.cast");
+        std::fs::write(
+            &file,
+            "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"$ uptime\\r\\n\"]\n[9.0,\"o\",\"up 3 days\\r\\n\"]\n",
+        )
+        .expect("write");
+        let (mut app, _) = App::boot();
+        app.settings.config.features.replay = true;
+        app.settings.config.player.speed = 4;
+        let _ = app.update(Msg::Replay(crate::replay::Msg::Open(file, 0.0)));
+        let pane = app.workspace.active_pane().expect("pane");
+        let player = app.players.get(&pane).expect("player");
+        assert_eq!(player.replay.speed(), 4.0);
+        assert!((player.replay.cast().duration() - 2.1).abs() < 1e-9);
+        let _ = app.update(Msg::Replay(crate::replay::Msg::Toggle(pane)));
+        assert!(!app.players[&pane].replay.playing());
+        app.close_pane(pane);
+        assert!(app.players.is_empty());
     }
 }

@@ -3,6 +3,7 @@
 //! A [`Session`] starts a program on a pseudo-terminal, feeds its output to the
 //! `alacritty_terminal` emulator and hands out [`Snapshot`]s of the screen to draw.
 
+mod cast;
 mod error;
 mod fast;
 mod graphics;
@@ -19,6 +20,7 @@ mod session;
 mod shell;
 mod snapshot;
 
+pub use cast::{Cast, Replay};
 pub use error::{Error, Result};
 pub use graphics::{Image, ImageSpot, Placement};
 pub use highlight::{Highlighter, MAX_PATTERN, MAX_RULES, RuleSpec};
