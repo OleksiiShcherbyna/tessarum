@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-23)
 
 - The AI chat is switched on and off under Settings, Plugins, where you also choose who answers in it and with which model; a choice made in the panel is remembered.
 - The chat lists models with their versions. With an API key the provider's own current list is asked for; Codex's list is the one it keeps itself.
