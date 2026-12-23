@@ -284,6 +284,16 @@ fn scenes() -> Vec<Scene> {
             });
             app.sftp.insert(pane, panel);
         }),
+        ("runbook", |app, _| {
+            app.runbooks.open = true;
+            let mut doc = crate::runbook::Doc::new(
+                "web-server.md".into(),
+                "# Check a web server\n\nEach command has its own button.\n\n```bash\nsystemctl is-active {?service}\ndf -h\n```\n",
+            );
+            doc.values[0] = "nginx".into();
+            doc.done.insert(2);
+            app.runbooks.current = Some(doc);
+        }),
         ("ports", |app, pane| {
             app.ports.insert(pane, ports_panel::Panel::default());
         }),

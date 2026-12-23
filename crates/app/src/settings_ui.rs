@@ -135,6 +135,7 @@ pub enum Msg {
     InstallUpdate,
     SyncFolder(String),
     SftpEditor(String),
+    RunbooksDir(String),
     /// Copy the settings to the sync folder (`true`) or take them from it.
     SyncNow(bool),
     Edit(text_editor::Action),
@@ -582,6 +583,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         Msg::CheckAtStart(v) => config.window.check_updates = Some(*v),
         Msg::SyncFolder(v) => config.sync_folder = (!v.is_empty()).then(|| v.clone()),
         Msg::SftpEditor(v) => config.sftp_editor = (!v.is_empty()).then(|| v.clone()),
+        Msg::RunbooksDir(v) => config.runbooks_dir = (!v.is_empty()).then(|| v.clone()),
         // The page itself and the vault are handled by the window.
         _ => {}
     }
@@ -855,7 +857,7 @@ fn shown_autolock(minutes: u32) -> String {
 /// A switch: a quiet track with a grey knob when off, the accent with a white knob when on.
 /// The extra features of the Plugins page: title, what it does, and the id of its switch under
 /// `[features]`. What is always there is not listed: there is nothing to turn on.
-const CATALOG: [(&str, &str, &str); 14] = [
+const CATALOG: [(&str, &str, &str); 15] = [
     (
         "AI chat",
         "A panel on the right, opened by the button beside the settings. Only what you write in it is sent.",
@@ -870,6 +872,11 @@ const CATALOG: [(&str, &str, &str); 14] = [
         "Move the cursor by click",
         "Option-click (Alt-click) in the line you are typing puts the cursor there.",
         "click_cursor",
+    ),
+    (
+        "Runbooks",
+        "Markdown files whose commands run one at a time by button, in a panel on the right.",
+        "runbooks",
     ),
     (
         "Confirm before closing",
@@ -2820,6 +2827,16 @@ fn page_for<'a>(
                     crate::i18n::tr(hint),
                     toggler(config.features.get(id)).on_toggle(move |on| Msg::Feature(id, on)),
                 ));
+                if id == "runbooks" && config.features.runbooks {
+                    col = col.push(setting(
+                        fg,
+                        "Folder of runbooks",
+                        "For example a repository of your team. Empty: the runbooks folder beside the settings file.",
+                        text_input("", config.runbooks_dir.as_deref().unwrap_or_default())
+                            .on_input(Msg::RunbooksDir)
+                            .width(240),
+                    ));
+                }
                 if id == "chat" && config.features.chat {
                     col = chat_options(col, config, &extras.chat_models, fg);
                 }

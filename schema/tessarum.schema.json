@@ -72,6 +72,7 @@
         "one_time_codes": false,
         "read_aloud": false,
         "record_production": false,
+        "runbooks": true,
         "server_load": false,
         "server_tools": true
       }
@@ -173,6 +174,14 @@
       "items": {
         "type": "string"
       }
+    },
+    "runbooks_dir": {
+      "description": "The folder of runbooks (Markdown files), for example a repository of your team. Empty:\n`runbooks` beside this file.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
     },
     "sftp_editor": {
       "description": "The program that opens files of a server for editing, with its arguments, for example\n`code -w`. Empty: the system's editor for plain text.",
@@ -502,6 +511,11 @@
           "description": "Record every session on a server marked as production.",
           "type": "boolean",
           "default": false
+        },
+        "runbooks": {
+          "description": "Runbooks: Markdown files with commands that run by button.",
+          "type": "boolean",
+          "default": true
         },
         "server_load": {
           "description": "Show the load of the SSH server (CPU, memory, disk) in the status bar.",

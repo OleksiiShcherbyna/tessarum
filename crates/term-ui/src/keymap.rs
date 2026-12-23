@@ -62,6 +62,8 @@ pub enum Command {
     Settings,
     /// The AI chat on the right.
     Chat,
+    /// Runbooks on the right.
+    Runbooks,
     /// Clear the screen (the shell redraws its prompt).
     Clear,
     /// Full screen on or off.
@@ -269,6 +271,7 @@ impl Command {
             Command::Palette => "Command palette",
             Command::Settings => "Open settings",
             Command::Chat => "AI chat",
+            Command::Runbooks => "Runbooks",
             Command::Fullscreen => "Toggle full screen",
             Command::MaximizePane => "Maximize pane",
             Command::Broadcast => "Type into all panes",
@@ -314,6 +317,7 @@ impl Command {
             ("clear", Command::Clear),
             ("settings", Command::Settings),
             ("chat", Command::Chat),
+            ("runbooks", Command::Runbooks),
             ("palette", Command::Palette),
             ("tab.rename", Command::RenameTab),
             ("tab.reopen", Command::ReopenTab),

@@ -446,6 +446,10 @@ pub struct Config {
     /// `code -w`. Empty: the system's editor for plain text.
     #[serde(default)]
     pub sftp_editor: Option<String>,
+    /// The folder of runbooks (Markdown files), for example a repository of your team. Empty:
+    /// `runbooks` beside this file.
+    #[serde(default)]
+    pub runbooks_dir: Option<String>,
 }
 
 /// Who answers in the AI chat.
@@ -524,6 +528,8 @@ pub struct Features {
     pub server_tools: bool,
     /// Option-click (Alt-click) moves the cursor in the line being typed.
     pub click_cursor: bool,
+    /// Runbooks: Markdown files with commands that run by button.
+    pub runbooks: bool,
 }
 
 impl Default for Features {
@@ -543,13 +549,14 @@ impl Default for Features {
             kube_guard: true,
             server_tools: true,
             click_cursor: true,
+            runbooks: true,
         }
     }
 }
 
 impl Features {
     /// The ids of the switches, in the order the settings list them.
-    pub const IDS: [&'static str; 14] = [
+    pub const IDS: [&'static str; 15] = [
         "chat",
         "confirm_close",
         "keep_scrollback",
@@ -564,6 +571,7 @@ impl Features {
         "kube_guard",
         "server_tools",
         "click_cursor",
+        "runbooks",
     ];
 
     /// Whether the feature with this id is on. An unknown id is off.
@@ -583,6 +591,7 @@ impl Features {
             "kube_guard" => self.kube_guard,
             "server_tools" => self.server_tools,
             "click_cursor" => self.click_cursor,
+            "runbooks" => self.runbooks,
             _ => false,
         }
     }
@@ -604,6 +613,7 @@ impl Features {
             "kube_guard" => self.kube_guard = on,
             "server_tools" => self.server_tools = on,
             "click_cursor" => self.click_cursor = on,
+            "runbooks" => self.runbooks = on,
             _ => {}
         }
     }
@@ -796,6 +806,7 @@ impl Default for Config {
             ai_chat: AiChat::default(),
             sync_folder: None,
             sftp_editor: None,
+            runbooks_dir: None,
         }
     }
 }

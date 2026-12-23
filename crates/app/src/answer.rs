@@ -26,7 +26,7 @@ pub struct Card {
 }
 
 /// One piece of an answer.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Block {
     /// A short title.
     Heading(String),

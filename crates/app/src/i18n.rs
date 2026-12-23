@@ -54,6 +54,31 @@ pub fn current() -> Lang {
 
 /// `(English, Russian, Ukrainian)`.
 const TABLE: &[(&str, &str, &str)] = &[
+    ("Runbooks", "Ранбуки", "Ранбуки"),
+    ("All runbooks", "Все ранбуки", "Усі ранбуки"),
+    ("Read again", "Перечитать", "Перечитати"),
+    ("New runbook", "Новый ранбук", "Новий ранбук"),
+    (
+        "Too large for a runbook",
+        "Слишком большой для ранбука",
+        "Завеликий для ранбука",
+    ),
+    (
+        "A runbook is a Markdown file: its commands run one at a time, each by its button. The plus makes an example.",
+        "Ранбук — это файл Markdown: команды из него выполняются по одной, каждая своей кнопкой. Плюс создаёт пример.",
+        "Ранбук — це файл Markdown: команди з нього виконуються по одній, кожна своєю кнопкою. Плюс створює приклад.",
+    ),
+    (
+        "Markdown files whose commands run one at a time by button, in a panel on the right.",
+        "Файлы Markdown, команды из которых выполняются по одной кнопкой, в панели справа.",
+        "Файли Markdown, команди з яких виконуються по одній кнопкою, на панелі праворуч.",
+    ),
+    ("Folder of runbooks", "Папка ранбуков", "Тека ранбуків"),
+    (
+        "For example a repository of your team. Empty: the runbooks folder beside the settings file.",
+        "Например, репозиторий вашей команды. Пусто — папка runbooks рядом с файлом настроек.",
+        "Наприклад, репозиторій вашої команди. Порожньо — тека runbooks поруч із файлом налаштувань.",
+    ),
     ("From a cloud", "Из облака", "Із хмари"),
     (
         "Asking {} for its machines...",

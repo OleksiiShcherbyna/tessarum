@@ -28,6 +28,7 @@ mod profile_form;
 mod quake;
 mod quick;
 mod redact;
+mod runbook;
 mod segments;
 mod settings_ui;
 mod sftp_edit;

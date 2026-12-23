@@ -11,6 +11,7 @@
 - A failed command offers to explain what went wrong; dangerous kubectl and helm commands in a production context ask first; sessions on production servers can be recorded by themselves.
 - Scrollbars are thinner, come softly when you scroll or point at a list, and fade away.
 - Buttons that sit in a row in the settings have room between them.
+- Runbooks: Markdown files whose commands run one at a time by button, with blanks asked once (the book button beside the chat, or the palette).
 - Servers can also come from a Tailscale network and from an Ansible inventory (INI or YAML).
 - Take the list of machines from AWS, Azure or Google Cloud (Settings, Profiles, From a cloud), with AWS Session Manager as a choice.
 - Import servers from PuTTY (registry export), MobaXterm (sessions file) and CSV: Settings, Profiles, Import.

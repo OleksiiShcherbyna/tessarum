@@ -16,7 +16,7 @@ use crate::models::{self, Model};
 use crate::tokens::{Tokens, radius};
 
 /// The panel at its widest; a small window gives it less.
-const WIDTH: f32 = 380.0;
+pub const WIDTH: f32 = 380.0;
 /// The conversation sent along is cut to about this many characters, the oldest first.
 const MOST_SENT: usize = 24_000;
 

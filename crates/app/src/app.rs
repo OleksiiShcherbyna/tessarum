@@ -333,6 +333,12 @@ pub fn run() -> iced::Result {
 enum Msg {
     Chat(crate::chat::Msg),
     ToggleChat,
+    Runbook(crate::runbook::Msg),
+    ToggleRunbooks,
+    /// The pointer came over the panel on the right, or left it.
+    OverDock(bool),
+    /// The left button went down while a panel on the right is open.
+    DockPress,
     Term(PaneId, TermMessage),
     Session(PaneId, SessionEvent),
     Frame(std::time::Instant),
@@ -1046,6 +1052,8 @@ struct App {
     fullscreen: bool,
     /// The AI chat on the right.
     chat: crate::chat::Chat,
+    runbooks: crate::runbook::Runbooks,
+    over_dock: bool,
     /// Stops the answer being written.
     chat_stop: Option<iced::task::Handle>,
     /// The pane whose quick commands menu is open.
@@ -1254,6 +1262,8 @@ impl App {
             broadcast: false,
             fullscreen: false,
             chat: crate::chat::Chat::default(),
+            runbooks: Default::default(),
+            over_dock: false,
             chat_stop: None,
             quick_menu: None,
             quick_group: None,
@@ -1464,10 +1474,76 @@ impl App {
 
     /// The room the pinned side bar takes: the panes start beside it rather than under it.
     fn chat_dock(&self) -> f32 {
-        if !self.settings.config.features.chat {
+        let features = &self.settings.config.features;
+        if features.runbooks && self.runbooks.open {
+            // As wide as the chat: the two share the place.
+            return crate::chat::WIDTH.min(self.window.width * 0.45).max(240.0);
+        }
+        if !features.chat {
             return 0.0;
         }
         self.chat.width(self.window.width)
+    }
+
+    /// The folder of runbooks: the one in the settings, else beside them.
+    fn runbooks_folder(&self) -> Option<PathBuf> {
+        match self.settings.config.runbooks_dir.as_deref() {
+            Some(dir) => Some(match (dir.strip_prefix("~/"), dirs::home_dir()) {
+                (Some(rest), Some(home)) => home.join(rest),
+                _ => PathBuf::from(dir),
+            }),
+            None => Some(self.paths.as_ref()?.root().join("runbooks")),
+        }
+    }
+
+    fn toggle_runbooks(&mut self) {
+        if self.runbooks.open || !self.settings.config.features.runbooks {
+            (self.runbooks.open, self.runbooks.focused) = (false, false);
+            return;
+        }
+        self.chat.open = false;
+        self.chat.focused = false;
+        self.runbooks.open = true;
+        if let Some(folder) = self.runbooks_folder() {
+            self.runbooks.read(&folder);
+        }
+    }
+
+    fn on_runbook(&mut self, msg: crate::runbook::Msg) -> Task<Msg> {
+        use crate::runbook::Action;
+        let editor = self.settings.config.sftp_editor.clone();
+        let edit = |path: &std::path::Path, message: &mut Option<String>| {
+            if let Err(why) = crate::sftp_edit::open(path, editor.as_deref()) {
+                *message = Some(why);
+            }
+        };
+        match self.runbooks.update(msg) {
+            Some(Action::Send(command, enter)) => {
+                if let Some(pane) = self.workspace.active_pane() {
+                    // A production server still asks before a command that changes things.
+                    self.run_quick(pane, &command, enter);
+                }
+            }
+            Some(Action::Edit(path)) => edit(&path, &mut self.runbooks.message),
+            Some(Action::New) => {
+                if let Some(folder) = self.runbooks_folder() {
+                    match crate::runbook::new_file(&folder) {
+                        Ok(path) => {
+                            self.runbooks.read(&folder);
+                            edit(&path, &mut self.runbooks.message);
+                        }
+                        Err(e) => self.runbooks.message = Some(e.to_string()),
+                    }
+                }
+            }
+            Some(Action::Reload) => {
+                if let Some(folder) = self.runbooks_folder() {
+                    self.runbooks.read(&folder);
+                }
+            }
+            None => {}
+        }
+        Task::none()
     }
 
     /// Opens the chat on the right, or closes it.
@@ -1480,6 +1556,7 @@ impl App {
         if !self.settings.config.features.chat {
             return Task::none();
         }
+        self.runbooks.open = false;
         use crate::chat::Backend;
         let mut backends = Vec::new();
         for (cli, backend) in [
@@ -2581,6 +2658,16 @@ impl App {
             Msg::Term(pane, m) => return self.on_term(pane, m),
             Msg::Chat(m) => return self.on_chat(m),
             Msg::ToggleChat => return self.toggle_chat(),
+            Msg::Runbook(m) => return self.on_runbook(m),
+            Msg::OverDock(over) => self.over_dock = over,
+            // A press says whose the keyboard is, before anything is typed: a text box of the
+            // panel does not tell the terminal by itself.
+            Msg::DockPress => {
+                let runbooks = self.settings.config.features.runbooks && self.runbooks.open;
+                self.runbooks.focused = runbooks && self.over_dock;
+                self.chat.focused = !runbooks && self.chat.open && self.over_dock;
+            }
+            Msg::ToggleRunbooks => self.toggle_runbooks(),
             Msg::Session(pane, SessionEvent::Wakeup) => {
                 self.dirty.insert(pane);
                 // Its question may be drawn after its spinner stops.
@@ -6648,6 +6735,7 @@ impl App {
             }
             TermMessage::Focus => {
                 self.chat.focused = false;
+                self.runbooks.focused = false;
                 self.workspace.focus_pane(pane);
                 self.search = None;
                 self.profile_menu = false;
@@ -6813,6 +6901,7 @@ impl App {
             }
             Command::Settings => self.open_settings(),
             Command::Chat => return self.toggle_chat(),
+            Command::Runbooks => self.toggle_runbooks(),
             Command::Palette => {
                 self.palette = Some(CommandPalette {
                     query: String::new(),
@@ -6955,10 +7044,23 @@ impl App {
         };
         let panes: Element<'_, Msg> = if self.chat_dock() > 0.0 {
             let pane = self.workspace.active_pane().unwrap_or_default();
-            let chat = self
-                .chat
-                .view(&self.theme(), self.font, pane, self.chat_dock())
-                .map(Msg::Chat);
+            let chat = if self.settings.config.features.runbooks && self.runbooks.open {
+                container(
+                    self.runbooks
+                        .view(&self.theme(), self.font)
+                        .map(Msg::Runbook),
+                )
+                .width(self.chat_dock())
+                .height(Fill)
+                .into()
+            } else {
+                self.chat
+                    .view(&self.theme(), self.font, pane, self.chat_dock())
+                    .map(Msg::Chat)
+            };
+            let chat = mouse_area(chat)
+                .on_enter(Msg::OverDock(true))
+                .on_exit(Msg::OverDock(false));
             row![container(panes).width(Fill).height(Fill), chat]
                 .width(Fill)
                 .height(Fill)
@@ -7825,6 +7927,18 @@ impl App {
                 None,
             )
         });
+        let runbooks = self.settings.config.features.runbooks.then(|| {
+            crate::kit::hint(
+                button(icon(Icon::Book, 14.0).center())
+                    .width(32)
+                    .height(28)
+                    .padding(0)
+                    .style(flat(fg))
+                    .on_press(Msg::ToggleRunbooks),
+                "Runbooks",
+                None,
+            )
+        });
         let controls = row![
             crate::kit::hint(
                 button(icon(Icon::Plus, 13.0).center())
@@ -7861,7 +7975,7 @@ impl App {
                     .push(container(text("")).height(self.buttons_height()))
                     .push(col);
             }
-            container(col.push(controls).push(chat).push(gear))
+            container(col.push(controls).push(runbooks).push(chat).push(gear))
                 .width(SIDE_TABS)
                 .height(Fill)
                 .padding(4)
@@ -7892,6 +8006,7 @@ impl App {
                 .on_exit(Msg::TitleGrip(false));
             container(
                 r.push(drag)
+                    .push(runbooks)
                     .push(chat)
                     .push(container(gear).padding([0, 8])),
             )
@@ -9159,7 +9274,7 @@ impl App {
                 },
                 focused: id == tab.active
                     && !overlay
-                    && !(self.chat.focused && self.chat_dock() > 0.0),
+                    && !((self.chat.focused || self.runbooks.focused) && self.chat_dock() > 0.0),
                 bindings: &self.bindings,
                 right_click_paste: t.right_click_paste,
                 middle_click_paste: true,
@@ -9480,6 +9595,14 @@ impl App {
                     key: keyboard::Key::Named(keyboard::key::Named::ArrowUp),
                     ..
                 }) => Some(Msg::PaletteMove(-1)),
+                _ => None,
+            }));
+        }
+        if self.chat_dock() > 0.0 {
+            subs.push(iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                    Some(Msg::DockPress)
+                }
                 _ => None,
             }));
         }
@@ -11308,5 +11431,24 @@ pub(super) mod tests {
         snap.cells[14].attrs.spacer = true;
         assert_eq!(arrows_to(&snap, 1, 4), Some(b"\x1b[D".to_vec()));
         assert_eq!(arrows_to(&snap, 1, 6), None, "already there");
+    }
+
+    #[test]
+    fn a_press_says_whose_the_keyboard_is() {
+        let (mut app, _) = App::boot();
+        app.settings.config.features.runbooks = true;
+        let _ = app.update(Msg::ToggleRunbooks);
+        assert!(
+            !app.runbooks.focused,
+            "opening it leaves the terminal typing"
+        );
+        let _ = app.update(Msg::OverDock(true));
+        let _ = app.update(Msg::DockPress);
+        assert!(app.runbooks.focused && !app.chat.focused);
+        let _ = app.update(Msg::OverDock(false));
+        let _ = app.update(Msg::DockPress);
+        assert!(!app.runbooks.focused);
+        let _ = app.update(Msg::ToggleRunbooks);
+        assert!(!app.runbooks.open);
     }
 }

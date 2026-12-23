@@ -191,6 +191,8 @@ A program on the server can open its window on your screen. Turn it on in the SS
   <img src="assets/readme/commands.png" width="920" alt="The commands menu by category">
 </p>
 
+**Runbooks** <code>next</code>. Keep the steps of a task in a Markdown file: the panel on the right shows its words, and every command gets a button to run it or to type it at your prompt. A blank like `{?service}` is asked once. Point the folder at a repository and the whole team has the same steps. Production servers still ask before a command that changes things.
+
 ## Keys worth knowing
 
 | | macOS | Windows and Linux |
