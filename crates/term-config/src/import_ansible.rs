@@ -52,20 +52,83 @@ fn profile(host: &str, vars: &Vars, group: Option<&str>) -> Profile {
     p
 }
 
-/// `web[01:03].lan` to its three names; a name without a range is itself.
+/// `web[01:03].lan` to its three names, `db-[a:c]` and `n[01:10:4]` (every fourth) likewise;
+/// a name without a range is itself.
 fn expand(pattern: &str) -> Vec<String> {
     let parts = pattern.split_once('[').and_then(|(head, rest)| {
         let (range, tail) = rest.split_once(']')?;
-        let (from, to) = range.split_once(':')?;
-        let (first, last): (u32, u32) = (from.parse().ok()?, to.parse().ok()?);
-        let width = from.len();
-        (last >= first && last - first < MOST).then(|| {
-            (first..=last)
-                .map(|n| format!("{head}{n:0width$}{tail}"))
-                .collect::<Vec<_>>()
-        })
+        let mut numbers = range.split(':');
+        let (from, to) = (numbers.next()?, numbers.next()?);
+        let step: usize = numbers.next().map_or(Some(1), |s| s.parse().ok())?;
+        if step == 0 {
+            return None;
+        }
+        let names: Vec<String> = match (from.parse::<u32>(), to.parse::<u32>()) {
+            (Ok(first), Ok(last)) => {
+                let width = from.len();
+                (last >= first && last - first < MOST).then(|| {
+                    (first..=last)
+                        .step_by(step)
+                        .map(|n| format!("{n:0width$}"))
+                        .collect()
+                })?
+            }
+            _ => {
+                let letter = |s: &str| {
+                    let mut c = s.chars();
+                    c.next()
+                        .filter(|l| l.is_ascii_alphabetic() && c.next().is_none())
+                };
+                let (first, last) = (letter(from)?, letter(to)?);
+                (first <= last && first.is_ascii_lowercase() == last.is_ascii_lowercase())
+                    .then(|| (first..=last).step_by(step).map(String::from).collect())?
+            }
+        };
+        Some(
+            names
+                .iter()
+                .flat_map(|n| expand(&format!("{head}{n}{tail}")))
+                .take(MOST as usize)
+                .collect::<Vec<_>>(),
+        )
     });
     parts.unwrap_or_else(|| vec![pattern.to_string()])
+}
+
+/// `name:2200` is a name and its port. An address with more colons is left alone.
+fn with_port(pattern: &str) -> (&str, Option<&str>) {
+    let after = pattern.rfind(']').map_or(0, |i| i + 1);
+    match pattern[after..].split_once(':') {
+        Some((name, port)) if port.parse::<u16>().is_ok() && !pattern[..after].contains("::") => {
+            (&pattern[..after + name.len()], Some(port))
+        }
+        _ => (pattern, None),
+    }
+}
+
+/// How far below the top a group is: the settings of a group beat those of its parents.
+fn depth(group: &str, parents: &BTreeMap<String, Vec<String>>, limit: u8) -> u8 {
+    if limit == 0 {
+        return 0;
+    }
+    parents
+        .get(group)
+        .into_iter()
+        .flatten()
+        .map(|p| 1 + depth(p, parents, limit - 1))
+        .max()
+        .unwrap_or(0)
+}
+
+/// `group` and every group it is inside.
+fn lineage(group: &str, parents: &BTreeMap<String, Vec<String>>, found: &mut Vec<String>) {
+    if found.iter().any(|g| g == group) {
+        return;
+    }
+    found.push(group.to_string());
+    for parent in parents.get(group).into_iter().flatten() {
+        lineage(parent, parents, found);
+    }
 }
 
 /// The words of a host line; quotes keep spaces inside a value.
@@ -93,6 +156,7 @@ fn words(line: &str) -> Vec<String> {
 fn from_ini(text: &str) -> Option<Imported> {
     let mut hosts: Vec<(String, Vars, String)> = Vec::new();
     let mut group_vars: BTreeMap<String, Vars> = BTreeMap::new();
+    let mut parents: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let (mut group, mut kind) = (String::new(), String::new());
     let mut sections = 0;
     for line in text.lines().map(str::trim) {
@@ -114,7 +178,10 @@ fn from_ini(text: &str) -> Option<Imported> {
                     .or_default()
                     .insert(key.trim().to_string(), value.to_string());
             }
-            "children" => {}
+            "children" => parents
+                .entry(line.to_string())
+                .or_default()
+                .push(group.clone()),
             "" => {
                 let words = words(line);
                 let Some((first, rest)) = words.split_first() else {
@@ -129,7 +196,13 @@ fn from_ini(text: &str) -> Option<Imported> {
                 if vars.len() != rest.len() || first.contains('=') {
                     return None;
                 }
-                for host in expand(first) {
+                let (pattern, port) = with_port(first);
+                let mut vars = vars;
+                if let Some(port) = port {
+                    vars.entry("ansible_port".to_string())
+                        .or_insert_with(|| port.to_string());
+                }
+                for host in expand(pattern) {
                     hosts.push((host, vars.clone(), group.clone()));
                 }
             }
@@ -144,14 +217,25 @@ fn from_ini(text: &str) -> Option<Imported> {
     }
     let mut out = Imported::default();
     let mut seen = std::collections::BTreeSet::new();
-    for (host, own, group) in &hosts {
+    for (host, _, group) in &hosts {
         // A host listed in several groups is one server: the first group names it.
         if !seen.insert(host.clone()) {
             continue;
         }
+        // Every group it is listed in, with their parents; deeper ones are applied later.
+        let (mut within, mut listed) = (Vec::new(), Vars::new());
+        for (name, more, group) in &hosts {
+            if name == host {
+                lineage(group, &parents, &mut within);
+                listed.extend(more.clone());
+            }
+        }
+        within.sort_by_key(|g| (depth(g, &parents, 16), g.clone()));
         let mut vars = group_vars.get("all").cloned().unwrap_or_default();
-        vars.extend(group_vars.get(group).cloned().unwrap_or_default());
-        vars.extend(own.clone());
+        for group in &within {
+            vars.extend(group_vars.get(group).cloned().unwrap_or_default());
+        }
+        vars.extend(listed);
         let group = Some(group.as_str()).filter(|g| !g.is_empty());
         add(&mut out, host, profile(host, &vars, group));
     }
@@ -187,9 +271,13 @@ fn walk(
         .into_iter()
         .flatten()
     {
+        let (pattern, port) = with_port(host);
         let mut all = vars.clone();
+        if let Some(port) = port {
+            all.insert("ansible_port".to_string(), port.to_string());
+        }
         all.extend(scalars(Some(own)));
-        for one in expand(host) {
+        for one in expand(pattern) {
             if seen.insert(one.clone()) {
                 let p = profile(&one, &all, Some(name));
                 add(out, &one, p);
@@ -258,5 +346,23 @@ mod tests {
         assert!(!format!("{:?}", got.profiles).contains("hunter2"));
         assert!(from_inventory("config.yaml", "profiles: []\n").is_none());
         assert!(from_inventory("x.ini", "[core]\neditor = vim\n").is_none());
+    }
+
+    #[test]
+    fn ranges_ports_and_parent_groups_read_as_ansible_reads_them() {
+        let ini = "[web]\napp1\n[db]\ndb-[a:c].lan\nnode[01:10:4]\npg1:2200\n[web:vars]\nansible_user=deploy\n[prod:children]\nweb\ndb\n[prod:vars]\nansible_port=22022\nansible_user=prod\n";
+        let got = from_inventory("hosts.ini", ini).expect("an inventory");
+        let of = |name: &str| {
+            let p = &got.profiles[name];
+            (p.user.clone().unwrap_or_default(), p.port)
+        };
+        assert_eq!(of("app1"), ("deploy".to_string(), Some(22022)));
+        assert_eq!(of("db-b.lan"), ("prod".to_string(), Some(22022)));
+        assert_eq!(of("node09"), ("prod".to_string(), Some(22022)));
+        // The port beside a name beats that of its groups.
+        assert_eq!(of("pg1"), ("prod".to_string(), Some(2200)));
+        assert_eq!(got.profiles.len(), 8);
+        assert_eq!(expand("h[1:2][a:b]"), ["h1a", "h1b", "h2a", "h2b"]);
+        assert_eq!(with_port("fe80::1"), ("fe80::1", None));
     }
 }

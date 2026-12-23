@@ -185,27 +185,46 @@ mod tests {
         assert_eq!(netstat(windows), [(77, 3000)]);
     }
 
-    #[cfg(target_os = "linux")]
+    /// Not a test by itself: the program that the test below starts, so that there is one that
+    /// listens on every system.
+    #[test]
+    fn helper_listens() {
+        if std::env::var_os("TESSARUM_LISTEN").is_none() {
+            return;
+        }
+        let socket = std::net::TcpListener::bind("127.0.0.1:0").ok();
+        if let Some(address) = socket.as_ref().and_then(|s| s.local_addr().ok()) {
+            println!("\nport {}", address.port());
+            std::thread::sleep(std::time::Duration::from_secs(60));
+        }
+    }
+
     #[test]
     fn a_port_of_a_child_is_found() {
         use std::io::BufRead;
-        let script = "import socket,time; s=socket.socket(); s.bind(('127.0.0.1',0)); s.listen(); print(s.getsockname()[1], flush=True); time.sleep(30)";
-        let child = std::process::Command::new("python3")
-            .args(["-c", script])
-            .stdout(std::process::Stdio::piped())
-            .spawn();
-        // Not every machine has it.
+        let child = std::env::current_exe().and_then(|exe| {
+            std::process::Command::new(exe)
+                .args(["--exact", "listening::tests::helper_listens", "--nocapture"])
+                .env("TESSARUM_LISTEN", "1")
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+        });
+        assert!(child.is_ok(), "the test program starts");
         let Ok(mut child) = child else {
             return;
         };
-        let mut line = String::new();
-        if let Some(out) = child.stdout.take() {
-            let _ = std::io::BufReader::new(out).read_line(&mut line);
-        }
-        let port: Option<u16> = line.trim().parse().ok();
+        let port: Option<u16> = child.stdout.take().and_then(|out| {
+            std::io::BufReader::new(out)
+                .lines()
+                .map_while(Result::ok)
+                .find_map(|l| l.strip_prefix("port ")?.parse().ok())
+        });
         let found = listening_ports(&[std::process::id()]);
         let _ = child.kill();
         let _ = child.wait();
-        assert!(port.is_some_and(|p| found[0].contains(&p)), "{found:?}");
+        assert!(
+            port.is_some_and(|p| found[0].contains(&p)),
+            "{port:?} {found:?}"
+        );
     }
 }
