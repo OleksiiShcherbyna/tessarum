@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: OleksiiShcherbyna.Tessarum
+PackageVersion: 0.2.3
+PackageLocale: en-US
+Publisher: Oleksii Shcherbyna
+PackageName: Tessarum
+License: MIT
+LicenseUrl: https://github.com/OleksiiShcherbyna/tessarum/blob/main/LICENSE
+ShortDescription: A terminal with SSH, SFTP and coding agents.
+PackageUrl: https://github.com/OleksiiShcherbyna/tessarum
+Tags:
+  - terminal
+  - ssh
+  - sftp
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0
