@@ -415,7 +415,7 @@ impl Chat {
             tool(Icon::Trash, "New chat", Msg::Clear),
             tool(Icon::Close, "Close", Msg::Close),
         ]
-        .spacing(2)
+        .spacing(6)
         .align_y(iced::Center);
         let choice = self.backend.map(|backend| {
             row![

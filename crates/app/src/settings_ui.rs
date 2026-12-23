@@ -1026,6 +1026,10 @@ fn chat_options<'a>(
     ))
 }
 
+/// Between buttons that are choices of one thing: close enough to read as a set, far enough to
+/// read as separate buttons.
+const BETWEEN_CHOICES: f32 = 10.0;
+
 /// A category of the list of commands in the form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CategoryChoice {
@@ -1112,7 +1116,7 @@ fn quick_page<'a>(state: &'a State, config: &'a Config, fg: Color) -> Element<'a
                 tool(Icon::Pencil, "Rename", Msg::QcCatRename(group.id.clone())),
                 tool(Icon::Trash, "Delete", Msg::QcCatDelete(group.id.clone())),
             ]
-            .spacing(4)
+            .spacing(8)
             .align_y(iced::Center)
             .into(),
         };
@@ -1752,7 +1756,8 @@ fn profile_editor<'a>(
             .on_press(Msg::ProfileTab(advanced))
     };
     col = col.push(
-        container(row![tab("General", false), tab("Advanced", true)].spacing(6)).padding([8, 0]),
+        container(row![tab("General", false), tab("Advanced", true)].spacing(BETWEEN_CHOICES))
+            .padding([8, 0]),
     );
     let shown = if form.advanced {
         form.advanced_keys()
@@ -2435,9 +2440,9 @@ fn page_for<'a>(
                         seg("Always dark", "dark"),
                         seg("Always light", "light"),
                     ]
-                    .spacing(2),
+                    .spacing(BETWEEN_CHOICES),
                 ),
-                row![tab("Dark theme", false), tab("Light theme", true)].spacing(2),
+                row![tab("Dark theme", false), tab("Light theme", true)].spacing(BETWEEN_CHOICES),
                 row![
                     text(crate::i18n::tr("Current color scheme")).size(14),
                     text(current).size(14).color(muted(fg)),
