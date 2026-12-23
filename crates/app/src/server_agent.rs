@@ -233,7 +233,7 @@ impl App {
                 let Some(run) = self.server_agent.as_mut() else {
                     return Task::none();
                 };
-                run.waiting += 1;
+                run.waiting = super::ticket();
                 let n = run.waiting;
                 let send = wrapped(&command);
                 run.state = State::Running { command };
@@ -289,7 +289,7 @@ impl App {
             );
             return Task::none();
         };
-        run.waiting += 1;
+        run.waiting = super::ticket();
         let n = run.waiting;
         run.state = State::Thinking;
         let asked = prompt(&run.task, &run.steps);

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed: an AI answer that arrived after its question was cancelled could still be shown, or its command typed at the prompt. In the server agent, an answer about an earlier task could appear under a new one.
 - Fixed: with "Confirm before closing" on, a tab whose shell ended while the question was open shifted the others, and "Close" then closed a different tab.
 - Fixed: a link written right after Russian or other non-Latin text (`см:https://…`) did not open when clicked near its start.
 - Fixed: in the light look the text shown before a paste stood in a black box.

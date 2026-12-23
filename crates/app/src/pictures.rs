@@ -195,6 +195,7 @@ fn scenes() -> Vec<Scene> {
         }),
         ("ai-answer", |app, pane| {
             app.ai_answer = Some(crate::answer::Card {
+                ticket: 0,
                 pane,
                 title: None,
                 fix: true,

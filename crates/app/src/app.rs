@@ -321,7 +321,7 @@ enum Msg {
     Containers(std::collections::BTreeMap<String, term_config::Profile>),
     AskGo,
     /// The model answered: pane, a question (else a command), from the screen buttons, the text.
-    AskAnswer(PaneId, bool, bool, Result<String, String>),
+    AskAnswer(u64, PaneId, bool, bool, Result<String, String>),
     /// Types a suggested command at the prompt of a pane, without running it.
     AiType(PaneId, String),
     /// Copies text.
@@ -641,6 +641,15 @@ struct AskAi {
     question: bool,
     /// The text of the screen, sent along (explain and fix).
     screen: Option<String>,
+    /// Which request is being waited for.
+    ticket: u64,
+}
+
+/// A number no other request to a model or a server has had, so that an answer which arrives
+/// after its box was closed is not taken for the answer to a newer one.
+fn ticket() -> u64 {
+    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
 }
 
 struct Rename {
@@ -2758,8 +2767,15 @@ impl App {
                     );
                     return Task::none();
                 };
+                let ticket = ticket();
                 if let Some(a) = &mut self.ask_ai {
                     a.busy = true;
+                    a.ticket = ticket;
+                }
+                if let Some(card) = &mut self.ai_answer
+                    && from_screen
+                {
+                    card.ticket = ticket;
                 }
                 let machine = self.machine_of(pane);
                 return Task::perform(
@@ -2767,23 +2783,30 @@ impl App {
                         let machine = machine.await;
                         who.ask(question.into(), machine, prompt).await
                     },
-                    move |r| Msg::AskAnswer(pane, question, from_screen, r),
+                    move |r| Msg::AskAnswer(ticket, pane, question, from_screen, r),
                 );
             }
-            Msg::AskAnswer(pane, question, from_screen, result) => {
-                let asked = self.ask_ai.take().map(|a| a.text).unwrap_or_default();
+            Msg::AskAnswer(ticket, pane, question, from_screen, result) => {
+                // The box of another, newer question stays as it is.
+                let asked = self.ask_ai.take_if(|a| a.ticket == ticket).map(|a| a.text);
                 if from_screen {
                     // Into the card that is waiting; if it was closed meanwhile, the answer is dropped.
                     if let Some(card) = &mut self.ai_answer
                         && card.body.is_none()
+                        && card.ticket == ticket
                     {
                         card.body = Some(result);
                     }
                     return Task::none();
                 }
+                // Cancelled while it was on its way: nothing is shown or typed.
+                let Some(asked) = asked else {
+                    return Task::none();
+                };
                 match result {
                     Ok(text) if question => {
                         self.ai_answer = Some(crate::answer::Card {
+                            ticket: 0,
                             pane,
                             title: None,
                             fix: false,
@@ -4577,6 +4600,7 @@ impl App {
     fn open_ask(&mut self, question: bool) -> Task<Msg> {
         if let Some(pane) = self.workspace.active_pane() {
             self.ask_ai = Some(AskAi {
+                ticket: 0,
                 pane,
                 text: String::new(),
                 busy: false,
@@ -5471,6 +5495,7 @@ impl App {
         // A long talk keeps its latest part.
         let skip = seen.chars().count().saturating_sub(12_000);
         self.ask_ai = Some(AskAi {
+            ticket: 0,
             pane,
             text: typed,
             busy: false,
@@ -5523,6 +5548,7 @@ impl App {
         tracing::debug!(question, "asking the model about the screen");
         self.ai_follow = None;
         self.ask_ai = Some(AskAi {
+            ticket: 0,
             pane,
             text,
             busy: false,
@@ -5531,6 +5557,7 @@ impl App {
         });
         // The card is up at once, saying the model is thinking; the answer fills it.
         self.ai_answer = Some(crate::answer::Card {
+            ticket: 0,
             pane,
             title: None,
             fix: !question,
@@ -5664,6 +5691,7 @@ impl App {
             SETUP_FISH,
         );
         self.ai_answer = Some(crate::answer::Card {
+            ticket: 0,
             pane,
             title: Some("Command blocks"),
             fix: false,
@@ -9167,6 +9195,7 @@ pub(super) mod tests {
         app.profile_menu = true;
         app.tab_menu = Some(0);
         app.ai_answer = Some(crate::answer::Card {
+            ticket: 0,
             pane: 1,
             title: None,
             fix: false,
@@ -9553,6 +9582,24 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn an_answer_to_a_cancelled_question_is_not_taken_for_the_next_one() {
+        let (mut app, _) = App::boot();
+        app.paths = None;
+        let pane = app.workspace.active_pane().expect("pane");
+        app.ask_ai = Some(AskAi {
+            ticket: ticket(),
+            pane,
+            text: "newer".into(),
+            busy: true,
+            question: true,
+            screen: None,
+        });
+        let _ = app.update(Msg::AskAnswer(0, pane, true, false, Ok("late".into())));
+        assert!(app.ai_answer.is_none());
+        assert!(app.ask_ai.is_some_and(|a| a.text == "newer"));
+    }
+
+    #[test]
     fn a_tab_that_ends_while_the_question_is_open_does_not_move_it_to_another() {
         let (mut app, _) = App::boot();
         app.paths = None;
@@ -9675,6 +9722,7 @@ pub(super) mod tests {
             && let Some(id) = app.workspace.active_pane()
         {
             app.ai_answer = Some(crate::answer::Card {
+                ticket: 0,
                 pane: id,
                 title: None,
                 fix: false,

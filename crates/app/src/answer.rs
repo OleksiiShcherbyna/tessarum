@@ -21,6 +21,8 @@ pub struct Card {
     pub body: Option<Result<String, String>>,
     /// What was asked about, for a question that follows the answer.
     pub context: String,
+    /// The request whose answer this card waits for.
+    pub ticket: u64,
 }
 
 /// One piece of an answer.
