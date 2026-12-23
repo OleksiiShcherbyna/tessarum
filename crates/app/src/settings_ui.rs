@@ -1308,7 +1308,9 @@ pub fn view<'a>(
     let content = content
         .push(container(page).padding(iced::Padding::ZERO.top(18)))
         .max_width(720);
-    let body: Element<'a, Msg> = if state.section == Section::ConfigFile {
+    // The config file page gives its height to the editor. In a narrow window the buttons under
+    // it take most of that, so there the page scrolls and the editor has a height of its own.
+    let body: Element<'a, Msg> = if state.section == Section::ConfigFile && !narrow() {
         content.height(Fill).into()
     } else {
         crate::tokens::vscroll(content).width(Fill).into()
@@ -2907,7 +2909,12 @@ fn page_for<'a>(
             col.into()
         }
         Section::ConfigFile => {
-            let mut col = Column::new().spacing(10).height(Fill).push(
+            let (page, editor) = if narrow() {
+                (Length::Shrink, Length::Fixed(240.0))
+            } else {
+                (Length::Fill, Length::Fill)
+            };
+            let mut col = Column::new().spacing(10).height(page).push(
                 text(crate::i18n::tr("The raw settings file. Save checks it first; mistakes are shown here and nothing is overwritten."))
                     .size(12)
                     .color(muted(fg)),
@@ -2917,7 +2924,7 @@ fn page_for<'a>(
                     .on_action(Msg::Edit)
                     .font(Font::MONOSPACE)
                     .size(13)
-                    .height(Fill),
+                    .height(editor),
             );
             if let Some(e) = &state.raw_error {
                 col = col.push(
