@@ -1,8 +1,9 @@
-//! Which server keys to trust. Strict: an unknown host is asked about, a changed key is refused.
+//! Which server keys to trust. Strict: an unknown host is asked about, a changed key is refused,
+//! and a key of a type not seen for a known host is asked about with a warning.
 
 use std::path::PathBuf;
 
-use russh::keys::{Certificate, HashAlg, PublicKey, known_hosts};
+use russh::keys::{Algorithm, Certificate, HashAlg, PublicKey, known_hosts};
 
 /// What the stores say about a server key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,6 +14,9 @@ pub enum Verdict {
     Unknown,
     /// Seen before with a different key: possibly an attack.
     Changed,
+    /// Seen before, but only with keys of other types than this one. A server that has added a
+    /// key looks like this, and so does someone in between who wants to avoid `Changed`.
+    OtherType,
 }
 
 /// Tessarum's own list of trusted servers, plus the user's OpenSSH list read-only.
@@ -49,9 +53,22 @@ impl HostStore {
         }
         if known {
             Verdict::Known
-        } else {
+        } else if self.recorded(host, port).is_empty() {
             Verdict::Unknown
+        } else {
+            Verdict::OtherType
         }
+    }
+
+    /// The types of the keys remembered for a host, so that the server can be asked for one of
+    /// them first.
+    pub fn recorded(&self, host: &str, port: u16) -> Vec<Algorithm> {
+        std::iter::once(&self.ours)
+            .chain(self.openssh.iter())
+            .filter_map(|path| known_hosts::known_host_keys_path(host, port, path).ok())
+            .flatten()
+            .map(|(_, key)| key.algorithm())
+            .collect()
     }
 
     /// Remembers a key the user accepted.
@@ -220,6 +237,27 @@ mod tests {
         // Another host or port is a different server.
         assert_eq!(store.verdict("example.org", 2222, &a), Verdict::Unknown);
         assert_eq!(store.verdict("other.org", 22, &a), Verdict::Unknown);
+    }
+
+    #[test]
+    fn a_key_of_another_type_for_a_known_host_is_not_just_a_new_host() {
+        let dir = tempfile::tempdir().expect("dir");
+        let store = HostStore::new(dir.path().join("known_hosts"), None);
+        let ecdsa = PrivateKey::random(
+            &mut rand::rng(),
+            Algorithm::Ecdsa {
+                curve: russh::keys::EcdsaCurve::NistP256,
+            },
+        )
+        .expect("key")
+        .public_key()
+        .clone();
+        store.learn("box", 22, &key()).expect("learn");
+        assert_eq!(store.verdict("box", 22, &ecdsa), Verdict::OtherType);
+        assert_eq!(store.recorded("box", 22), [Algorithm::Ed25519]);
+        // Once accepted, both are the server's own.
+        store.learn("box", 22, &ecdsa).expect("learn");
+        assert_eq!(store.verdict("box", 22, &ecdsa), Verdict::Known);
     }
 
     #[test]

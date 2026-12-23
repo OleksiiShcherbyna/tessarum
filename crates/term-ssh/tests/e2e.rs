@@ -303,6 +303,10 @@ fn start_server(key: PrivateKey) -> u16 {
 }
 
 fn start_server_with(key: PrivateKey, certificates: Vec<russh::keys::Certificate>) -> u16 {
+    start_server_keys(vec![key], certificates)
+}
+
+fn start_server_keys(keys: Vec<PrivateKey>, certificates: Vec<russh::keys::Certificate>) -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
     listener.set_nonblocking(true).expect("nonblocking");
     let port = listener.local_addr().expect("addr").port();
@@ -314,7 +318,7 @@ fn start_server_with(key: PrivateKey, certificates: Vec<russh::keys::Certificate
         rt.block_on(async move {
             let listener = tokio::net::TcpListener::from_std(listener).expect("listener");
             let config = Arc::new(server::Config {
-                keys: vec![key],
+                keys,
                 certificates,
                 auth_rejection_time: Duration::from_millis(1),
                 auth_rejection_time_initial: Some(Duration::ZERO),
@@ -470,6 +474,42 @@ fn new_host_password_and_data_then_the_host_is_remembered_and_a_changed_key_refu
     let s3 = open(port_changed, "ann", &store2);
     s3.wait_for("HAS CHANGED");
     assert!(!s3.text().contains("password:"));
+}
+
+fn ecdsa_key() -> PrivateKey {
+    let curve = russh::keys::EcdsaCurve::NistP256;
+    PrivateKey::random(&mut rand::rng(), Algorithm::Ecdsa { curve }).expect("key")
+}
+
+#[test]
+fn a_known_host_with_a_key_of_another_type_is_warned_about() {
+    let dir = tempfile::tempdir().expect("dir");
+    let store = HostStore::new(dir.path().join("known_hosts"), None);
+    let port = start_server(ecdsa_key());
+    store
+        .learn("127.0.0.1", port, host_key().public_key())
+        .expect("learn");
+    let s = open(port, "ann", &store);
+    s.wait_for("KEY OF ANOTHER TYPE");
+    s.type_line("no");
+    s.wait_for("Cannot connect");
+    assert!(!s.text().contains("password:"), "{}", s.text());
+}
+
+#[test]
+fn a_server_with_several_keys_is_asked_for_the_remembered_type() {
+    let dir = tempfile::tempdir().expect("dir");
+    let store = HostStore::new(dir.path().join("known_hosts"), None);
+    let remembered = ecdsa_key();
+    let port = start_server_keys(vec![host_key(), remembered.clone()], Vec::new());
+    store
+        .learn("127.0.0.1", port, remembered.public_key())
+        .expect("learn");
+    // Ed25519 is preferred otherwise, and would be a key of another type.
+    let s = open(port, "ann", &store);
+    s.wait_for("password:");
+    assert!(!s.text().contains("Continue connecting"), "{}", s.text());
+    s.t.close();
 }
 
 #[test]

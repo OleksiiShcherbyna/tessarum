@@ -321,11 +321,20 @@ impl Handler for Client {
                 ));
                 Ok(false)
             }
-            Verdict::Unknown => {
-                let label = format!(
-                    "The authenticity of host {}:{} cannot be established.\nKey fingerprint: {fp}\nContinue connecting (yes/no)? ",
-                    self.host, self.port
-                );
+            verdict @ (Verdict::Unknown | Verdict::OtherType) => {
+                let label = if verdict == Verdict::OtherType {
+                    format!(
+                        "WARNING: {}:{} IS KNOWN, BUT WITH A KEY OF ANOTHER TYPE.\nThe server may have added a key, or someone may be intercepting the connection.\nNew {} fingerprint: {fp}\nContinue only if you can check it. Continue connecting (yes/no)? ",
+                        self.host,
+                        self.port,
+                        key.algorithm()
+                    )
+                } else {
+                    format!(
+                        "The authenticity of host {}:{} cannot be established.\nKey fingerprint: {fp}\nContinue connecting (yes/no)? ",
+                        self.host, self.port
+                    )
+                };
                 let accepted = loop {
                     match self.io.ask(&label, true).await {
                         Some(a) if a.trim().eq_ignore_ascii_case("yes") => break true,
@@ -1000,13 +1009,25 @@ type Opened = (
 );
 
 /// How connections are made. With `certificates`, the server is asked to prove itself with one.
-fn client_config(certificates: bool) -> client::Config {
+/// Keys of the `recorded` types are asked for before others, so that a server with several is
+/// recognised by the one that is remembered.
+fn client_config(certificates: bool, recorded: &[russh::keys::Algorithm]) -> client::Config {
     use russh::keys::{Algorithm, EcdsaCurve, HashAlg};
     let mut config = client::Config {
         inactivity_timeout: None,
         keepalive_interval: Some(Duration::from_secs(30)),
         ..client::Config::default()
     };
+    if !recorded.is_empty() {
+        let mut keys = config.preferred.key.to_vec();
+        // Stable: the order within each half stays. The hash of RSA is not part of the type.
+        keys.sort_by_key(|a| {
+            !recorded
+                .iter()
+                .any(|r| r == a || matches!((r, a), (Algorithm::Rsa { .. }, Algorithm::Rsa { .. })))
+        });
+        config.preferred.key = keys.into();
+    }
     if certificates {
         config.preferred.host_key_certificates = vec![
             Algorithm::Ed25519,
@@ -1042,12 +1063,12 @@ fn open_session<'a>(
     Box::pin(async move {
         let authorities = store.authorities(&target.host, target.port);
         // Certificates are asked for only where an authority is trusted for the host.
-        let config = if authorities.is_empty() {
+        let recorded = store.recorded(&target.host, target.port);
+        let own = if authorities.is_empty() && recorded.is_empty() {
             Arc::clone(config)
         } else {
-            Arc::new(client_config(true))
+            Arc::new(client_config(!authorities.is_empty(), &recorded))
         };
-        let config = &config;
         let handler = Client {
             authorities,
             io: Arc::clone(io),
@@ -1090,7 +1111,7 @@ fn open_session<'a>(
                 })?;
             let session = tokio::time::timeout(
                 CONNECT_TIMEOUT,
-                client::connect_stream(Arc::clone(config), channel.into_stream(), handler),
+                client::connect_stream(Arc::clone(&own), channel.into_stream(), handler),
             )
             .await
             .map_err(|_| format!("Timed out connecting to {}:{}", target.host, target.port))?
@@ -1101,7 +1122,7 @@ fn open_session<'a>(
             let session = tokio::time::timeout(
                 CONNECT_TIMEOUT,
                 client::connect(
-                    Arc::clone(config),
+                    Arc::clone(&own),
                     (target.host.as_str(), target.port),
                     handler,
                 ),
@@ -1171,7 +1192,7 @@ async fn run(
         "Connecting to {}:{} ...",
         target.host, target.port
     ));
-    let config = Arc::new(client_config(false));
+    let config = Arc::new(client_config(false, &[]));
     // Held for as long as the connection lives: the tunnel runs through these.
     let (session, _jumps, x11) = open_session(&io, &target, &store, &config).await?;
 

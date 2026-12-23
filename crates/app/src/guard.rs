@@ -20,9 +20,18 @@ pub fn dangerous(line: &str) -> bool {
         let flag = |w: &str, letters: &[char]| {
             w.starts_with('-') && !w.starts_with("--") && w.contains(letters)
         };
-        ["reboot", "shutdown", "poweroff", "halt"]
-            .iter()
-            .any(|w| has(w))
+        [
+            "reboot", "shutdown", "poweroff", "halt", "userdel", "deluser", "groupdel", "wipefs",
+            "shred", "kill", "pkill", "killall",
+        ]
+        .iter()
+        .any(|w| has(w))
+            || after("find", &|w| w == "-delete")
+            || ["apt", "apt-get", "dnf", "yum"]
+                .iter()
+                .any(|p| after(p, &|w| matches!(w, "remove" | "purge" | "autoremove")))
+            || after("ufw", &|w| w == "disable")
+            || after("crontab", &|w| w == "-r")
             || words.iter().any(|w| w.starts_with("mkfs"))
             || after("rm", &|w| flag(w, &['r', 'f']) || w == "--recursive")
             || after("dd", &|w| w.starts_with("of="))
@@ -57,6 +66,12 @@ mod tests {
             "dd if=/dev/zero of=/dev/sda",
             "git push --force",
             "mkfs.ext4 /dev/vdb",
+            "sudo userdel -r bob",
+            "find /var/log -name '*.gz' -delete",
+            "apt-get purge nginx",
+            "kill -9 812",
+            "sudo ufw disable",
+            "crontab -r",
         ] {
             assert!(dangerous(line), "{line}");
         }

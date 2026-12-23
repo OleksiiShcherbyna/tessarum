@@ -39,6 +39,26 @@ static RULES: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
             r#"(?i)(?P<k>[A-Za-z0-9_\-]*(?:password|passwd|passphrase|secret|token|api[_\-]?key|access[_\-]?key|private[_\-]?key)[A-Za-z0-9_\-]*["']?[ \t]*[=:][ \t]*)(?:"[^"\n]*"|'[^'\n]*'|[^\s"',;]+)"#,
             "${k}[hidden]",
         ),
+        // Shorter names of the same: `DB_PASS=…`, `MYSQL_PWD=…`, `pass: …`. Not `PWD`, which
+        // is the current folder.
+        (
+            r#"(?i)(?P<k>(?:\b[A-Za-z0-9_\-]*[_\-](?:pass|pwd)|\bpass|\brediscli_auth)["']?[ \t]*[=:][ \t]*)(?:"[^"\n]*"|'[^'\n]*'|[^\s"',;]+)"#,
+            "${k}[hidden]",
+        ),
+        // Redis settings, and the programs that take a password right after an option.
+        (
+            r"(?i)(?P<k>\b(?:requirepass|masterauth)[ \t]+|\bsshpass[ \t]+-p[ \t]*)\S+",
+            "${k}[hidden]",
+        ),
+        (
+            r"(?P<k>\b(?:mysql|mysqldump|mariadb|mariadb-dump)\b[^\n|;&]*?[ \t]-p)[^\s\-]\S*",
+            "${k}[hidden]",
+        ),
+        // Password hashes, as in `/etc/shadow` and `.htpasswd`.
+        (
+            r#"\$(?:1|2[abxy]|5|6|7|y|gy|apr1|argon2(?:id|i|d))\$[^\s:'"]{8,}"#,
+            "[hidden]",
+        ),
         // `--password …`, `--token …`.
         (
             r#"(?i)(?P<k>--(?:password|passwd|token|secret|api-key)[ \t]+)(?:"[^"\n]*"|'[^'\n]*'|\S+)"#,
@@ -68,7 +88,7 @@ mod tests {
 
     #[test]
     fn every_rule_compiles() {
-        assert_eq!(RULES.len(), 7);
+        assert_eq!(RULES.len(), 11);
     }
 
     #[test]
@@ -98,6 +118,34 @@ mod tests {
         );
         let plain = "error: port 8080 is in use (exit code 1)\n$ git log --oneline";
         assert_eq!(redact(plain), plain);
+    }
+
+    #[test]
+    fn short_names_hashes_and_options_are_hidden_too() {
+        for (text, secret) in [
+            ("DB_PASS=hunter2", "hunter2"),
+            ("\"MYSQL_PWD=hunter2\",", "hunter2"),
+            ("  pass: hunter2", "hunter2"),
+            ("requirepass hunter2", "hunter2"),
+            ("sshpass -p hunter2 ssh box", "hunter2"),
+            ("mysqldump -u root -phunter2 shop", "hunter2"),
+            (
+                "root:$6$saltsalt$AbCdEfGhIjKlMnOp:19000:0:::",
+                "AbCdEfGhIjKlMnOp",
+            ),
+        ] {
+            let out = redact(text);
+            assert!(!out.contains(secret), "{out}");
+        }
+        for plain in [
+            "PWD=/var/www",
+            "OLDPWD=/tmp",
+            "tests passed: 12",
+            "bypass=1",
+            "mysql -u root -p shop",
+        ] {
+            assert_eq!(redact(plain), plain);
+        }
     }
 
     #[test]
