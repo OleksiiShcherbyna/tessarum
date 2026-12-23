@@ -45,8 +45,11 @@ if ($p.HasExited) { 'ok: closes' } else { 'FAILED: the window did not close'; $s
 # Closed as soon as the window is there, while the start's background work may still run.
 $p = Start-Process $app -ArgumentList '--fresh' -PassThru
 for ($i = 0; $i -lt 200 -and $p.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 50; $p.Refresh() }
+# A moment for the window to start listening; a close sent before that is lost.
+Start-Sleep -Milliseconds 700; $p.Refresh()
+"window $($p.MainWindowHandle) '$($p.MainWindowTitle)'"
 $watch = [System.Diagnostics.Stopwatch]::StartNew()
-$null = $p.CloseMainWindow()
+"close sent: $($p.CloseMainWindow())"
 $gone = $p.WaitForExit(10000)
 $ms = $watch.ElapsedMilliseconds
 if ($gone -and $ms -lt 1500) { "ok: closes at once ($ms ms)" } else { "FAILED: closing took $ms ms"; $script:fail = 1; if (-not $gone) { $p.Kill() } }

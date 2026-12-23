@@ -18,6 +18,13 @@ const PUBLIC_KEY: [u8; 32] = [
 /// No file of a release is anywhere near this.
 const LIMIT: u64 = 200 * 1024 * 1024;
 
+/// How long each of the small files that describe a release may take: a person who pressed the
+/// button is waiting for the answer.
+const ASK: Duration = Duration::from_secs(20);
+
+/// The release itself is large and may be on a slow line.
+const FETCH: Duration = Duration::from_secs(600);
+
 /// A newer version whose description is signed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
@@ -37,9 +44,11 @@ pub fn platform() -> String {
 }
 
 fn download(url: &str, limit: u64) -> Result<Vec<u8>, Error> {
+    let wait = if limit < LIMIT { ASK } else { FETCH };
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .https_only(true)
-        .timeout_global(Some(Duration::from_secs(600)))
+        .timeout_connect(Some(Duration::from_secs(10)))
+        .timeout_global(Some(wait))
         .build()
         .into();
     let network = |e: ureq::Error| Error::Network(e.to_string());

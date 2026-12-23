@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed: "Check for updates" no longer waits up to ten minutes when the releases page does not answer; it says so after about 20 seconds.
 - Fixed: the window closes at once. It used to stay on the screen until the background work (the search for containers and pods, the check for updates, file transfers) had ended.
 
 ## 0.3.0 (2026-12-23)
