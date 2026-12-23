@@ -170,6 +170,10 @@ pub enum Msg {
     New,
     Edit,
     Reload,
+    /// Ask before removing a file.
+    Delete(PathBuf),
+    Confirmed,
+    Keep,
 }
 
 /// What the window has to do for the panel.
@@ -192,6 +196,8 @@ pub struct Runbooks {
     pub files: Vec<PathBuf>,
     pub current: Option<Doc>,
     pub message: Option<String>,
+    /// The file asked about before it is removed.
+    pub removing: Option<PathBuf>,
     /// The keyboard is the panel's, not the terminal's.
     pub focused: bool,
 }
@@ -242,7 +248,26 @@ impl Runbooks {
                     self.load(path);
                 }
             }
-            Msg::Back => self.current = None,
+            Msg::Back => (self.current, self.removing) = (None, None),
+            Msg::Delete(path) => self.removing = Some(path),
+            Msg::Keep => self.removing = None,
+            Msg::Confirmed => {
+                let path = self.removing.take()?;
+                // Only a file of the list is removed.
+                if !self.files.contains(&path)
+                    && self.current.as_ref().is_none_or(|d| d.path != path)
+                {
+                    return None;
+                }
+                if let Err(e) = std::fs::remove_file(&path) {
+                    self.message = Some(e.to_string());
+                    return None;
+                }
+                if self.current.as_ref().is_some_and(|d| d.path == path) {
+                    self.current = None;
+                }
+                return Some(Action::Reload);
+            }
             Msg::Value(i, value) => {
                 if let Some(v) = self.current.as_mut().and_then(|d| d.values.get_mut(i)) {
                     *v = value;
@@ -282,7 +307,8 @@ impl Runbooks {
                 .push(tool(Icon::ArrowUp, "All runbooks", Msg::Back))
                 .push(text(doc.title.as_str()).size(14).width(Fill))
                 .push(tool(Icon::Refresh, "Read again", Msg::Reload))
-                .push(tool(Icon::Pencil, "Edit", Msg::Edit));
+                .push(tool(Icon::Pencil, "Edit", Msg::Edit))
+                .push(tool(Icon::Trash, "Delete", Msg::Delete(doc.path.clone())));
         } else {
             head = head
                 .push(text(crate::i18n::tr("Runbooks")).size(14).width(Fill))
@@ -292,19 +318,47 @@ impl Runbooks {
         head = head.push(tool(Icon::Close, "Close", Msg::Close));
 
         let mut body = Column::new().spacing(8).width(Fill);
+        if let Some(path) = &self.removing {
+            body = body.push(
+                column![
+                    text(crate::i18n::trf(
+                        "Delete the file `{}`? This cannot be undone.",
+                        &[&title_of(path)]
+                    ))
+                    .size(12),
+                    row![
+                        button(text(crate::i18n::tr("Delete")).size(12))
+                            .padding([3, 10])
+                            .style(kit::secondary)
+                            .on_press(Msg::Confirmed),
+                        button(text(crate::i18n::tr("Cancel")).size(12))
+                            .padding([3, 10])
+                            .style(kit::ghost)
+                            .on_press(Msg::Keep),
+                    ]
+                    .spacing(8),
+                ]
+                .spacing(6),
+            );
+        }
         match &self.current {
             None => {
                 for (i, path) in self.files.iter().enumerate() {
                     body = body.push(
-                        button(
-                            row![icon(Icon::Book, 13.0), text(title_of(path)).size(13)]
-                                .spacing(8)
-                                .align_y(iced::Center),
-                        )
-                        .width(Fill)
-                        .padding([6, 8])
-                        .style(kit::ghost)
-                        .on_press(Msg::Pick(i)),
+                        row![
+                            button(
+                                row![icon(Icon::Book, 13.0), text(title_of(path)).size(13)]
+                                    .spacing(8)
+                                    .align_y(iced::Center),
+                            )
+                            .width(Fill)
+                            .padding([6, 8])
+                            .style(kit::ghost)
+                            .on_press(Msg::Pick(i)),
+                            tool(Icon::Trash, "Delete", Msg::Delete(path.clone())),
+                        ]
+                        .spacing(4)
+                        .align_y(iced::Center),
                     );
                 }
                 if self.files.is_empty() {
@@ -354,10 +408,19 @@ impl Runbooks {
                 .spacing(10)
                 .height(Fill),
         )
-        .padding(10)
+        .padding(12)
         .width(Fill)
         .height(Fill)
-        .style(crate::answer::glass_panel)
+        // A side panel like the chat: square, from edge to edge.
+        .style(move |_| container::Style {
+            background: Some(Background::Color(tk.surface_1)),
+            border: Border {
+                color: tk.border_default,
+                width: 1.0,
+                radius: 0.0.into(),
+            },
+            ..container::Style::default()
+        })
         .into()
     }
 }
@@ -456,5 +519,20 @@ mod tests {
         books.read(dir.path());
         let doc = books.current.as_ref().expect("open");
         assert_eq!(doc.values, ["nginx"]);
+    }
+
+    #[test]
+    fn a_runbook_is_removed_only_after_a_yes() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = new_file(dir.path()).expect("write");
+        let mut books = Runbooks::default();
+        books.read(dir.path());
+        books.update(Msg::Delete(path.clone()));
+        books.update(Msg::Keep);
+        assert_eq!(books.update(Msg::Confirmed), None);
+        assert!(path.exists());
+        books.update(Msg::Delete(path.clone()));
+        assert_eq!(books.update(Msg::Confirmed), Some(Action::Reload));
+        assert!(!path.exists());
     }
 }

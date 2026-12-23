@@ -55,6 +55,11 @@ pub fn current() -> Lang {
 /// `(English, Russian, Ukrainian)`.
 const TABLE: &[(&str, &str, &str)] = &[
     (
+        "Delete the file `{}`? This cannot be undone.",
+        "Удалить файл `{}`? Это нельзя отменить.",
+        "Видалити файл `{}`? Це не можна скасувати.",
+    ),
+    (
         "Branch and ports on agent tabs",
         "Ветка и порты на вкладках агентов",
         "Гілка й порти на вкладках агентів",

@@ -326,6 +326,11 @@ fn scenes() -> Vec<Scene> {
         ("agent-tab", |app, pane| {
             app.agent_facts.insert(pane, "feature/login  :3000".into());
         }),
+        ("runbook-list", |app, _| {
+            app.runbooks.open = true;
+            app.runbooks.files = vec!["deploy.md".into(), "web-server.md".into()];
+            app.runbooks.removing = Some("deploy.md".into());
+        }),
         ("ports", |app, pane| {
             app.ports.insert(pane, ports_panel::Panel::default());
         }),
