@@ -116,6 +116,9 @@ pub struct TerminalView<'a> {
 pub struct State {
     modifiers: Modifiers,
     dragging: bool,
+    /// What the pointer has selected so far. A quick click or tap is released before the widget
+    /// is built again, so `self.selection` cannot be asked then.
+    selected: Option<Selection>,
     last_grid: Option<(u16, u16)>,
     last_click: Option<(Instant, (i32, usize), u8)>,
     pressed_button: Option<MouseButton>,
@@ -334,13 +337,14 @@ impl Program<Message> for TerminalView<'_> {
                     head: self.expand(mode, at, true),
                     mode,
                 };
+                state.selected = Some(sel);
                 Some(Action::publish(Message::Select(Some(sel))).and_capture())
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 let pos = cursor.position_in(bounds)?;
                 let (row, col) = self.cell_at(pos);
                 if state.dragging {
-                    let sel = self.selection?;
+                    let sel = state.selected?;
                     let at = self.point_of(row, col);
                     let (anchor, head) = if at >= sel.anchor {
                         (
@@ -353,14 +357,13 @@ impl Program<Message> for TerminalView<'_> {
                             self.expand(sel.mode, at, false),
                         )
                     };
-                    return Some(
-                        Action::publish(Message::Select(Some(Selection {
-                            anchor,
-                            head,
-                            ..sel
-                        })))
-                        .and_capture(),
-                    );
+                    let sel = Selection {
+                        anchor,
+                        head,
+                        ..sel
+                    };
+                    state.selected = Some(sel);
+                    return Some(Action::publish(Message::Select(Some(sel))).and_capture());
                 }
                 None
             }
@@ -375,12 +378,13 @@ impl Program<Message> for TerminalView<'_> {
                 }
                 if state.dragging && button == MouseButton::Left {
                     state.dragging = false;
-                    if self.selection.is_some_and(|s| s.is_empty()) {
-                        return Some(Action::publish(Message::Select(None)));
-                    }
-                    if self.selection.is_some() {
-                        return Some(Action::publish(Message::SelectionDone));
-                    }
+                    return state.selected.take().map(|s| {
+                        Action::publish(if s.is_empty() {
+                            Message::Select(None)
+                        } else {
+                            Message::SelectionDone
+                        })
+                    });
                 }
                 None
             }
