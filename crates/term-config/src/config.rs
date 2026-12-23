@@ -510,6 +510,14 @@ pub struct Features {
     pub read_aloud: bool,
     /// The AI chat on the right and its button.
     pub chat: bool,
+    /// Offer to explain a command that failed (needs command blocks).
+    pub explain_failed: bool,
+    /// Record every session on a server marked as production.
+    pub record_production: bool,
+    /// Ask before a dangerous `kubectl` or `helm` command when the context looks like production.
+    pub kube_guard: bool,
+    /// Ask a server which tools it has when its commands menu is opened.
+    pub server_tools: bool,
 }
 
 impl Default for Features {
@@ -524,13 +532,17 @@ impl Default for Features {
             mcp: false,
             read_aloud: false,
             chat: true,
+            explain_failed: true,
+            record_production: false,
+            kube_guard: true,
+            server_tools: true,
         }
     }
 }
 
 impl Features {
     /// The ids of the switches, in the order the settings list them.
-    pub const IDS: [&'static str; 9] = [
+    pub const IDS: [&'static str; 13] = [
         "chat",
         "confirm_close",
         "keep_scrollback",
@@ -540,6 +552,10 @@ impl Features {
         "backups",
         "mcp",
         "read_aloud",
+        "explain_failed",
+        "record_production",
+        "kube_guard",
+        "server_tools",
     ];
 
     /// Whether the feature with this id is on. An unknown id is off.
@@ -554,6 +570,10 @@ impl Features {
             "mcp" => self.mcp,
             "read_aloud" => self.read_aloud,
             "chat" => self.chat,
+            "explain_failed" => self.explain_failed,
+            "record_production" => self.record_production,
+            "kube_guard" => self.kube_guard,
+            "server_tools" => self.server_tools,
             _ => false,
         }
     }
@@ -570,6 +590,10 @@ impl Features {
             "mcp" => self.mcp = on,
             "read_aloud" => self.read_aloud = on,
             "chat" => self.chat = on,
+            "explain_failed" => self.explain_failed = on,
+            "record_production" => self.record_production = on,
+            "kube_guard" => self.kube_guard = on,
+            "server_tools" => self.server_tools = on,
             _ => {}
         }
     }

@@ -2680,6 +2680,62 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Он остаётся после перезапуска в личном файле на этом компьютере. «Новый чат» удаляет его.",
         "Вона лишається після перезапуску в особистому файлі на цьому комп’ютері. «Новий чат» видаляє її.",
     ),
+    ("Search commands", "Поиск команды", "Пошук команди"),
+    (
+        "Nothing matches.",
+        "Ничего не найдено.",
+        "Нічого не знайдено.",
+    ),
+    (
+        "Code {}: what went wrong?",
+        "Код {}: что пошло не так?",
+        "Код {}: що пішло не так?",
+    ),
+    (
+        "Explain failed commands",
+        "Объяснять упавшие команды",
+        "Пояснювати невдалі команди",
+    ),
+    (
+        "When a command ends with an error, a button to ask what went wrong appears. Needs command blocks. Nothing is sent until you press it.",
+        "Когда команда кончается ошибкой, появляется кнопка «что пошло не так». Нужны блоки команд. До нажатия ничего не отправляется.",
+        "Коли команда завершується помилкою, з’являється кнопка «що пішло не так». Потрібні блоки команд. До натискання нічого не надсилається.",
+    ),
+    (
+        "Ask before dangerous Kubernetes commands",
+        "Спрашивать перед опасными командами Kubernetes",
+        "Питати перед небезпечними командами Kubernetes",
+    ),
+    (
+        "In a local terminal too, when the current context looks like production (prod, prd, live).",
+        "И в локальном терминале, когда текущий контекст похож на боевой (prod, prd, live).",
+        "І в локальному терміналі, коли поточний контекст схожий на бойовий (prod, prd, live).",
+    ),
+    (
+        "Record production sessions",
+        "Записывать боевые сессии",
+        "Записувати бойові сесії",
+    ),
+    (
+        "What a server marked as production prints is written to the recordings folder. What you type is not.",
+        "То, что выводит боевой сервер, пишется в папку recordings. То, что вы вводите, не пишется.",
+        "Те, що виводить бойовий сервер, пишеться в теку recordings. Те, що ви вводите, не пишеться.",
+    ),
+    (
+        "Commands that fit the server",
+        "Команды под сервер",
+        "Команди під сервер",
+    ),
+    (
+        "Opening the Commands menu asks the server which tools it has, and shows their categories first.",
+        "При открытии меню «Команды» сервер спрашивается, какие инструменты на нём есть; их категории идут первыми.",
+        "Під час відкриття меню «Команди» сервер запитується, які інструменти на ньому є; їхні категорії йдуть першими.",
+    ),
+    (
+        "This Kubernetes context looks like production, and the command deletes or drains something.",
+        "Этот контекст Kubernetes похож на боевой, а команда удаляет или выселяет что-то.",
+        "Цей контекст Kubernetes схожий на бойовий, а команда видаляє або виселяє щось.",
+    ),
 ];
 
 /// The text for `english` in the language in use.

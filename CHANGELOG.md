@@ -7,6 +7,8 @@
 - The Commands menu is sorted into categories that fold: Kubernetes, Docker, Linux, Ansible, AWS, Azure, Google Cloud, Git, with ready commands that only look, Your own commands join them by their program or by the category you pick. Categories can be added, renamed, removed and brought back, and every command, ready ones too, changed or removed in the settings. A press anywhere else closes the menu.
 - The chat writes its answer as it comes and can be stopped; the selected text or the output of the last command can be attached (secrets hidden); the conversation is kept for the next launch.
 - Fixed: Claude Code started by the app still had the connectors of your account as tools; they are now switched off.
+- The Commands menu has a search, and on a server shows first the categories it has programs for.
+- A failed command offers to explain what went wrong; dangerous kubectl and helm commands in a production context ask first; sessions on production servers can be recorded by themselves.
 - AI chat in a panel on the right (the button beside the settings, or "AI chat" in the command palette). Pick who answers, a signed-in Claude Code or Codex or a provider whose API key you stored, and the model. Only what you type there is sent; a command in an answer can be copied or typed at your prompt, never run by itself.
 - The menu of quick commands is as wide as what is in it, and a long list goes in two columns.
 - Resting the pointer on a button with only a picture now says what it is: the buttons above a pane (with a line on what each does), the tab bar, search, the list of servers and the delete buttons.

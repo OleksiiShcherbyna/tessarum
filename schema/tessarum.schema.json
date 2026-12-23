@@ -64,11 +64,15 @@
         "backups": false,
         "chat": true,
         "confirm_close": false,
+        "explain_failed": true,
         "keep_scrollback": false,
+        "kube_guard": true,
         "mcp": false,
         "one_time_codes": false,
         "read_aloud": false,
-        "server_load": false
+        "record_production": false,
+        "server_load": false,
+        "server_tools": true
       }
     },
     "groups": {
@@ -450,10 +454,20 @@
           "type": "boolean",
           "default": false
         },
+        "explain_failed": {
+          "description": "Offer to explain a command that failed (needs command blocks).",
+          "type": "boolean",
+          "default": true
+        },
         "keep_scrollback": {
           "description": "`clear` and `reset` keep the history above the screen instead of erasing it.",
           "type": "boolean",
           "default": false
+        },
+        "kube_guard": {
+          "description": "Ask before a dangerous `kubectl` or `helm` command when the context looks like production.",
+          "type": "boolean",
+          "default": true
         },
         "mcp": {
           "description": "Let an AI agent list and read terminals, and type into one when you approve (MCP).",
@@ -470,10 +484,20 @@
           "type": "boolean",
           "default": false
         },
+        "record_production": {
+          "description": "Record every session on a server marked as production.",
+          "type": "boolean",
+          "default": false
+        },
         "server_load": {
           "description": "Show the load of the SSH server (CPU, memory, disk) in the status bar.",
           "type": "boolean",
           "default": false
+        },
+        "server_tools": {
+          "description": "Ask a server which tools it has when its commands menu is opened.",
+          "type": "boolean",
+          "default": true
         }
       },
       "additionalProperties": false

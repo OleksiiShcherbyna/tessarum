@@ -279,6 +279,23 @@ pub fn groups(config: &Config, commands: &[QuickCommand]) -> Vec<Group> {
         .collect()
 }
 
+/// Which programs a server has, asked for with this; harmless and quick.
+pub const PROBE: &str =
+    "command -v kubectl helm docker podman ansible aws az gcloud git 2>/dev/null; true";
+
+/// The categories a server has a program for, from what [`PROBE`] printed. Linux is always one.
+pub fn present(output: &str) -> Vec<&'static str> {
+    let mut found = vec!["linux"];
+    for path in output.lines() {
+        let program = path.trim().rsplit('/').next().unwrap_or_default();
+        let id = by_command(program);
+        if id != "linux" && !found.contains(&id) {
+            found.push(id);
+        }
+    }
+    found
+}
+
 /// The categories removed, to be offered back.
 pub fn removed(config: &Config) -> Vec<(&str, String)> {
     config
@@ -467,6 +484,13 @@ mod tests {
         assert!(!all(&c).iter().any(|q| q.command.starts_with("aws ")));
         restore_category(&mut c, "aws");
         assert!(shown(&c).contains(&"AWS".to_string()));
+    }
+
+    #[test]
+    fn a_server_is_offered_what_it_has() {
+        let out = "/usr/bin/docker\n/usr/local/bin/kubectl\n/usr/bin/git\n";
+        assert_eq!(present(out), ["linux", "docker", "kubernetes", "git"]);
+        assert_eq!(present(""), ["linux"]);
     }
 
     #[test]

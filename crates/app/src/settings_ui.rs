@@ -849,7 +849,7 @@ fn shown_autolock(minutes: u32) -> String {
 /// A switch: a quiet track with a grey knob when off, the accent with a white knob when on.
 /// The extra features of the Plugins page: title, what it does, and the id of its switch under
 /// `[features]`. What is always there is not listed: there is nothing to turn on.
-const CATALOG: [(&str, &str, &str); 9] = [
+const CATALOG: [(&str, &str, &str); 13] = [
     (
         "AI chat",
         "A panel on the right, opened by the button beside the settings. Only what you write in it is sent.",
@@ -894,6 +894,26 @@ const CATALOG: [(&str, &str, &str); 9] = [
         "Read aloud",
         "A Read button by selected text, and a palette command, speak it with the system's voice. Nothing leaves the computer.",
         "read_aloud",
+    ),
+    (
+        "Explain failed commands",
+        "When a command ends with an error, a button to ask what went wrong appears. Needs command blocks. Nothing is sent until you press it.",
+        "explain_failed",
+    ),
+    (
+        "Ask before dangerous Kubernetes commands",
+        "In a local terminal too, when the current context looks like production (prod, prd, live).",
+        "kube_guard",
+    ),
+    (
+        "Record production sessions",
+        "What a server marked as production prints is written to the recordings folder. What you type is not.",
+        "record_production",
+    ),
+    (
+        "Commands that fit the server",
+        "Opening the Commands menu asks the server which tools it has, and shows their categories first.",
+        "server_tools",
     ),
 ];
 

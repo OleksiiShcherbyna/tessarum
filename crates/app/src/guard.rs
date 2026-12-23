@@ -40,6 +40,9 @@ pub fn dangerous(line: &str) -> bool {
             })
             || after("docker", &|w| matches!(w, "rm" | "prune" | "down"))
             || after("kubectl", &|w| matches!(w, "delete" | "drain"))
+            || after("helm", &|w| {
+                matches!(w, "uninstall" | "delete" | "rollback")
+            })
             || after("drop", &|w| matches!(w, "table" | "database" | "schema"))
             || after("truncate", &|w| w == "table")
             || after("git", &|w| w == "--force")
@@ -50,9 +53,65 @@ pub fn dangerous(line: &str) -> bool {
     })
 }
 
+/// The Kubernetes context a dangerous command in `line` would act on, when it looks like
+/// production. `current` is the one the kubeconfig names, used unless the line names its own.
+pub fn production_context(line: &str, current: Option<&str>) -> Option<String> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let at = words
+        .iter()
+        .position(|w| matches!(*w, "kubectl" | "helm" | "k"))?;
+    let rest = &words[at..];
+    if !dangerous(
+        &rest
+            .join(" ")
+            .replacen("k ", "kubectl ", usize::from(rest[0] == "k")),
+    ) {
+        return None;
+    }
+    let named = rest.iter().enumerate().find_map(|(i, w)| {
+        w.strip_prefix("--context=")
+            .or_else(|| w.strip_prefix("--kube-context="))
+            .or_else(|| {
+                matches!(*w, "--context" | "--kube-context")
+                    .then(|| rest.get(i + 1).copied())
+                    .flatten()
+            })
+    });
+    let context = named.or(current)?;
+    context
+        .to_lowercase()
+        .split(['-', '_', '.', '/', ':', '@'])
+        .any(|part| matches!(part, "prod" | "prd" | "production" | "live"))
+        .then(|| context.to_string())
+}
+
+/// The context the kubeconfig names as current.
+pub fn current_context(kubeconfig: &str) -> Option<&str> {
+    kubeconfig
+        .lines()
+        .find_map(|l| l.strip_prefix("current-context:"))
+        .map(|c| c.trim().trim_matches(['"', '\'']))
+        .filter(|c| !c.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::dangerous;
+    use super::{current_context, dangerous, production_context};
+
+    #[test]
+    fn a_production_context_is_noticed_only_for_what_destroys() {
+        let now = current_context("apiVersion: v1\ncurrent-context: \"shop-prod\"\n");
+        assert_eq!(now, Some("shop-prod"));
+        let hit = |line: &str| production_context(line, now);
+        assert!(hit("$ kubectl delete pod web").is_some());
+        assert!(hit("$ helm uninstall shop").is_some());
+        assert!(hit("$ k delete ns shop").is_some());
+        assert!(hit("$ kubectl get pods").is_none());
+        assert!(hit("$ rm -rf build").is_none());
+        assert!(hit("$ kubectl --context staging delete pod web").is_none());
+        assert!(production_context("kubectl drain n1 --context=eu_prd", None).is_some());
+        assert!(production_context("kubectl delete pod a", Some("products-dev")).is_none());
+    }
 
     #[test]
     fn what_destroys_is_noticed_after_a_prompt() {

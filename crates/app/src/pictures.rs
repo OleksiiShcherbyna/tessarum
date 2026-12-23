@@ -190,6 +190,7 @@ fn scenes() -> Vec<Scene> {
                 bytes: b"\r".to_vec(),
                 server: "production database replica in Frankfurt".into(),
                 command: "sudo systemctl stop postgresql && sudo rm -rf /var/lib/postgresql".into(),
+                kube: false,
             });
         }),
         ("blanks", |app, pane| {

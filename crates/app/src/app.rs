@@ -389,6 +389,12 @@ enum Msg {
     /// A category of the commands menu is opened, or the open one closed.
     QuickGroup(String),
     QuickClose,
+    QuickQuery(String),
+    /// Enter in the search of the commands menu: the first match.
+    QuickFirst,
+    Tools(PaneId, Option<Vec<&'static str>>),
+    ExplainFailed(PaneId),
+    DismissFailed(PaneId),
     /// A blank of the command being filled in.
     QuickValue(usize, String),
     QuickSubmit,
@@ -965,6 +971,12 @@ struct App {
     quick_menu: Option<PaneId>,
     /// The category of the commands menu that is open: `None` is the first, empty is none.
     quick_group: Option<String>,
+    /// What is typed in the search of the commands menu.
+    quick_query: String,
+    /// The categories each server has programs for, once asked.
+    tools: HashMap<PaneId, Vec<&'static str>>,
+    /// The exit code of the last command of a pane, when it failed.
+    failed: HashMap<PaneId, i32>,
     /// A saved command waiting for its blanks.
     quick_form: Option<QuickForm>,
     server_agent: Option<server_agent::Run>,
@@ -1164,6 +1176,9 @@ impl App {
             chat_stop: None,
             quick_menu: None,
             quick_group: None,
+            quick_query: String::new(),
+            tools: HashMap::new(),
+            failed: HashMap::new(),
             quick_form: None,
             server_agent: None,
             away: false,
@@ -1596,7 +1611,21 @@ impl App {
     }
 
     /// Opens a shell for `pane` from a profile, through the module registry.
+    /// Opens a shell for `pane`, and starts what a new session starts with.
     fn spawn_pane(
+        &mut self,
+        pane: PaneId,
+        profile: &str,
+        cwd: Option<PathBuf>,
+    ) -> Result<(), String> {
+        self.failed.remove(&pane);
+        self.tools.remove(&pane);
+        self.open_session(pane, profile, cwd)?;
+        self.record_production(pane);
+        Ok(())
+    }
+
+    fn open_session(
         &mut self,
         pane: PaneId,
         profile: &str,
@@ -2150,6 +2179,33 @@ impl App {
             .is_some_and(|p| p.production == Some(true))
     }
 
+    /// A dangerous Kubernetes command typed in a local terminal whose context looks like
+    /// production: the context and the command.
+    fn kube_production(&self, panes: &[PaneId], typed: &str) -> Option<(String, String)> {
+        if !self.settings.config.features.kube_guard {
+            return None;
+        }
+        panes.iter().find_map(|id| {
+            let p = self.panes.get(id)?;
+            // A server has its own kubeconfig, which is not this one.
+            if p.kind == "ssh" || p.snapshot.modes.alt_screen {
+                return None;
+            }
+            let command = format!("{}{typed}", cursor_line(&p.snapshot));
+            let file = std::env::var_os("KUBECONFIG")
+                .and_then(|v| std::env::split_paths(&v).next())
+                .or_else(|| {
+                    let home =
+                        std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+                    Some(PathBuf::from(home).join(".kube/config"))
+                })?;
+            let config = std::fs::read_to_string(file).unwrap_or_default();
+            let context =
+                crate::guard::production_context(&command, crate::guard::current_context(&config))?;
+            Some((context, command.trim().to_string()))
+        })
+    }
+
     /// Keeps `bytes` back and asks first, if they would run a dangerous command on a production
     /// server (in this pane, or in any pane they are broadcast to).
     fn held_back(&mut self, pane: PaneId, bytes: &[u8]) -> bool {
@@ -2161,6 +2217,7 @@ impl App {
             _ => vec![pane],
         };
         let typed = String::from_utf8_lossy(bytes);
+        let kube = self.kube_production(&targets, &typed);
         let found = targets
             .into_iter()
             .filter(|id| self.is_production(*id))
@@ -2175,14 +2232,17 @@ impl App {
                 crate::guard::dangerous(&command)
                     .then(|| (p.profile.clone(), command.trim().to_string()))
             });
-        let Some((server, command)) = found else {
-            return false;
+        let (server, command, kube) = match (found, kube) {
+            (Some((server, command)), _) => (server, command, false),
+            (None, Some((context, command))) => (context, command, true),
+            (None, None) => return false,
         };
         self.danger = Some(Danger {
             pane,
             bytes: bytes.to_vec(),
             server,
             command,
+            kube,
         });
         true
     }
@@ -2396,6 +2456,7 @@ impl App {
             || self.unlock.is_some()
             || self.palette.is_some()
             || self.danger.is_some()
+            || self.quick_menu.is_some()
             || self.welcome.is_some()
             || self.quick_form.is_some()
             || self.server_agent.is_some()
@@ -2542,6 +2603,17 @@ impl App {
                 }
             }
             Msg::Session(pane, SessionEvent::CommandDone { code, took }) => {
+                // 130 is a command stopped with Ctrl+C: nothing went wrong.
+                match code {
+                    Some(c)
+                        if c != 0 && c != 130 && self.settings.config.features.explain_failed =>
+                    {
+                        self.failed.insert(pane, c);
+                    }
+                    _ => {
+                        self.failed.remove(&pane);
+                    }
+                }
                 // A command that worked is remembered for suggestions.
                 if code == Some(0)
                     && self.settings.config.terminal.suggest_commands
@@ -3333,6 +3405,34 @@ impl App {
                 } else {
                     Some(p)
                 };
+                if self.quick_menu.is_some() {
+                    self.quick_query.clear();
+                    let ask = self.ask_tools(p);
+                    return Task::batch([ask, iced::widget::operation::focus(quick_search_id())]);
+                }
+            }
+            Msg::QuickQuery(q) => self.quick_query = q,
+            Msg::QuickFirst => {
+                let commands = crate::quick::all(&self.settings.config);
+                if let Some(pane) = self.quick_menu
+                    && let Some(&i) = matching(&commands, &self.quick_query).first()
+                {
+                    return self.update_inner(Msg::QuickRun(pane, i));
+                }
+            }
+            Msg::Tools(pane, found) => {
+                if let Some(found) = found {
+                    self.tools.insert(pane, found);
+                }
+            }
+            Msg::ExplainFailed(pane) => {
+                if let Some(tail) = self.failed_command(pane) {
+                    self.failed.remove(&pane);
+                    return self.start_ai(pane, false, tail);
+                }
+            }
+            Msg::DismissFailed(pane) => {
+                self.failed.remove(&pane);
             }
             Msg::QuickRun(p, i) => {
                 self.quick_menu = None;
@@ -6022,6 +6122,13 @@ impl App {
         });
     }
 
+    /// Starts recording a session on a server marked as production, when that is switched on.
+    fn record_production(&mut self, pane: PaneId) {
+        if self.settings.config.features.record_production && self.is_production(pane) {
+            self.toggle_recording(pane);
+        }
+    }
+
     /// The card that explains how to switch command blocks on in a shell.
     fn shell_setup_card(&mut self, pane: PaneId) {
         let text = format!(
@@ -8074,7 +8181,48 @@ impl App {
         let commands = crate::quick::all(&self.settings.config);
         let mut groups = crate::quick::groups(&self.settings.config, &commands);
         groups.retain(|g| !g.commands.is_empty());
+        // What the server has comes first; your own categories count as had.
+        if let Some(found) = self.quick_menu.and_then(|p| self.tools.get(&p)) {
+            groups.sort_by_key(|g| !has(found, &g.id));
+        }
         (commands, groups)
+    }
+
+    /// Asks an SSH server which tools it has, once for a pane.
+    fn ask_tools(&self, pane: PaneId) -> Task<Msg> {
+        if !self.settings.config.features.server_tools || self.tools.contains_key(&pane) {
+            return Task::none();
+        }
+        let Some(t) = self.ssh_transport(pane) else {
+            return Task::none();
+        };
+        Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    let ssh = t.as_any()?.downcast_ref::<term_ssh::SshTransport>()?;
+                    let out = ssh.exec(crate::quick::PROBE).ok()?;
+                    Some(crate::quick::present(&out))
+                })
+                .await
+                .ok()
+                .flatten()
+            },
+            move |found| Msg::Tools(pane, found),
+        )
+    }
+
+    /// The last command of a pane with what it printed, secrets hidden, for the model.
+    fn failed_command(&self, pane: PaneId) -> Option<String> {
+        let code = self.failed.get(&pane)?;
+        let p = self.panes.get(&pane)?;
+        let blocks = p.session.command_blocks().ok()?;
+        let i = blocks.iter().rposition(|b| !b.running)?;
+        let command = p.session.command_text(i).ok().flatten().unwrap_or_default();
+        let output = p.session.output_text(i).ok().flatten().unwrap_or_default();
+        let text = format!("$ {command}\n{output}\n\nThe command ended with code {code}.");
+        let text = crate::redact::redact(&text);
+        let skip = text.chars().count().saturating_sub(24_000);
+        Some(text.chars().skip(skip).collect())
     }
 
     /// The id of the open category; empty when all are closed.
@@ -8172,7 +8320,66 @@ impl App {
         let tk = crate::kit::tk(&self.theme());
         let no_wrap = iced::widget::text::Wrapping::None;
         let open = self.open_category();
-        let mut menu = Column::new().width(Fill);
+        let line_of = |i: usize| -> Element<'_, Msg> {
+            let q = &commands[i];
+            let mut lines = q.command.lines();
+            let mut first = lines.next().unwrap_or_default().to_string();
+            let more = lines.next().is_some();
+            if first.chars().count() > fits {
+                first = first.chars().take(fits - 1).collect();
+                first.push('…');
+            } else if more {
+                first.push_str(" …");
+            }
+            button(
+                row![
+                    container(text(short_name(&q.name)).size(13).wrapping(no_wrap))
+                        .width(name_width)
+                        .clip(true),
+                    container(
+                        iced::widget::rich_text(crate::answer::shell_spans(&first, tk, self.font,))
+                            .size(12)
+                            .wrapping(no_wrap),
+                    )
+                    .width(Fill)
+                    .clip(true),
+                ]
+                .spacing(12)
+                .align_y(iced::Center),
+            )
+            .width(Fill)
+            .height(LINE)
+            .padding([4, 10])
+            .style(button::text)
+            .on_press(Msg::QuickRun(id, i))
+            .into()
+        };
+        let search = crate::kit::text_input(crate::i18n::tr("Search commands"), &self.quick_query)
+            .id(quick_search_id())
+            .on_input(Msg::QuickQuery)
+            .on_submit(Msg::QuickFirst)
+            .size(13)
+            .padding([6, 10]);
+        let mut menu = Column::new().spacing(2).width(Fill).push(search);
+        // While something is typed: one list of what matches, whatever its category.
+        if !self.quick_query.trim().is_empty() {
+            let found = matching(&commands, &self.quick_query);
+            if found.is_empty() {
+                menu = menu.push(
+                    container(
+                        text(crate::i18n::tr("Nothing matches."))
+                            .size(12)
+                            .color(tk.text_muted),
+                    )
+                    .padding([6, 10]),
+                );
+            }
+            for i in found.into_iter().take(30) {
+                menu = menu.push(line_of(i));
+            }
+            return (menu.into(), width + 12.0);
+        }
+        let found = self.tools.get(&id);
         for (n, group) in groups.into_iter().enumerate() {
             let is_open = group.id == open;
             let chevron = if is_open {
@@ -8180,7 +8387,13 @@ impl App {
             } else {
                 Icon::ChevronRight
             };
-            let ink = if is_open { tk.accent } else { tk.text_primary };
+            let ink = if is_open {
+                tk.accent
+            } else if found.is_some_and(|f| !has(f, &group.id)) {
+                tk.text_muted
+            } else {
+                tk.text_primary
+            };
             menu = menu.push(
                 button(
                     row![
@@ -8205,41 +8418,7 @@ impl App {
             let rows = group.commands.len();
             let mut column = Column::new().width(Fill);
             for i in group.commands {
-                let q = &commands[i];
-                let mut lines = q.command.lines();
-                let mut first = lines.next().unwrap_or_default().to_string();
-                let more = lines.next().is_some();
-                if first.chars().count() > fits {
-                    first = first.chars().take(fits - 1).collect();
-                    first.push('…');
-                } else if more {
-                    first.push_str(" …");
-                }
-                column = column.push(
-                    button(
-                        row![
-                            container(text(short_name(&q.name)).size(13).wrapping(no_wrap))
-                                .width(name_width)
-                                .clip(true),
-                            container(
-                                iced::widget::rich_text(crate::answer::shell_spans(
-                                    &first, tk, self.font,
-                                ))
-                                .size(12)
-                                .wrapping(no_wrap),
-                            )
-                            .width(Fill)
-                            .clip(true),
-                        ]
-                        .spacing(12)
-                        .align_y(iced::Center),
-                    )
-                    .width(Fill)
-                    .height(LINE)
-                    .padding([4, 10])
-                    .style(button::text)
-                    .on_press(Msg::QuickRun(id, i)),
-                );
+                column = column.push(line_of(i));
             }
             menu = menu.push(
                 container(column)
@@ -8415,6 +8594,44 @@ impl App {
             }
             // Drawn with the cards over the panes: pushed here into `layers` it lay under this
             // pane's own background and text.
+            if let Some(code) = self.failed.get(&id)
+                && !overlay
+                && !p.snapshot.modes.alt_screen
+            {
+                let chip = container(
+                    row![
+                        button(
+                            row![
+                                icon(Icon::Bug, 11.0).color(crate::tokens::DANGER),
+                                text(crate::i18n::trf(
+                                    "Code {}: what went wrong?",
+                                    &[&code.to_string()]
+                                ))
+                                .size(12),
+                            ]
+                            .spacing(6)
+                            .align_y(iced::Center),
+                        )
+                        .padding([3, 8])
+                        .style(crate::kit::ghost)
+                        .on_press(Msg::ExplainFailed(id)),
+                        button(icon(Icon::Close, 10.0))
+                            .padding([3, 6])
+                            .style(crate::kit::ghost)
+                            .on_press(Msg::DismissFailed(id)),
+                    ]
+                    .spacing(2),
+                )
+                .padding(3)
+                .width(Length::Fixed(250.0))
+                .style(crate::tokens::raised);
+                floating.push(
+                    pin(iced::widget::opaque(chip))
+                        .x((r.x + r.w - 262.0).max(r.x))
+                        .y((r.y + r.h - 38.0).max(r.y))
+                        .into(),
+                );
+            }
             if let Some(card) = self.sftp.get(&id).and_then(sftp_panel::Panel::card) {
                 let fg = crate::tokens::Tokens::for_background(look.bg).text_primary;
                 let w = 380.0_f32.min(r.w - 20.0);
@@ -9382,6 +9599,8 @@ struct Danger {
     bytes: Vec<u8>,
     server: String,
     command: String,
+    /// The place is a Kubernetes context, not a server.
+    kube: bool,
 }
 
 /// The most servers of a group opened at once.
@@ -9423,9 +9642,11 @@ fn danger_dialog(d: &Danger) -> Element<'_, Msg> {
             text(d.command.clone())
                 .size(13)
                 .font(iced::Font::MONOSPACE),
-            text(crate::i18n::tr(
+            text(crate::i18n::tr(if d.kube {
+                "This Kubernetes context looks like production, and the command deletes or drains something."
+            } else {
                 "This server is marked as production, and the command deletes, stops or restarts something."
-            ))
+            }))
             .size(13),
             row![
                 button(text(crate::i18n::tr("Cancel")))
@@ -9496,6 +9717,26 @@ fn blank_id(i: usize) -> iced::widget::Id {
 }
 
 /// A name of a quick command as the menu shows it: a long one ends in dots, not mid-letter.
+fn quick_search_id() -> iced::widget::Id {
+    iced::widget::Id::new("quick-search")
+}
+
+/// Whether a server with `found` has a use for a category: the ready ones need their program.
+fn has(found: &[&str], id: &str) -> bool {
+    found.contains(&id) || crate::quick::SETS.iter().all(|s| s.id != id)
+}
+
+/// The commands whose name or text has what is typed.
+fn matching(commands: &[term_config::QuickCommand], query: &str) -> Vec<usize> {
+    let query = query.trim().to_lowercase();
+    (0..commands.len())
+        .filter(|&i| {
+            commands[i].name.to_lowercase().contains(&query)
+                || commands[i].command.to_lowercase().contains(&query)
+        })
+        .collect()
+}
+
 fn short_name(name: &str) -> String {
     const MOST: usize = 24;
     if name.chars().count() <= MOST {
@@ -10196,6 +10437,7 @@ pub(super) mod tests {
             bytes: b"\r".to_vec(),
             server: "db".into(),
             command: "reboot".into(),
+            kube: false,
         });
         assert!(app.overlay_open());
     }
