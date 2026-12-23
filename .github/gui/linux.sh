@@ -8,7 +8,8 @@ Xvfb :9 -screen 0 1280x800x24 >/dev/null 2>&1 & sleep 2
 openbox >/dev/null 2>&1 & sleep 2
 "$app" >"$out/app.log" 2>&1 & pid=$!
 sleep 12
-if ! timeout 60 xdotool search --sync --name '^Tessarum$' windowactivate --sync; then
+# By process: the shell renames the window ("user@host: ~" on the runners).
+if ! timeout 60 xdotool search --sync --onlyvisible --all --pid $pid --name '.' windowactivate --sync; then
   echo "FAILED: the window did not appear"; cat "$out/app.log"
   # What is there instead: whether the program still runs, and every window with a name.
   ps -o pid,stat,wchan:30,time,args -p $pid
