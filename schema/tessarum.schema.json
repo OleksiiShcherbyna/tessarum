@@ -63,6 +63,7 @@
         "auto_sudo": false,
         "backups": false,
         "chat": true,
+        "click_cursor": true,
         "confirm_close": false,
         "explain_failed": true,
         "keep_scrollback": false,
@@ -454,6 +455,11 @@
         },
         "chat": {
           "description": "The AI chat on the right and its button.",
+          "type": "boolean",
+          "default": true
+        },
+        "click_cursor": {
+          "description": "Option-click (Alt-click) moves the cursor in the line being typed.",
           "type": "boolean",
           "default": true
         },

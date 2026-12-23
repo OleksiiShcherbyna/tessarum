@@ -54,6 +54,16 @@ pub fn current() -> Lang {
 
 /// `(English, Russian, Ukrainian)`.
 const TABLE: &[(&str, &str, &str)] = &[
+    (
+        "Move the cursor by click",
+        "Курсор щелчком",
+        "Курсор клацанням",
+    ),
+    (
+        "Option-click (Alt-click) in the line you are typing puts the cursor there.",
+        "Option-щелчок (Alt-щелчок) в набираемой строке ставит курсор в это место.",
+        "Option-клацання (Alt-клацання) в рядку, який ви набираєте, ставить курсор у це місце.",
+    ),
     ("Edit", "Изменить", "Змінити"),
     ("Permissions", "Права доступа", "Права доступу"),
     ("Download", "Скачать", "Завантажити"),

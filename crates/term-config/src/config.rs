@@ -522,6 +522,8 @@ pub struct Features {
     pub kube_guard: bool,
     /// Ask a server which tools it has when its commands menu is opened.
     pub server_tools: bool,
+    /// Option-click (Alt-click) moves the cursor in the line being typed.
+    pub click_cursor: bool,
 }
 
 impl Default for Features {
@@ -540,13 +542,14 @@ impl Default for Features {
             record_production: false,
             kube_guard: true,
             server_tools: true,
+            click_cursor: true,
         }
     }
 }
 
 impl Features {
     /// The ids of the switches, in the order the settings list them.
-    pub const IDS: [&'static str; 13] = [
+    pub const IDS: [&'static str; 14] = [
         "chat",
         "confirm_close",
         "keep_scrollback",
@@ -560,6 +563,7 @@ impl Features {
         "record_production",
         "kube_guard",
         "server_tools",
+        "click_cursor",
     ];
 
     /// Whether the feature with this id is on. An unknown id is off.
@@ -578,6 +582,7 @@ impl Features {
             "record_production" => self.record_production,
             "kube_guard" => self.kube_guard,
             "server_tools" => self.server_tools,
+            "click_cursor" => self.click_cursor,
             _ => false,
         }
     }
@@ -598,6 +603,7 @@ impl Features {
             "record_production" => self.record_production = on,
             "kube_guard" => self.kube_guard = on,
             "server_tools" => self.server_tools = on,
+            "click_cursor" => self.click_cursor = on,
             _ => {}
         }
     }

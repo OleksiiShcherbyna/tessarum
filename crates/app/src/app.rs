@@ -6444,9 +6444,11 @@ impl App {
                 }
             }
             TermMessage::MoveCursor(row, col) => {
+                let on = self.settings.config.features.click_cursor;
                 if let Some(keys) = self
                     .panes
                     .get(&pane)
+                    .filter(|_| on)
                     .and_then(|p| arrows_to(&p.snapshot, row, col))
                 {
                     self.send(pane, &keys);
