@@ -58,6 +58,12 @@ fn fresh(size: Size) -> (App, PaneId) {
     );
     for (name, command) in [
         ("Disk space", "df -h"),
+        ("Memory", "free -h"),
+        ("Processes", "ps aux | head -15"),
+        ("Release", "cat /etc/os-release"),
+        ("Failed services", "systemctl --failed"),
+        ("Biggest folders", "du -sh * | sort -h | tail -10"),
+        ("Find in logs", "grep -rn \"error\" $LOG_DIR # last day"),
         (
             "A command with a very long name indeed",
             "journalctl -p err -n 30 --no-pager | grep -v noise",

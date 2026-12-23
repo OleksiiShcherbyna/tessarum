@@ -2,9 +2,10 @@
 
 ## Unreleased
 
+- The menu of quick commands is compact: one line for each, the names in a column and the commands highlighted beside them. The list in the settings highlights them too.
 - Messages of SSH and SFTP (connecting, passwords and questions about server keys, security keys, port forwarding, errors) are in Russian and Ukrainian too, and the common reasons a connection fails are said in words.
 - Fixed (Windows): a console window opened beside the program, and closing it closed the program.
-- Fixed: in a narrow window a long quick command in the settings was squeezed into a thin column; it now sits under its name.
+- Fixed: in a narrow window a long quick command in the settings was squeezed into a thin column; its name now takes less room.
 - Fixed: a quick click or a tap on a touchpad could leave one cell selected.
 - Fixed (Linux and others): with a Russian, Ukrainian or other non-Latin layout active, shortcuts did nothing, Ctrl+C among them.
 - Security (Windows): a file name from a server such as `C:name` can no longer place a download outside the Downloads folder.
@@ -12,7 +13,7 @@
 - Fixed: with "Confirm before closing" on, a tab whose shell ended while the question was open shifted the others, and "Close" then closed a different tab.
 - Fixed: a link written right after Russian or other non-Latin text (`см:https://…`) did not open when clicked near its start.
 - Fixed: in the light look the text shown before a paste stood in a black box.
-- Fixed: a long name of a saved command was cut in the middle of a word in the menu of commands, which now shows the name above the command.
+- Fixed: a long name of a saved command was cut in the middle of a word in the menu of commands, which now ends such a name with dots.
 - Fixed: in a small window the settings file was squeezed to a few lines and one of its buttons was cut off.
 - Fixed: the tab position and tab width lists are translated, and hosts from `.ssh/config` are listed in the settings without "(.ssh/config)" after each.
 - Security: a known server that shows a key of another type (say RSA where Ed25519 is remembered) now gets a warning of its own instead of the question asked about a new server. The remembered type is asked for first, so a server with several keys is recognised.

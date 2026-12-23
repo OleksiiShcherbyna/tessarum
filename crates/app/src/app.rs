@@ -7806,28 +7806,52 @@ impl App {
             // Drawn with the cards over the panes: pushed here into `layers` it lay under this
             // pane's own background and text.
             if self.quick_menu == Some(id) {
-                let mut menu = Column::new().spacing(2);
+                // One line for each: the names in a column, the commands highlighted after it.
+                let tk = crate::kit::tk(&self.theme());
                 let line = iced::widget::text::Wrapping::None;
-                for (i, q) in self.settings.config.quick_commands.iter().enumerate() {
+                let commands = &self.settings.config.quick_commands;
+                let names: Vec<String> = commands.iter().map(|q| short_name(&q.name)).collect();
+                let longest = names.iter().map(|n| n.chars().count()).max().unwrap_or(0);
+                let column = (longest as f32 * 7.0).clamp(48.0, 170.0);
+                let width = 600.0_f32.min(r.w - 16.0).max(1.0);
+                // What fits after the names: a letter of the terminal font is about this wide.
+                let room = ((width - column - 46.0) / 7.3).max(8.0) as usize;
+                let mut menu = Column::new();
+                for (i, (q, name)) in commands.iter().zip(names).enumerate() {
+                    let mut lines = q.command.lines();
+                    let mut first = lines.next().unwrap_or_default().to_string();
+                    let more = lines.next().is_some();
+                    if first.chars().count() > room {
+                        first = first.chars().take(room - 1).collect();
+                        first.push('…');
+                    } else if more {
+                        first.push_str(" …");
+                    }
                     menu = menu.push(
                         button(
-                            container(
-                                column![
-                                    text(q.name.clone()).size(13).wrapping(line),
-                                    text(q.command.clone()).size(11).color(MUTED).wrapping(line),
-                                ]
-                                .spacing(2),
-                            )
-                            .width(Fill)
-                            .clip(true),
+                            row![
+                                container(text(name).size(13).wrapping(line))
+                                    .width(column)
+                                    .clip(true),
+                                container(
+                                    iced::widget::rich_text(crate::answer::shell_spans(
+                                        &first, tk, self.font,
+                                    ))
+                                    .size(12)
+                                    .wrapping(line),
+                                )
+                                .width(Fill)
+                                .clip(true),
+                            ]
+                            .spacing(12)
+                            .align_y(iced::Center),
                         )
                         .width(Fill)
-                        .padding([6, 10])
+                        .padding([4, 10])
                         .style(button::text)
                         .on_press(Msg::QuickRun(id, i)),
                     );
                 }
-                let width = 420.0_f32.min(r.w - 16.0).max(1.0);
                 floating.push(
                     pin(iced::widget::opaque(
                         container(crate::tokens::vscroll(menu).height(Length::Shrink))
@@ -8893,6 +8917,16 @@ impl QuickForm {
 
 fn blank_id(i: usize) -> iced::widget::Id {
     iced::widget::Id::from(format!("blank-{i}"))
+}
+
+/// A name of a quick command as the menu shows it: a long one ends in dots, not mid-letter.
+fn short_name(name: &str) -> String {
+    const MOST: usize = 24;
+    if name.chars().count() <= MOST {
+        return name.to_string();
+    }
+    let head: String = name.chars().take(MOST - 1).collect();
+    format!("{}…", head.trim_end())
 }
 
 fn quick_dialog(f: &QuickForm) -> Element<'_, Msg> {

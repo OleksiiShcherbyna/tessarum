@@ -887,6 +887,17 @@ fn narrow() -> bool {
     NARROW.with(std::cell::Cell::get)
 }
 
+/// The colours a shell line is highlighted with, on a page whose text is `fg`.
+fn shell_colors(fg: Color) -> crate::tokens::Tokens {
+    use crate::tokens::{DAYLIGHT, MIDNIGHT, Tokens, luminance};
+    let page = if luminance(fg) > 0.5 {
+        MIDNIGHT.surface_0
+    } else {
+        DAYLIGHT.surface_0
+    };
+    Tokens::for_background(page)
+}
+
 /// Two parts of a row: side by side, or one under the other in a narrow window.
 fn folding<'a>(
     lead: impl Into<Element<'a, Msg>>,
@@ -2155,19 +2166,18 @@ fn page_for<'a>(
             for (i, q) in config.quick_commands.iter().enumerate() {
                 rules = rules.push(
                     row![
-                        // In a narrow window the command goes under its name, not into a thin column.
-                        container(folding(
-                            text(q.name.as_str()).size(14).width(if narrow() {
-                                Length::Fill
-                            } else {
-                                Length::Fixed(160.0)
-                            }),
-                            text(q.command.as_str())
-                                .font(Font::MONOSPACE)
-                                .size(13)
-                                .color(muted(fg))
-                                .width(Fill),
-                        ))
+                        // One line in any window: a narrow one gives the name less room.
+                        text(q.name.as_str())
+                            .size(14)
+                            .width(if narrow() { 100.0 } else { 160.0 }),
+                        container(
+                            iced::widget::rich_text(crate::answer::shell_spans(
+                                &q.command,
+                                shell_colors(fg),
+                                Font::MONOSPACE,
+                            ))
+                            .size(if narrow() { 12 } else { 13 }),
+                        )
                         .width(Fill),
                         text(if q.enter { "" } else { crate::i18n::tr("no Enter") })
                             .size(12)
