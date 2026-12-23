@@ -843,8 +843,8 @@ const TAB_WIDTH: f32 = 200.0;
 /// The narrowest a tab gets when many are open: the number and the start of the title.
 const TAB_MIN_WIDTH: f32 = 64.0;
 /// Room the strip keeps besides the tabs: window buttons, sidebar button, new-tab and menu
-/// buttons, the gear and a sliver to drag the window by.
-const STRIP_EXTRAS: f32 = 190.0;
+/// buttons, the buttons of the panels on the right, the gear and a sliver to drag the window by.
+const STRIP_EXTRAS: f32 = 256.0;
 /// A tab narrower than this shows its title only, without the number or the shortcut.
 const HINT_MIN_TAB_WIDTH: f32 = 110.0;
 /// A connection strip narrower than this shows pictures without words.
@@ -1659,8 +1659,24 @@ impl App {
         match self.runbooks.update(msg) {
             Some(Action::Send(command, enter)) => {
                 if let Some(pane) = self.workspace.active_pane() {
-                    // A production server still asks before a command that changes things.
-                    self.run_quick(pane, &command, enter);
+                    let bracketed = self
+                        .panes
+                        .get(&pane)
+                        .is_some_and(|p| p.snapshot.modes.bracketed_paste);
+                    if enter || !command.contains('\n') {
+                        // A production server still asks before a command that changes things.
+                        self.run_quick(pane, &command, enter);
+                    } else if bracketed {
+                        // Pasted as one piece, so that its line ends do not run it.
+                        self.paste(pane, &command);
+                    } else {
+                        self.runbooks.message = Some(
+                            crate::i18n::tr(
+                                "This shell would run the lines as they are typed: use Run.",
+                            )
+                            .to_string(),
+                        );
+                    }
                 }
             }
             Some(Action::Edit(path)) => edit(&path, &mut self.runbooks.message),
@@ -2287,7 +2303,8 @@ impl App {
             rows,
             scrollback: self.settings.config.terminal.scrollback,
             palette: palette_of(scheme, self.settings.config.appearance.min_contrast),
-            zmodem_dir: if self.settings.config.terminal.zmodem {
+            // What a recording printed must not start a file transfer now.
+            zmodem_dir: if self.settings.config.terminal.zmodem && cfg.kind != "replay" {
                 dirs::download_dir()
             } else {
                 None
@@ -2541,7 +2558,9 @@ impl App {
         for pane in self.workspace.all_panes() {
             let profile = saved
                 .profile_of(pane)
-                .filter(|p| self.settings.profile(p).is_some())
+                .filter(|p| {
+                    self.settings.profile(p).is_some() || p.starts_with(crate::replay::PROFILE)
+                })
                 .unwrap_or(&fallback)
                 .to_string();
             if self.settings.config.features.agent_resume
@@ -11020,9 +11039,9 @@ pub(super) mod tests {
     #[test]
     fn tabs_narrow_to_leave_room_for_the_buttons() {
         assert_eq!(tab_width_for(1400.0, 3), TAB_WIDTH);
-        let w = tab_width_for(520.0, 5);
+        let w = tab_width_for(600.0, 5);
         assert!((TAB_MIN_WIDTH..TAB_WIDTH).contains(&w));
-        assert!(w * 5.0 + STRIP_EXTRAS <= 520.0 + 0.01);
+        assert!(w * 5.0 + STRIP_EXTRAS <= 600.0 + 0.01);
         assert_eq!(tab_width_for(300.0, 40), TAB_MIN_WIDTH);
         assert_eq!(tab_width_for(f32::NAN, 3), TAB_WIDTH);
     }
@@ -11919,5 +11938,22 @@ pub(super) mod tests {
         assert!(!app.players[&pane].replay.playing());
         app.close_pane(pane);
         assert!(app.players.is_empty());
+    }
+
+    #[test]
+    fn a_tab_with_a_recording_comes_back_as_one() {
+        let dir = tempfile::tempdir().expect("dir");
+        let file = dir.path().join("web.cast");
+        std::fs::write(&file, "{\"version\":2,\"width\":80,\"height\":24}\n").expect("write");
+        let (mut app, _) = App::boot();
+        app.settings.config.features.replay = true;
+        let _ = app.update(Msg::Replay(crate::replay::Msg::Open(file, 0.0)));
+        let pane = app.workspace.active_pane().expect("pane");
+        let profiles = BTreeMap::from([(pane, app.panes[&pane].profile.clone())]);
+        let saved = Saved::capture(&app.workspace, &BTreeMap::new(), &profiles);
+        app.panes.clear();
+        app.players.clear();
+        app.restore(&saved);
+        assert!(app.players.contains_key(&pane));
     }
 }

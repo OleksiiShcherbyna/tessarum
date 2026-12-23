@@ -55,6 +55,11 @@ pub fn current() -> Lang {
 /// `(English, Russian, Ukrainian)`.
 const TABLE: &[(&str, &str, &str)] = &[
     (
+        "This shell would run the lines as they are typed: use Run.",
+        "Эта оболочка выполнит строки сразу при вводе: нажмите «Выполнить».",
+        "Ця оболонка виконає рядки одразу під час введення: натисніть «Виконати».",
+    ),
+    (
         "The folder of the shell on the server cannot be told.",
         "Не удаётся определить папку оболочки на сервере.",
         "Не вдається визначити теку оболонки на сервері.",

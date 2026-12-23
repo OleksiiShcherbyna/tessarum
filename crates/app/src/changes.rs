@@ -187,14 +187,15 @@ pub fn read(folder: &Path, program: &Path) -> Result<(PathBuf, Vec<FileDiff>), S
 }
 
 /// Run on a server over its own channel. It finds the folder of the shell in the tab (the
-/// process with a terminal under the same `sshd` as this command), then asks git there. Nothing
+/// process with a terminal under the same `sshd` or `dropbear` as this command), then asks git there. Nothing
 /// the repository configures is started. No single quotes: the whole is quoted with them.
 const SCRIPT: &str = r##"
 s=${TESSARUM_SESSION:-$$}
 while [ -z "$TESSARUM_SESSION" ] && [ "$s" -gt 1 ]; do
   s=$(ps -o ppid= -p "$s" | tr -d " ")
-  case $(ps -o comm= -p "$s") in *sshd*) break ;; esac
+  case $(ps -o comm= -p "$s") in *sshd*|*dropbear*) break ;; esac
 done
+[ "$s" -gt 1 ] || { echo NOCWD; exit; }
 pid=$(ps -A -o pid= -o ppid= -o tty= | while read -r p parent tty; do
   [ "$parent" = "$s" ] && [ "${tty#\?}" = "$tty" ] && echo "$p"
 done | tail -n 1)
@@ -541,6 +542,8 @@ mod tests {
             .output()
             .expect("sh");
         let out = String::from_utf8_lossy(&out.stdout);
+        // The script is quoted with single quotes: it must have none.
+        assert_eq!(remote_command().matches('\'').count(), 2);
         // Another test's program may have a terminal under this process too.
         if let Ok((top, files)) = parse_remote(&out)
             && top == root
