@@ -324,6 +324,8 @@ enum Msg {
     Sftp(PaneId, sftp_panel::Msg),
     /// The copy of a server file is ready to be edited.
     SftpEditReady(PaneId, Result<EditCopy, String>),
+    /// How a delete, rename, new folder or permission change ended.
+    SftpChanged(PaneId, String, Result<String, String>),
     /// The copy of the file at this path was saved.
     SftpEditSaved(PaneId, String, std::time::SystemTime),
     /// How sending a saved copy went: the path, and the server's file afterwards.
@@ -3306,44 +3308,16 @@ impl App {
                 }
             }
             Msg::SftpDone(pane, result) => {
-                let mut refresh = None;
-                let mut lifetime = None;
-                if let Some(panel) = self.sftp.get_mut(&pane) {
-                    let label = panel.transfer.take().map(|t| t.label).unwrap_or_default();
-                    let (ok, text) = match result {
-                        Ok(m) => {
-                            panel.message = Some(m.clone());
-                            refresh = Some(panel.path.clone());
-                            (true, m)
-                        }
-                        Err(why) => {
-                            panel.message = Some(why.clone());
-                            (false, why)
-                        }
-                    };
-                    lifetime = Some(sftp_panel::outcome_lifetime(ok));
-                    panel.outcome = Some(sftp_panel::Outcome {
-                        label,
-                        ok,
-                        text,
-                        at: std::time::Instant::now(),
-                    });
-                }
-                let mut tasks = Vec::new();
-                if let Some(path) = refresh {
-                    tasks.push(self.sftp_list(pane, path));
-                }
-                if let Some(wait) = lifetime {
-                    // The card goes away by itself: wake the window once it has expired.
-                    tasks.push(Task::perform(
-                        async move {
-                            tokio::time::sleep(wait + std::time::Duration::from_millis(100)).await;
-                        },
-                        |()| Msg::Tick,
-                    ));
-                }
-                return Task::batch(tasks);
+                let label = self
+                    .sftp
+                    .get_mut(&pane)
+                    .and_then(|p| p.transfer.take())
+                    .map(|t| t.label)
+                    .unwrap_or_default();
+                let ended = self.sftp_ended(pane, label, result);
+                return Task::batch([ended, self.sftp_next(pane)]);
             }
+            Msg::SftpChanged(pane, label, result) => return self.sftp_ended(pane, label, result),
             Msg::SftpSavePicked(pane, name, dest) => {
                 let Some(dest) = dest else {
                     return Task::none();
@@ -3377,11 +3351,12 @@ impl App {
                 };
                 let remote = panel.path.clone();
                 let label = match paths.as_slice() {
-                    [one] => format!(
+                    [one] => crate::i18n::trf(
                         "Uploading {}",
-                        one.file_name()
+                        &[&one
+                            .file_name()
                             .map(|n| n.to_string_lossy())
-                            .unwrap_or_default()
+                            .unwrap_or_default()],
                     ),
                     many => crate::i18n::trf("Uploading {} items", &[&many.len().to_string()]),
                 };
@@ -4489,23 +4464,38 @@ impl App {
         )
     }
 
-    /// Runs a transfer or file operation on a worker thread and reports the outcome.
+    /// Runs a transfer on a worker thread; while another one runs it waits its turn.
     fn sftp_job<F>(&mut self, pane: PaneId, label: String, job: F) -> Task<Msg>
     where
         F: FnOnce(Arc<term_sftp::SftpClient>, Arc<term_sftp::Progress>) -> Result<String, String>
             + Send
             + 'static,
     {
+        if let Some(panel) = self.sftp.get_mut(&pane) {
+            panel.queue.push_back((label, Box::new(job)));
+        }
+        self.sftp_next(pane)
+    }
+
+    /// Starts the first waiting transfer, unless one is running.
+    fn sftp_next(&mut self, pane: PaneId) -> Task<Msg> {
         let Some(panel) = self.sftp.get_mut(&pane) else {
             return Task::none();
         };
         let Some(client) = panel.client.clone() else {
             return Task::none();
         };
+        if panel.transfer.is_some() {
+            return Task::none();
+        }
+        let Some((label, job)) = panel.queue.pop_front() else {
+            return Task::none();
+        };
         let progress = term_sftp::Progress::new();
         panel.transfer = Some(sftp_panel::Transfer {
             label,
             progress: Arc::clone(&progress),
+            meter: Default::default(),
         });
         panel.message = None;
         Task::perform(
@@ -4515,6 +4505,25 @@ impl App {
                     .unwrap_or_else(|e| Err(e.to_string()))
             },
             move |r| Msg::SftpDone(pane, r),
+        )
+    }
+
+    /// A quick change on the server (delete, rename, new folder): it does not wait for the
+    /// transfers.
+    fn sftp_change_job<F>(&mut self, pane: PaneId, label: String, job: F) -> Task<Msg>
+    where
+        F: FnOnce(Arc<term_sftp::SftpClient>) -> Result<String, String> + Send + 'static,
+    {
+        let Some(client) = self.sftp_client(pane) else {
+            return Task::none();
+        };
+        Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || job(client))
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()))
+            },
+            move |r| Msg::SftpChanged(pane, label.clone(), r),
         )
     }
 
@@ -4600,12 +4609,16 @@ impl App {
                 panel.confirm_delete = None;
                 let is_dir = panel.entries.iter().any(|e| e.name == name && e.is_dir);
                 let remote = panel.remote(&name);
-                return self.sftp_job(pane, format!("Deleting {name}"), move |client, _| {
-                    client
-                        .remove(&remote, is_dir)
-                        .map(|()| crate::i18n::trf("Deleted {}", &[&name]))
-                        .map_err(|e| e.to_string())
-                });
+                return self.sftp_change_job(
+                    pane,
+                    crate::i18n::trf("Deleting {}", &[&name]),
+                    move |client| {
+                        client
+                            .remove(&remote, is_dir)
+                            .map(|()| crate::i18n::trf("Deleted {}", &[&name]))
+                            .map_err(|e| e.to_string())
+                    },
+                );
             }
             P::Edit(name) => return self.sftp_edit_start(pane, name),
             P::Change(name, field) => {
@@ -4629,6 +4642,7 @@ impl App {
             }
             P::ChangeCancel => panel.change = None,
             P::ChangeSubmit => return self.sftp_change(pane),
+            P::DropQueue => panel.queue.clear(),
             P::NewFolderInput(t) => panel.new_folder = t,
             P::NewFolderToggle => panel.new_folder_open = !panel.new_folder_open,
             P::FilterToggle => {
@@ -4652,12 +4666,16 @@ impl App {
                     return Task::none();
                 }
                 let remote = panel.remote(&name);
-                return self.sftp_job(pane, format!("Creating {name}"), move |client, _| {
-                    client
-                        .mkdir(&remote)
-                        .map(|()| format!("Created {name}"))
-                        .map_err(|e| e.to_string())
-                });
+                return self.sftp_change_job(
+                    pane,
+                    crate::i18n::trf("Creating {}", &[&name]),
+                    move |client| {
+                        client
+                            .mkdir(&remote)
+                            .map(|()| crate::i18n::trf("Created {}", &[&name]))
+                            .map_err(|e| e.to_string())
+                    },
+                );
             }
             P::Save(name) => {
                 let dir = dirs::download_dir().or_else(dirs::home_dir);
@@ -4745,6 +4763,39 @@ impl App {
         Task::none()
     }
 
+    /// Says how a transfer or a change ended and lists the folder again.
+    fn sftp_ended(
+        &mut self,
+        pane: PaneId,
+        label: String,
+        result: Result<String, String>,
+    ) -> Task<Msg> {
+        let Some(panel) = self.sftp.get_mut(&pane) else {
+            return Task::none();
+        };
+        let ok = result.is_ok();
+        let text = result.unwrap_or_else(|why| why);
+        panel.message = Some(text.clone());
+        panel.outcome = Some(sftp_panel::Outcome {
+            label,
+            ok,
+            text,
+            at: std::time::Instant::now(),
+        });
+        let mut tasks = Vec::new();
+        if ok {
+            let path = panel.path.clone();
+            tasks.push(self.sftp_list(pane, path));
+        }
+        // The card goes away by itself: wake the window once it has expired.
+        let wait = sftp_panel::outcome_lifetime(ok) + std::time::Duration::from_millis(100);
+        tasks.push(Task::perform(
+            async move { tokio::time::sleep(wait).await },
+            |()| Msg::Tick,
+        ));
+        Task::batch(tasks)
+    }
+
     /// Renames an item or gives it other permissions, as the box under it says.
     fn sftp_change(&mut self, pane: PaneId) -> Task<Msg> {
         let Some(panel) = self.sftp.get_mut(&pane) else {
@@ -4767,7 +4818,7 @@ impl App {
                 }
                 let to = panel.remote(&value);
                 let label = crate::i18n::trf("Renaming {}", &[&old]);
-                self.sftp_job(pane, label, move |client, _| {
+                self.sftp_change_job(pane, label, move |client| {
                     client
                         .rename(&remote, &to)
                         .map(|()| crate::i18n::trf("Renamed to {}", &[&value]))
@@ -4783,7 +4834,7 @@ impl App {
                     return Task::none();
                 };
                 let label = crate::i18n::trf("Changing permissions of {}", &[&old]);
-                self.sftp_job(pane, label, move |client, _| {
+                self.sftp_change_job(pane, label, move |client| {
                     client
                         .chmod(&remote, mode)
                         .map(|()| crate::i18n::trf("Permissions of {} are now {}", &[&old, &value]))
@@ -9260,7 +9311,8 @@ impl App {
                 config_events,
             ));
         }
-        if !self.transfers.is_empty() {
+        // A running file transfer moves its bar and speed by itself.
+        if !self.transfers.is_empty() || self.sftp.values().any(|p| p.transfer.is_some()) {
             subs.push(iced::time::every(Duration::from_millis(400)).map(|_| Msg::Tick));
         }
         if self.settings.config.features.mcp

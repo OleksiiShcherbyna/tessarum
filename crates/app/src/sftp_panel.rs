@@ -46,6 +46,8 @@ pub enum Msg {
     ChangeInput(String),
     ChangeSubmit,
     ChangeCancel,
+    /// Forget the transfers that have not started.
+    DropQueue,
 }
 
 /// What the box under an item changes.
@@ -74,6 +76,58 @@ pub enum Status {
 pub struct Transfer {
     pub label: String,
     pub progress: Arc<Progress>,
+    /// Measures how fast it goes, from what was seen while drawing.
+    pub meter: std::cell::RefCell<Meter>,
+}
+
+/// What a transfer does on its worker thread.
+pub type Job =
+    Box<dyn FnOnce(Arc<SftpClient>, Arc<Progress>) -> Result<String, String> + Send + 'static>;
+
+/// How far back the speed is measured.
+const WINDOW: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The speed over the last few seconds.
+#[derive(Default)]
+pub struct Meter {
+    seen: std::collections::VecDeque<(std::time::Instant, u64)>,
+}
+
+impl Meter {
+    /// Notes that `done` bytes have moved by `now`; bytes a second once there is enough to tell.
+    pub fn rate(&mut self, now: std::time::Instant, done: u64) -> Option<u64> {
+        if self
+            .seen
+            .back()
+            .is_none_or(|(at, _)| now.duration_since(*at).as_millis() >= 200)
+        {
+            self.seen.push_back((now, done));
+        }
+        while self.seen.len() > 2 && now.duration_since(self.seen[1].0) >= WINDOW {
+            self.seen.pop_front();
+        }
+        let (from, was) = *self.seen.front()?;
+        let span = now.duration_since(from).as_secs_f64();
+        (span >= 0.5).then(|| (done.saturating_sub(was) as f64 / span) as u64)
+    }
+}
+
+/// `4.2 MB/s, 1:05 left`; empty while the speed is not known or nothing moves.
+fn pace(rate: Option<u64>, left: u64) -> String {
+    let Some(rate) = rate.filter(|r| *r > 0) else {
+        return String::new();
+    };
+    let speed = format!("{}/s", human_size(rate));
+    if left == 0 {
+        return speed;
+    }
+    let secs = left.div_ceil(rate);
+    let time = if secs >= 3600 {
+        format!("{}:{:02}:{:02}", secs / 3600, secs % 3600 / 60, secs % 60)
+    } else {
+        format!("{}:{:02}", secs / 60, secs % 60)
+    };
+    format!("{speed}, {}", crate::i18n::trf("{} left", &[&time]))
 }
 
 /// How the last transfer ended, kept on screen for a few seconds.
@@ -97,6 +151,8 @@ pub struct Panel {
     pub path: String,
     pub entries: Vec<Entry>,
     pub transfer: Option<Transfer>,
+    /// Transfers that start when the one running ends.
+    pub queue: std::collections::VecDeque<(String, Job)>,
     pub outcome: Option<Outcome>,
     pub message: Option<String>,
     pub new_folder: String,
@@ -121,6 +177,7 @@ impl Panel {
             path: String::new(),
             entries: Vec::new(),
             transfer: None,
+            queue: std::collections::VecDeque::new(),
             outcome: None,
             message: None,
             new_folder: String::new(),
@@ -176,16 +233,21 @@ pub fn toast<'a, M: 'a>(card: &Card<'a>, fg: Color) -> Element<'a, M> {
         Card::Running(t) => {
             let pct = percent(&t.progress);
             let files = t.progress.files_total.load(Ordering::Relaxed);
-            let detail = if files > 1 {
-                format!(
+            let done = t.progress.done.load(Ordering::Relaxed);
+            let total = t.progress.total.load(Ordering::Relaxed);
+            let rate = t.meter.borrow_mut().rate(std::time::Instant::now(), done);
+            let mut parts = Vec::new();
+            if files > 1 {
+                parts.push(format!(
                     "{} / {} {}",
                     t.progress.files_done.load(Ordering::Relaxed).min(files),
                     files,
                     crate::i18n::tr("files")
-                )
-            } else {
-                String::new()
-            };
+                ));
+            }
+            parts.push(pace(rate, total.saturating_sub(done)));
+            parts.retain(|p| !p.is_empty());
+            let detail = parts.join(" · ");
             (
                 t.label.clone(),
                 detail,
@@ -572,9 +634,26 @@ pub fn view<'a>(
     };
 
     let status_line: Element<'a, Msg> = match (&panel.transfer, &panel.message) {
-        (Some(t), _) => text(format!("{} {}%", t.label, percent(&t.progress)))
-            .size(12)
-            .into(),
+        (Some(t), _) => {
+            let running = text(format!("{} {}%", t.label, percent(&t.progress))).size(12);
+            let mut line = row![running].spacing(10).align_y(iced::Center);
+            if !panel.queue.is_empty() {
+                let count = panel.queue.len().to_string();
+                line = line
+                    .push(
+                        text(crate::i18n::trf("Waiting: {}", &[&count]))
+                            .size(12)
+                            .color(muted(fg)),
+                    )
+                    .push(hinted(
+                        Icon::Close,
+                        "Do not start the waiting ones",
+                        fg,
+                        Msg::DropQueue,
+                    ));
+            }
+            line.into()
+        }
         (None, Some(m)) => text(m.as_str()).size(12).color(muted(fg)).into(),
         _ => text(crate::i18n::tr("Drop files here to upload"))
             .size(12)
@@ -629,6 +708,23 @@ pub fn view<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_speed_is_of_the_last_seconds() {
+        use std::time::{Duration, Instant};
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut meter = Meter::default();
+        assert_eq!(meter.rate(at(0), 0), None);
+        assert_eq!(meter.rate(at(1000), 500), Some(500));
+        // A stall pulls the figure down once the fast start has left the window.
+        for s in 2..=8 {
+            meter.rate(at(s * 1000), 500);
+        }
+        assert_eq!(meter.rate(at(9000), 500), Some(0));
+        assert_eq!(pace(Some(0), 10), "");
+        assert!(pace(Some(1024), 1024 * 65).contains("1:05"));
+    }
 
     #[test]
     fn percent_handles_unknown_and_overshoot() {

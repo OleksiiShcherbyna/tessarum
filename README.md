@@ -121,7 +121,7 @@ A marked server is red, and a command that deletes, stops or restarts is asked a
 <td valign="top">
 
 **Files and ports**<br>
-Browse files and move them with a click. Edit a file on the server in your own editor, rename it, change its permissions. Forward a port in a small window.
+Browse files and move them with a click. Edit a file on the server in your own editor, rename it, change its permissions. Transfers queue up and show speed and time left. Forward a port in a small window.
 
 </td>
 <td valign="top">

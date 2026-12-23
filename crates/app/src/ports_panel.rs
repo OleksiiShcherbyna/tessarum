@@ -448,6 +448,7 @@ mod tests {
         let transfer = crate::sftp_panel::Transfer {
             label: "Uploading project".into(),
             progress,
+            meter: Default::default(),
         };
         let path = std::path::Path::new(&out).join("transfer-card");
         assert!(

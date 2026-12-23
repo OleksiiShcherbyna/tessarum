@@ -54,6 +54,16 @@ pub fn current() -> Lang {
 
 /// `(English, Russian, Ukrainian)`.
 const TABLE: &[(&str, &str, &str)] = &[
+    ("{} left", "осталось {}", "лишилося {}"),
+    ("Waiting: {}", "Ждут: {}", "Чекають: {}"),
+    (
+        "Do not start the waiting ones",
+        "Не начинать ожидающие",
+        "Не починати ті, що чекають",
+    ),
+    ("Deleting {}", "Удаление {}", "Видалення {}"),
+    ("Creating {}", "Создание {}", "Створення {}"),
+    ("Created {}", "Создано: {}", "Створено: {}"),
     (
         "Move the cursor by click",
         "Курсор щелчком",
