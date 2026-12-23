@@ -3054,11 +3054,11 @@ fn page_for<'a>(
                 pick_list(names, Some(config.default_profile.clone()), Msg::DefaultProfile)
                     .width(240),
             );
-            let bar = row![
-                text_input(crate::i18n::tr("Filter"), &state.profile_filter)
+            let filter = text_input(crate::i18n::tr("Filter"), &state.profile_filter)
                     .on_input(Msg::ProfileFilter)
                     .padding([8, 12])
-                    .width(Fill),
+                    .width(Fill);
+            let buttons = row![
                 pick_list(
                     crate::profile_form::KINDS.map(String::from).to_vec(),
                     None::<String>,
@@ -3084,6 +3084,15 @@ fn page_for<'a>(
             ]
             .spacing(10)
             .align_y(iced::Center);
+            // In a narrow window the filter keeps a line of its own.
+            let bar: Element<'a, Msg> = if narrow() {
+                column![filter, buttons].spacing(10).into()
+            } else {
+                row![filter, buttons]
+                    .spacing(10)
+                    .align_y(iced::Center)
+                    .into()
+            };
             let new_group = row![
                 text_input(crate::i18n::tr("New group name"), &state.group_name)
                     .on_input(Msg::GroupName)
