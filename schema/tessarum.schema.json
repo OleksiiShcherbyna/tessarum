@@ -64,6 +64,7 @@
         "agent_resume": true,
         "auto_sudo": false,
         "backups": false,
+        "changes": true,
         "chat": true,
         "click_cursor": true,
         "confirm_close": false,
@@ -492,6 +493,11 @@
           "description": "Keep dated copies of the settings file in a `backups` folder next to it (the last 20).",
           "type": "boolean",
           "default": false
+        },
+        "changes": {
+          "description": "A panel with what changed in the folder since the last commit.",
+          "type": "boolean",
+          "default": true
         },
         "chat": {
           "description": "The AI chat on the right and its button.",

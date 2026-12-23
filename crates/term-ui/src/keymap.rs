@@ -66,6 +66,8 @@ pub enum Command {
     Runbooks,
     /// The recordings of sessions.
     Recordings,
+    /// What changed in the folder, on the right.
+    Changes,
     /// Clear the screen (the shell redraws its prompt).
     Clear,
     /// Full screen on or off.
@@ -275,6 +277,7 @@ impl Command {
             Command::Chat => "AI chat",
             Command::Runbooks => "Runbooks",
             Command::Recordings => "Recordings",
+            Command::Changes => "Changes",
             Command::Fullscreen => "Toggle full screen",
             Command::MaximizePane => "Maximize pane",
             Command::Broadcast => "Type into all panes",
@@ -322,6 +325,7 @@ impl Command {
             ("chat", Command::Chat),
             ("runbooks", Command::Runbooks),
             ("recordings", Command::Recordings),
+            ("changes", Command::Changes),
             ("palette", Command::Palette),
             ("tab.rename", Command::RenameTab),
             ("tab.reopen", Command::ReopenTab),

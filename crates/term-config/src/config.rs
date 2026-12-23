@@ -563,6 +563,8 @@ pub struct Features {
     pub agent_info: bool,
     /// Passwords of profiles can come from 1Password or Bitwarden.
     pub password_managers: bool,
+    /// A panel with what changed in the folder since the last commit.
+    pub changes: bool,
 }
 
 impl Default for Features {
@@ -587,13 +589,14 @@ impl Default for Features {
             agent_resume: true,
             agent_info: true,
             password_managers: true,
+            changes: true,
         }
     }
 }
 
 impl Features {
     /// The ids of the switches, in the order the settings list them.
-    pub const IDS: [&'static str; 19] = [
+    pub const IDS: [&'static str; 20] = [
         "chat",
         "confirm_close",
         "keep_scrollback",
@@ -613,6 +616,7 @@ impl Features {
         "agent_resume",
         "agent_info",
         "password_managers",
+        "changes",
     ];
 
     /// Whether the feature with this id is on. An unknown id is off.
@@ -637,6 +641,7 @@ impl Features {
             "agent_resume" => self.agent_resume,
             "agent_info" => self.agent_info,
             "password_managers" => self.password_managers,
+            "changes" => self.changes,
             _ => false,
         }
     }
@@ -663,6 +668,7 @@ impl Features {
             "agent_resume" => self.agent_resume = on,
             "agent_info" => self.agent_info = on,
             "password_managers" => self.password_managers = on,
+            "changes" => self.changes = on,
             _ => {}
         }
     }

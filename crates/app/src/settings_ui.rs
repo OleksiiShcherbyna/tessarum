@@ -863,7 +863,7 @@ fn shown_autolock(minutes: u32) -> String {
 /// A switch: a quiet track with a grey knob when off, the accent with a white knob when on.
 /// The extra features of the Plugins page: title, what it does, and the id of its switch under
 /// `[features]`. What is always there is not listed: there is nothing to turn on.
-const CATALOG: [(&str, &str, &str); 19] = [
+const CATALOG: [(&str, &str, &str); 20] = [
     (
         "AI chat",
         "A panel on the right, opened by the button beside the settings. Only what you write in it is sent.",
@@ -903,6 +903,11 @@ const CATALOG: [(&str, &str, &str); 19] = [
         "Password managers",
         "A profile can take its password from 1Password (op://...) or Bitwarden (bw:name).",
         "password_managers",
+    ),
+    (
+        "Changes panel",
+        "What changed in the folder of the tab since the last commit, file by file, on the right.",
+        "changes",
     ),
     (
         "Confirm before closing",

@@ -335,6 +335,11 @@ enum Msg {
     ToggleChat,
     Runbook(crate::runbook::Msg),
     ToggleRunbooks,
+    /// The panel of changes.
+    Changes(crate::changes::Msg),
+    ToggleChanges,
+    /// Time to look at the folder again.
+    PollChanges,
     /// The pointer came over the panel on the right, or left it.
     OverDock(bool),
     /// The left button went down while a panel on the right is open.
@@ -1060,6 +1065,7 @@ struct App {
     /// The AI chat on the right.
     chat: crate::chat::Chat,
     runbooks: crate::runbook::Runbooks,
+    changes: crate::changes::Changes,
     over_dock: bool,
     /// Arguments for the panes about to be restored.
     resuming: HashMap<PaneId, Vec<String>>,
@@ -1281,6 +1287,7 @@ impl App {
             fullscreen: false,
             chat: crate::chat::Chat::default(),
             runbooks: Default::default(),
+            changes: Default::default(),
             over_dock: false,
             resuming: Default::default(),
             agent_facts: Default::default(),
@@ -1499,6 +1506,10 @@ impl App {
     /// The room the pinned side bar takes: the panes start beside it rather than under it.
     fn chat_dock(&self) -> f32 {
         let features = &self.settings.config.features;
+        if features.changes && self.changes.open {
+            let room = self.window.width * 0.5;
+            return crate::changes::WIDTH.min(room).max(260.0);
+        }
         if features.runbooks && self.runbooks.open {
             // As wide as the chat: the two share the place.
             return crate::chat::WIDTH.min(self.window.width * 0.45).max(240.0);
@@ -1525,6 +1536,74 @@ impl App {
         }
     }
 
+    fn toggle_changes(&mut self) -> Task<Msg> {
+        if self.changes.open || !self.settings.config.features.changes {
+            self.changes.open = false;
+            return Task::none();
+        }
+        (self.chat.open, self.chat.focused) = (false, false);
+        (self.runbooks.open, self.runbooks.focused) = (false, false);
+        self.changes.open = true;
+        self.changes.busy = false;
+        self.read_changes()
+    }
+
+    /// Looks at the folder of the tab in front, in the background.
+    fn read_changes(&mut self) -> Task<Msg> {
+        if !self.changes.open || self.changes.busy {
+            return Task::none();
+        }
+        let folder = self.project_folder();
+        if folder != self.changes.folder {
+            self.changes.folder.clone_from(&folder);
+            (self.changes.top, self.changes.files) = (None, Vec::new());
+            self.changes.message = None;
+        }
+        let Some(folder) = folder else {
+            self.changes.message = Some(crate::changes::NOT_A_REPOSITORY.to_string());
+            return Task::none();
+        };
+        let own = std::env::var_os("PATH");
+        let path = term_config::search_path(own.as_deref(), dirs::home_dir().as_deref()).or(own);
+        let Some(git) = term_config::find_program("git", path.as_deref()) else {
+            self.changes.message = Some(crate::changes::NO_GIT.to_string());
+            return Task::none();
+        };
+        self.changes.busy = true;
+        let asked = folder.clone();
+        Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || crate::changes::read(&folder, &git))
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()))
+            },
+            move |found| Msg::Changes(crate::changes::Msg::Read(asked.clone(), found)),
+        )
+    }
+
+    fn on_changes(&mut self, msg: crate::changes::Msg) -> Task<Msg> {
+        use crate::changes::Msg as C;
+        match msg {
+            C::Close => self.changes.open = false,
+            C::Refresh => return self.read_changes(),
+            C::Toggle(path) => {
+                if !self.changes.unfolded.remove(&path) {
+                    self.changes.unfolded.insert(path);
+                }
+            }
+            C::Edit(path) => {
+                if let Some(top) = &self.changes.top {
+                    let editor = self.settings.config.sftp_editor.clone();
+                    if let Err(why) = crate::sftp_edit::open(&top.join(path), editor.as_deref()) {
+                        self.notice = Some(why);
+                    }
+                }
+            }
+            C::Read(folder, found) => self.changes.answer(folder, found),
+        }
+        Task::none()
+    }
+
     fn toggle_runbooks(&mut self) {
         if self.runbooks.open || !self.settings.config.features.runbooks {
             (self.runbooks.open, self.runbooks.focused) = (false, false);
@@ -1532,6 +1611,7 @@ impl App {
         }
         self.chat.open = false;
         self.chat.focused = false;
+        self.changes.open = false;
         self.runbooks.open = true;
         if let Some(folder) = self.runbooks_folder() {
             self.runbooks.read(&folder);
@@ -1586,6 +1666,7 @@ impl App {
             return Task::none();
         }
         self.runbooks.open = false;
+        self.changes.open = false;
         use crate::chat::Backend;
         let mut backends = Vec::new();
         for (cli, backend) in [
@@ -2892,6 +2973,9 @@ impl App {
                 if self.players.contains_key(&pane)
                     && !matches!(event, SessionEvent::Wakeup | SessionEvent::Exited(_)) => {}
             Msg::ToggleRunbooks => self.toggle_runbooks(),
+            Msg::Changes(m) => return self.on_changes(m),
+            Msg::ToggleChanges => return self.toggle_changes(),
+            Msg::PollChanges => return self.read_changes(),
             Msg::Session(pane, SessionEvent::Wakeup) => {
                 self.dirty.insert(pane);
                 // Its question may be drawn after its spinner stops.
@@ -7148,6 +7232,7 @@ impl App {
             Command::Chat => return self.toggle_chat(),
             Command::Runbooks => self.toggle_runbooks(),
             Command::Recordings => return self.open_recordings(),
+            Command::Changes => return self.toggle_changes(),
             Command::Palette => {
                 self.palette = Some(CommandPalette {
                     query: String::new(),
@@ -7290,7 +7375,16 @@ impl App {
         };
         let panes: Element<'_, Msg> = if self.chat_dock() > 0.0 {
             let pane = self.workspace.active_pane().unwrap_or_default();
-            let chat = if self.settings.config.features.runbooks && self.runbooks.open {
+            let chat = if self.settings.config.features.changes && self.changes.open {
+                container(
+                    self.changes
+                        .view(&self.theme(), self.font)
+                        .map(Msg::Changes),
+                )
+                .width(self.chat_dock())
+                .height(Fill)
+                .into()
+            } else if self.settings.config.features.runbooks && self.runbooks.open {
                 container(
                     self.runbooks
                         .view(&self.theme(), self.font)
@@ -8195,6 +8289,18 @@ impl App {
                 None,
             )
         });
+        let changes = self.settings.config.features.changes.then(|| {
+            crate::kit::hint(
+                button(icon(Icon::Diff, 14.0).center())
+                    .width(32)
+                    .height(28)
+                    .padding(0)
+                    .style(flat(fg))
+                    .on_press(Msg::ToggleChanges),
+                "Changes",
+                None,
+            )
+        });
         let runbooks = self.settings.config.features.runbooks.then(|| {
             crate::kit::hint(
                 button(icon(Icon::Book, 14.0).center())
@@ -8243,15 +8349,21 @@ impl App {
                     .push(container(text("")).height(self.buttons_height()))
                     .push(col);
             }
-            container(col.push(controls).push(runbooks).push(chat).push(gear))
-                .width(SIDE_TABS)
-                .height(Fill)
-                .padding(4)
-                .style(move |_| container::Style {
-                    background: Some(Background::Color(chrome)),
-                    ..container::Style::default()
-                })
-                .into()
+            container(
+                col.push(controls)
+                    .push(changes)
+                    .push(runbooks)
+                    .push(chat)
+                    .push(gear),
+            )
+            .width(SIDE_TABS)
+            .height(Fill)
+            .padding(4)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(chrome)),
+                ..container::Style::default()
+            })
+            .into()
         } else {
             let mut r = Row::new().align_y(iced::Center).height(Fill);
             r = r.push(container(text("")).width(traffic_lights()));
@@ -8274,6 +8386,7 @@ impl App {
                 .on_exit(Msg::TitleGrip(false));
             container(
                 r.push(drag)
+                    .push(changes)
                     .push(runbooks)
                     .push(chat)
                     .push(container(gear).padding([0, 8])),
@@ -9892,6 +10005,9 @@ impl App {
                 }) => Some(Msg::PaletteMove(-1)),
                 _ => None,
             }));
+        }
+        if self.changes.open && self.settings.config.features.changes && !self.away {
+            subs.push(iced::time::every(Duration::from_secs(3)).map(|_| Msg::PollChanges));
         }
         if self.players.values().any(|p| p.replay.playing()) {
             subs.push(iced::time::every(Duration::from_millis(200)).map(|_| Msg::Tick));

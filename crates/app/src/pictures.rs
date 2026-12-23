@@ -331,6 +331,14 @@ fn scenes() -> Vec<Scene> {
             app.runbooks.files = vec!["deploy.md".into(), "web-server.md".into()];
             app.runbooks.removing = Some("deploy.md".into());
         }),
+        ("changes", |app, _| {
+            app.changes.open = true;
+            app.changes.top = Some("/project".into());
+            app.changes.files = crate::changes::parse(
+                "diff --git a/src/login.rs b/src/login.rs\n@@ -10,3 +10,4 @@ fn login()\n     let user = find(name)?;\n-    check(user);\n+    check(&user)?;\n+    audit(&user);\ndiff --git a/README.md b/README.md\nnew file mode 100644\n@@ -0,0 +1 @@\n+# Project\n",
+            );
+            app.changes.unfolded.insert("src/login.rs".into());
+        }),
         ("ports", |app, pane| {
             app.ports.insert(pane, ports_panel::Panel::default());
         }),

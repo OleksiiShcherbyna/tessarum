@@ -54,6 +54,7 @@ pub enum Icon {
     Agent,
     Chat,
     Pause,
+    Diff,
 }
 
 impl Icon {
@@ -63,6 +64,7 @@ impl Icon {
             Icon::Agent => '\u{ea86}',
             Icon::Chat => '\u{ea6b}',
             Icon::Pause => '\u{ead1}',
+            Icon::Diff => '\u{eae1}',
             Icon::Gear => '\u{eb51}',
             Icon::Pin => '\u{eba0}',
             Icon::Plus => '\u{ea60}',

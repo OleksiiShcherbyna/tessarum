@@ -9,6 +9,7 @@ mod ai_ask;
 mod anim;
 mod answer;
 mod app;
+mod changes;
 mod chat;
 mod fade_scroll;
 mod fonts;

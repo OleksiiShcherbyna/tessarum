@@ -54,6 +54,41 @@ pub fn current() -> Lang {
 
 /// `(English, Russian, Ukrainian)`.
 const TABLE: &[(&str, &str, &str)] = &[
+    ("Changes panel", "Панель изменений", "Панель змін"),
+    (
+        "What changed in the folder of the tab since the last commit, file by file, on the right.",
+        "Что изменилось в папке вкладки с последнего коммита, по файлам, справа.",
+        "Що змінилося в теці вкладки з останнього коміту, по файлах, праворуч.",
+    ),
+    (
+        "This folder is not in a git repository.",
+        "Эта папка не в репозитории git.",
+        "Ця тека не в репозиторії git.",
+    ),
+    (
+        "Git is not installed.",
+        "Git не установлен.",
+        "Git не встановлено.",
+    ),
+    (
+        "Nothing has changed since the last commit.",
+        "С последнего коммита ничего не изменилось.",
+        "З останнього коміту нічого не змінилося.",
+    ),
+    (
+        "{} more lines are not shown.",
+        "Ещё строк не показано: {}.",
+        "Ще рядків не показано: {}.",
+    ),
+    ("new", "новый", "новий"),
+    ("deleted", "удалён", "видалений"),
+    ("renamed", "переименован", "перейменований"),
+    ("binary", "двоичный", "двійковий"),
+    (
+        "git failed",
+        "git завершился с ошибкой",
+        "git завершився з помилкою",
+    ),
     (
         "Asking the password manager...",
         "Спрашиваю менеджер паролей...",
