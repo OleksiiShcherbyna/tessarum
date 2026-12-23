@@ -16,6 +16,7 @@
       "description": "Who answers in the AI chat.",
       "$ref": "#/$defs/AiChat",
       "default": {
+        "keep": true,
         "model": "",
         "provider": "auto"
       }
@@ -295,6 +296,11 @@
       "description": "Who answers in the AI chat.",
       "type": "object",
       "properties": {
+        "keep": {
+          "description": "Keep the conversation for the next launch, in a private file.",
+          "type": "boolean",
+          "default": true
+        },
         "model": {
           "description": "Model name. Empty: the program's or provider's own choice.",
           "type": "string",

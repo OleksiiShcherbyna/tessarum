@@ -246,6 +246,7 @@ pub enum Msg {
     AskModel(String),
     ChatProvider(crate::chat::Choice),
     ChatModel(crate::models::Model),
+    ChatKeep(bool),
     /// Open one of the project's web pages in the browser.
     OpenUrl(String),
     /// Typing the name of a new group.
@@ -490,6 +491,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
             // A model of somebody else would not be known to this one.
             config.ai_chat.model.clear();
         }
+        Msg::ChatKeep(on) => config.ai_chat.keep = *on,
         Msg::ChatModel(m) => {
             config.ai_chat.model = m.id.clone();
         }
@@ -977,6 +979,14 @@ fn chat_options<'a>(
             "Automatic is whoever answers the other questions. One that is not on this computer is passed over.",
         ),
         pick_list(everybody, Some(Choice(chosen)), Msg::ChatProvider).text_size(13),
+    ));
+    let col = col.push(setting(
+        fg,
+        crate::i18n::tr("Keep the conversation"),
+        crate::i18n::tr(
+            "It is there after a restart, in a private file on this computer. New chat removes it.",
+        ),
+        toggler(config.ai_chat.keep).on_toggle(Msg::ChatKeep),
     ));
     if chosen.is_none() {
         return col;

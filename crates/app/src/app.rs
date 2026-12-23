@@ -959,6 +959,8 @@ struct App {
     fullscreen: bool,
     /// The AI chat on the right.
     chat: crate::chat::Chat,
+    /// Stops the answer being written.
+    chat_stop: Option<iced::task::Handle>,
     /// The pane whose quick commands menu is open.
     quick_menu: Option<PaneId>,
     /// The category of the commands menu that is open: `None` is the first, empty is none.
@@ -1159,6 +1161,7 @@ impl App {
             broadcast: false,
             fullscreen: false,
             chat: crate::chat::Chat::default(),
+            chat_stop: None,
             quick_menu: None,
             quick_group: None,
             quick_form: None,
@@ -1406,6 +1409,14 @@ impl App {
             Who::Key { id: "openai", .. } => Backend::OpenAi,
             Who::Key { .. } => Backend::OpenRouter,
         });
+        if self.chat.turns.is_empty()
+            && self.settings.config.ai_chat.keep
+            && let Some(text) = self
+                .chat_file()
+                .and_then(|f| std::fs::read_to_string(f).ok())
+        {
+            self.chat.restore(&text);
+        }
         self.chat.offer(backends, usual);
         let chosen = &self.settings.config.ai_chat;
         self.chat.prefer(&chosen.provider, &chosen.model);
@@ -1430,6 +1441,46 @@ impl App {
         })
     }
 
+    /// The selected text or the output of the last command of the active pane, secrets hidden
+    /// and capped.
+    fn terminal_part(&self, source: crate::chat::Source) -> Option<String> {
+        const MOST: usize = 24_000;
+        let p = self.panes.get(&self.workspace.active_pane()?)?;
+        let text = match source {
+            crate::chat::Source::Selection => {
+                let (a, b) = p.selection.filter(|sel| !sel.is_empty())?.ordered();
+                p.session.text_in_range(a, b).ok()?
+            }
+            crate::chat::Source::LastOutput => {
+                let blocks = p.session.command_blocks().ok()?;
+                let i = blocks
+                    .iter()
+                    .rposition(|b| b.output.is_some() && !b.running)?;
+                p.session.output_text(i).ok()??
+            }
+        };
+        let text = crate::redact::redact(text.trim_end());
+        // The end of a long output is where it says what went wrong.
+        let skip = text.chars().count().saturating_sub(MOST);
+        Some(text.chars().skip(skip).collect()).filter(|t: &String| !t.trim().is_empty())
+    }
+
+    fn chat_file(&self) -> Option<PathBuf> {
+        Some(self.paths.as_ref()?.root().join("chat.json"))
+    }
+
+    /// Keeps the conversation for the next launch, or removes what was kept.
+    fn save_chat(&self) {
+        let Some(file) = self.chat_file() else {
+            return;
+        };
+        if self.settings.config.ai_chat.keep && !self.chat.turns.is_empty() {
+            let _ = term_config::write_private(&file, &self.chat.to_text());
+        } else {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+
     /// Asks every provider there is a key for which models it has now.
     fn fetch_models(&self) -> Task<Msg> {
         use crate::chat::Backend;
@@ -1452,7 +1503,11 @@ impl App {
         use crate::chat::Action;
         // A choice made in the panel is the one it opens with next time.
         let picked = matches!(msg, crate::chat::Msg::Pick(_) | crate::chat::Msg::Model(_));
+        let ended = matches!(msg, crate::chat::Msg::Answer(..) | crate::chat::Msg::Clear);
         let action = self.chat.update(msg);
+        if ended {
+            self.save_chat();
+        }
         if picked && let Some((provider, model)) = self.chat.choice() {
             let kept = &mut self.settings.config.ai_chat;
             (kept.provider, kept.model) = (provider.into(), model.to_string());
@@ -1475,25 +1530,49 @@ impl App {
                     .provider()
                     .and_then(|id| Some((id, self.api_key(id)?)));
                 let machine = std::env::consts::OS.to_string();
-                return Task::perform(
-                    async move {
-                        let mode = crate::ai_ask::Mode::Chat;
-                        match (program, key) {
-                            (Some((cli, program)), _) => {
-                                crate::ai_ask::ask_cli(cli, program, mode, model, machine, prompt)
-                                    .await
+                use crate::ai_ask::{Piece, Writer};
+                let writer = match (program, key) {
+                    (Some((cli, program)), _) => Writer::Program(cli, program),
+                    (None, Some((id, key))) => Writer::Provider(id, key),
+                    (None, None) => {
+                        let gone = crate::i18n::tr("This model is not available any more.");
+                        return Task::done(Msg::Chat(crate::chat::Msg::Answer(
+                            ticket,
+                            Err(gone.to_string()),
+                        )));
+                    }
+                };
+                let answer = crate::ai_ask::chat_stream(writer, model, machine, prompt);
+                let (task, handle) = Task::run(answer, move |piece| {
+                    Msg::Chat(match piece {
+                        Piece::Delta(text) => crate::chat::Msg::Delta(ticket, text),
+                        Piece::Done(answer) => crate::chat::Msg::Answer(ticket, answer),
+                    })
+                })
+                .abortable();
+                self.chat_stop = Some(handle);
+                return task;
+            }
+            Some(Action::Stop) => {
+                if let Some(handle) = self.chat_stop.take() {
+                    handle.abort();
+                }
+                self.save_chat();
+            }
+            Some(Action::Attach(source)) => {
+                let text = self.terminal_part(source);
+                if text.is_none() {
+                    self.notice = Some(
+                        crate::i18n::tr(match source {
+                            crate::chat::Source::Selection => "Nothing is selected.",
+                            crate::chat::Source::LastOutput => {
+                                "No commands marked yet. Use Set up command blocks first."
                             }
-                            (None, Some((id, key))) => {
-                                crate::ai_ask::ask(id, model, mode, key, machine, prompt).await
-                            }
-                            (None, None) => {
-                                Err(crate::i18n::tr("This model is not available any more.")
-                                    .to_string())
-                            }
-                        }
-                    },
-                    move |answer| Msg::Chat(crate::chat::Msg::Answer(ticket, answer)),
-                );
+                        })
+                        .to_string(),
+                    );
+                }
+                return self.on_chat(crate::chat::Msg::Attached(text));
             }
             Some(Action::Copy(text)) => return clipboard::write(text),
             Some(Action::Type(command)) => {

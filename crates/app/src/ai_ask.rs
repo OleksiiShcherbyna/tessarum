@@ -164,7 +164,16 @@ impl Cli {
     /// its input.
     fn args(self) -> &'static [&'static str] {
         match self {
-            Cli::Claude => &["-p", "--tools", "", "--no-session-persistence"],
+            // "No tools" still leaves the connectors of the account: the strict switch drops
+            // them, and skills and slash commands go too.
+            Cli::Claude => &[
+                "-p",
+                "--tools",
+                "",
+                "--strict-mcp-config",
+                "--disable-slash-commands",
+                "--no-session-persistence",
+            ],
             // Codex has no one switch for "no tools": no shell and no web search, a sandbox
             // that cannot write or reach the network, and none of the person's own settings
             // (which may name MCP servers) or rules.
@@ -277,30 +286,16 @@ pub async fn ask_cli(
     .map_err(|e| e.to_string())?
 }
 
-/// The models `provider` says it has, as its own JSON.
-pub async fn model_list(provider: &str, key: String) -> Result<serde_json::Value, String> {
-    let (path, extra): (&str, &[(&str, &str)]) = match provider {
-        "anthropic" => (
-            "/v1/models?limit=100",
-            &[("anthropic-version", "2023-06-01")],
-        ),
-        "openai" => ("/v1/models", &[]),
-        "openrouter" => ("/api/v1/models", &[]),
-        _ => return Err("unknown provider".to_string()),
-    };
-    send(provider, "GET", path, extra, "", key, 30).await
-}
-
-/// One request to `provider` through the gate, which puts the key on it.
-async fn send(
+/// Sends one request to `provider` through the gate, which puts the key on it; the answer is
+/// read from what is returned.
+async fn open(
     provider: &str,
     method: &str,
     path: &str,
     extra: &[(&str, &str)],
     body: &str,
     key: String,
-    limit: u64,
-) -> Result<serde_json::Value, String> {
+) -> Result<tokio::io::DuplexStream, String> {
     let info = term_config::provider(provider).ok_or("unknown provider")?;
     let token = term_aigate::new_token().map_err(|_| "no randomness".to_string())?;
     let header = match info.header {
@@ -332,9 +327,40 @@ async fn send(
         head.push_str(&format!("{k}: {v}\r\n"));
     }
     head.push_str("\r\n");
-    let work = async {
+    let sent = async {
         client.write_all(head.as_bytes()).await?;
-        client.write_all(body.as_bytes()).await?;
+        client.write_all(body.as_bytes()).await
+    };
+    sent.await.map_err(|e| e.to_string())?;
+    Ok(client)
+}
+
+/// The models `provider` says it has, as its own JSON.
+pub async fn model_list(provider: &str, key: String) -> Result<serde_json::Value, String> {
+    let (path, extra): (&str, &[(&str, &str)]) = match provider {
+        "anthropic" => (
+            "/v1/models?limit=100",
+            &[("anthropic-version", "2023-06-01")],
+        ),
+        "openai" => ("/v1/models", &[]),
+        "openrouter" => ("/api/v1/models", &[]),
+        _ => return Err("unknown provider".to_string()),
+    };
+    send(provider, "GET", path, extra, "", key, 30).await
+}
+
+/// One request to `provider` through the gate, which puts the key on it.
+async fn send(
+    provider: &str,
+    method: &str,
+    path: &str,
+    extra: &[(&str, &str)],
+    body: &str,
+    key: String,
+    limit: u64,
+) -> Result<serde_json::Value, String> {
+    let mut client = open(provider, method, path, extra, body, key).await?;
+    let work = async {
         let mut out = Vec::new();
         client.read_to_end(&mut out).await?;
         Ok::<_, std::io::Error>(out)
@@ -385,6 +411,167 @@ pub async fn ask(
     .filter(|t| !t.is_empty())
     .ok_or("the answer had no text")?;
     finish(&text, mode)
+}
+
+/// What goes to the chat while it waits.
+#[derive(Debug, Clone)]
+pub enum Piece {
+    Delta(String),
+    Done(Result<String, String>),
+}
+
+/// Who writes the answer of the chat.
+pub enum Writer {
+    Program(Cli, std::path::PathBuf),
+    Provider(&'static str, String),
+}
+
+/// The answer of the chat, piece by piece. Dropping the stream stops the request, and the
+/// program with it.
+pub fn chat_stream(
+    writer: Writer,
+    model: String,
+    machine: String,
+    prompt: String,
+) -> impl iced::futures::Stream<Item = Piece> {
+    iced::stream::channel(
+        64,
+        async move |mut out: iced::futures::channel::mpsc::Sender<Piece>| {
+            use iced::futures::SinkExt;
+            let done = match writer {
+                Writer::Program(Cli::Claude, program) => {
+                    claude_stream(program, model, machine, prompt, &mut out).await
+                }
+                // Codex says nothing until it has the whole answer.
+                Writer::Program(cli, program) => {
+                    ask_cli(cli, program, Mode::Chat, model, machine, prompt).await
+                }
+                Writer::Provider(id, key) => {
+                    provider_stream(id, model, key, machine, prompt, &mut out).await
+                }
+            };
+            let _ = out.send(Piece::Done(done)).await;
+        },
+    )
+}
+
+type Out = iced::futures::channel::mpsc::Sender<Piece>;
+
+async fn claude_stream(
+    program: std::path::PathBuf,
+    model: String,
+    machine: String,
+    prompt: String,
+    out: &mut Out,
+) -> Result<String, String> {
+    use iced::futures::SinkExt;
+    use std::process::Stdio;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
+    let folder = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let mut command = tokio::process::Command::new(program);
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000);
+    command.args(Cli::Claude.args()).args([
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-partial-messages",
+    ]);
+    if !model.is_empty() {
+        command.args(["--model", &model]);
+    }
+    let mut child = command
+        .current_dir(folder.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let input = format!("{CHAT}\n\nSystem: {machine}\nRequest: {prompt}");
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(input.as_bytes())
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    let stdout = child.stdout.take().ok_or("no output")?;
+    let mut lines = BufReader::new(stdout).lines();
+    let (mut answer, mut reason) = (String::new(), None);
+    while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
+        if let Some(piece) = crate::stream::delta(&line) {
+            answer.push_str(&piece);
+            let _ = out.send(Piece::Delta(piece)).await;
+        }
+        reason = crate::stream::failure(&line).or(reason);
+    }
+    if let Some(reason) = reason {
+        return Err(reason);
+    }
+    if answer.is_empty() {
+        let mut err = String::new();
+        if let Some(mut stderr) = child.stderr.take() {
+            let _ = stderr.read_to_string(&mut err).await;
+        }
+        let err = err.trim();
+        return Err(if err.is_empty() {
+            "the claude program gave no answer (is it signed in?)".to_string()
+        } else {
+            let skip = err.chars().count().saturating_sub(300);
+            err.chars().skip(skip).collect()
+        });
+    }
+    Ok(answer)
+}
+
+async fn provider_stream(
+    provider: &str,
+    model: String,
+    key: String,
+    machine: String,
+    prompt: String,
+    out: &mut Out,
+) -> Result<String, String> {
+    use iced::futures::SinkExt;
+    let model = if model.trim().is_empty() {
+        default_model(provider).to_string()
+    } else {
+        model.trim().to_string()
+    };
+    let (path, extra, body) =
+        request(provider, &model, Mode::Chat, &machine, &prompt).ok_or("unknown provider")?;
+    let mut body: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
+    body["stream"] = true.into();
+    let mut client = open(provider, "POST", path, &extra, &body.to_string(), key).await?;
+    let mut lines = crate::stream::Lines::default();
+    let (mut answer, mut raw, mut buf) = (String::new(), Vec::new(), vec![0; 4096]);
+    loop {
+        // Three minutes of silence, not three minutes in all.
+        let n = tokio::time::timeout(Duration::from_secs(180), client.read(&mut buf))
+            .await
+            .map_err(|_| "the provider did not answer in time".to_string())?
+            .map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        if lines.status != Some(200) {
+            raw.extend_from_slice(&buf[..n]);
+        }
+        for line in lines.push(&buf[..n]) {
+            if let Some(piece) = crate::stream::delta(&line) {
+                answer.push_str(&piece);
+                let _ = out.send(Piece::Delta(piece)).await;
+            }
+        }
+    }
+    if lines.status != Some(200) {
+        parse_response(&raw)?;
+    }
+    if answer.is_empty() {
+        return Err("the answer had no text".to_string());
+    }
+    Ok(answer)
 }
 
 /// The answer as shown: the whole text for a question, else the command alone.

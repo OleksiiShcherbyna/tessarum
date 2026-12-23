@@ -31,6 +31,7 @@ mod segments;
 mod settings_ui;
 mod sftp_panel;
 mod speak;
+mod stream;
 mod switch;
 mod tokens;
 mod vars;

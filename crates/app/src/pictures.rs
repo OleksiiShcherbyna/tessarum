@@ -133,11 +133,13 @@ fn scenes() -> Vec<Scene> {
             app.chat.turns = vec![
                 Turn {
                     mine: true,
+                    attached: String::new(),
                     text: "How do I see which process holds port 80?".into(),
                     failed: false,
                 },
                 Turn {
                     mine: false,
+                    attached: String::new(),
                     text: "Ask the system who listens there:\n\n```bash\nsudo ss -ltnp 'sport = :80'\n```\n\nThe last column names the program and its **PID**.".into(),
                     failed: false,
                 },

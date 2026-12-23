@@ -91,10 +91,13 @@ impl std::fmt::Display for Choice {
 }
 
 /// One message.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Turn {
     pub mine: bool,
     pub text: String,
+    /// What was attached from the terminal to this question, secrets already hidden.
+    #[serde(default)]
+    pub attached: String,
     /// The answer did not come: the text says why, and it is not sent back to the model.
     pub failed: bool,
 }
@@ -104,6 +107,12 @@ pub enum Msg {
     Input(String),
     Send,
     Answer(u64, Result<String, String>),
+    /// A piece of the answer being written.
+    Delta(u64, String),
+    Stop,
+    Attach(Source),
+    Attached(Option<String>),
+    Detach,
     Pick(Backend),
     Model(Model),
     /// What a provider says it has.
@@ -114,6 +123,13 @@ pub enum Msg {
     Copy(String),
     Type(String),
     Settings,
+}
+
+/// What of the terminal can go with a question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    Selection,
+    LastOutput,
 }
 
 /// What the window has to do for the chat.
@@ -128,6 +144,8 @@ pub enum Action {
     },
     Copy(String),
     Type(String),
+    Attach(Source),
+    Stop,
     Settings,
     Closed,
 }
@@ -139,6 +157,10 @@ pub struct Chat {
     pub focused: bool,
     input: String,
     pub turns: Vec<Turn>,
+    /// Taken from the terminal for the next question.
+    attached: Option<String>,
+    /// The answer as far as it has come.
+    partial: String,
     /// Who can answer on this computer, found when the panel is opened.
     pub backends: Vec<Backend>,
     pub backend: Option<Backend>,
@@ -168,6 +190,18 @@ impl Chat {
             }
         }
         self.backends = backends;
+    }
+
+    /// The conversation to keep for the next launch; failures are not worth keeping.
+    pub fn to_text(&self) -> String {
+        let kept: Vec<&Turn> = self.turns.iter().filter(|t| !t.failed).collect();
+        let kept = &kept[kept.len().saturating_sub(100)..];
+        serde_json::to_string(&kept).unwrap_or_default()
+    }
+
+    /// Takes up a kept conversation; a file that cannot be read is no conversation.
+    pub fn restore(&mut self, text: &str) {
+        self.turns = serde_json::from_str(text).unwrap_or_default();
     }
 
     /// Takes the choice written in the settings. Who cannot answer on this computer is passed
@@ -236,8 +270,10 @@ impl Chat {
                 self.turns.push(Turn {
                     mine: true,
                     text: question,
+                    attached: self.attached.take().unwrap_or_default(),
                     failed: false,
                 });
+                self.partial.clear();
                 self.ticket += 1;
                 self.waiting = Some(self.ticket);
                 let model = self.model.clone();
@@ -253,13 +289,38 @@ impl Chat {
                     self.waiting = None;
                     let failed = answer.is_err();
                     let text = answer.unwrap_or_else(|e| e);
+                    self.partial.clear();
                     self.turns.push(Turn {
                         mine: false,
                         text,
+                        attached: String::new(),
                         failed,
                     });
                 }
             }
+            Msg::Delta(ticket, piece) => {
+                if self.waiting == Some(ticket) {
+                    self.partial.push_str(&piece);
+                }
+            }
+            Msg::Stop => {
+                if self.waiting.take().is_some() {
+                    // What had come stays; without any, the question is left unanswered.
+                    let text = std::mem::take(&mut self.partial);
+                    if !text.is_empty() {
+                        self.turns.push(Turn {
+                            mine: false,
+                            text,
+                            attached: String::new(),
+                            failed: false,
+                        });
+                    }
+                    return Some(Action::Stop);
+                }
+            }
+            Msg::Attach(source) => return Some(Action::Attach(source)),
+            Msg::Attached(text) => self.attached = text,
+            Msg::Detach => self.attached = None,
             Msg::Pick(b) => {
                 if self.backend != Some(b) {
                     self.backend = Some(b);
@@ -275,7 +336,11 @@ impl Chat {
             }
             Msg::Clear => {
                 self.turns.clear();
-                self.waiting = None;
+                self.attached = None;
+                self.partial.clear();
+                if self.waiting.take().is_some() {
+                    return Some(Action::Stop);
+                }
             }
             Msg::Close => {
                 self.open = false;
@@ -298,14 +363,21 @@ impl Chat {
     /// What is sent: the question alone, or with the conversation before it.
     fn prompt(&self) -> String {
         let said: Vec<&Turn> = self.turns.iter().filter(|t| !t.failed).collect();
+        let whole = |t: &Turn| {
+            if t.attached.is_empty() {
+                t.text.clone()
+            } else {
+                format!("{}\n\nFrom the terminal:\n```\n{}\n```", t.text, t.attached)
+            }
+        };
         if let [only] = said.as_slice() {
-            return only.text.clone();
+            return whole(only);
         }
         let mut lines = Vec::new();
         let mut size = 0;
         for turn in said.iter().rev() {
             let who = if turn.mine { "User" } else { "Assistant" };
-            let line = format!("{who}: {}", turn.text);
+            let line = format!("{who}: {}", whole(turn));
             size += line.len();
             // The question itself is sent whatever its size.
             if size > MOST_SENT && !lines.is_empty() {
@@ -379,7 +451,7 @@ impl Chat {
         } else if self.turns.is_empty() {
             talk = talk.push(
                 text(crate::i18n::tr(
-                    "Ask anything. Only what you type here is sent, nothing from the terminal.",
+                    "Ask anything. Only what you type here and what you attach is sent.",
                 ))
                 .size(13)
                 .color(tk.text_muted),
@@ -389,18 +461,65 @@ impl Chat {
             talk = talk.push(said(turn, tk, mono, pane));
         }
         if self.waiting.is_some() {
-            talk = talk.push(
+            talk = talk.push(if self.partial.is_empty() {
                 text(crate::i18n::tr("Thinking…"))
                     .size(13)
-                    .color(tk.text_muted),
-            );
+                    .color(tk.text_muted)
+                    .into()
+            } else {
+                written(&self.partial, tk, mono, pane)
+            });
         }
 
         let ready = self.backend.is_some() && self.waiting.is_none() && !self.input.is_empty();
-        let send = button(icon(Icon::ArrowUp, 13.0).center())
-            .padding([8, 11])
-            .style(kit::primary)
-            .on_press_maybe(ready.then_some(Msg::Send));
+        // While an answer is coming the same button stops it.
+        let send: Element<'a, Msg> = if self.waiting.is_some() {
+            kit::hint(
+                button(icon(Icon::Stop, 13.0).center())
+                    .padding([8, 11])
+                    .style(kit::secondary)
+                    .on_press(Msg::Stop),
+                "Stop",
+                None,
+            )
+        } else {
+            button(icon(Icon::ArrowUp, 13.0).center())
+                .padding([8, 11])
+                .style(kit::primary)
+                .on_press_maybe(ready.then_some(Msg::Send))
+                .into()
+        };
+        let take = |glyph: Icon, label: &'static str, source: Source| {
+            button(
+                row![
+                    icon(glyph, 11.0),
+                    text(crate::i18n::tr(label))
+                        .size(12)
+                        .wrapping(iced::widget::text::Wrapping::None),
+                ]
+                .spacing(5)
+                .align_y(iced::Center),
+            )
+            .padding([3, 8])
+            .style(kit::ghost)
+            .on_press(Msg::Attach(source))
+        };
+        let from_terminal: Element<'a, Msg> = match &self.attached {
+            Some(taken) => row![
+                icon(Icon::Terminal, 11.0).color(tk.accent),
+                text(lines_of(taken)).size(12).color(tk.accent).width(Fill),
+                tool(Icon::Close, "Remove", Msg::Detach),
+            ]
+            .spacing(6)
+            .align_y(iced::Center)
+            .into(),
+            None => row![
+                take(Icon::Copy, "Selection", Source::Selection),
+                take(Icon::Terminal, "Last output", Source::LastOutput),
+            ]
+            .spacing(4)
+            .into(),
+        };
         let ask = row![
             kit::text_input(crate::i18n::tr("Message"), &self.input)
                 .id(input_id())
@@ -420,6 +539,7 @@ impl Chat {
             scrollable(container(talk).padding(iced::Padding::ZERO.right(10)))
                 .anchor_bottom()
                 .height(Fill),
+            from_terminal,
             ask,
         ]
         .spacing(10)
@@ -464,7 +584,11 @@ fn said<'a>(turn: &'a Turn, tk: Tokens, mono: Font, pane: PaneId) -> Element<'a,
                 },
                 ..container::Style::default()
             });
-        return container(bubble)
+        let mut mine = Column::new().spacing(3).align_x(iced::Right).push(bubble);
+        if !turn.attached.is_empty() {
+            mine = mine.push(text(lines_of(&turn.attached)).size(11).color(tk.text_muted));
+        }
+        return container(mine)
             .padding(iced::Padding::ZERO.left(36))
             .align_right(Fill)
             .into();
@@ -472,8 +596,19 @@ fn said<'a>(turn: &'a Turn, tk: Tokens, mono: Font, pane: PaneId) -> Element<'a,
     if turn.failed {
         return text(turn.text.as_str()).size(13).color(tk.danger).into();
     }
+    written(&turn.text, tk, mono, pane)
+}
+
+/// How much is attached, in words.
+fn lines_of(text: &str) -> String {
+    crate::i18n::tr("From the terminal, lines: {n}")
+        .replace("{n}", &text.lines().count().to_string())
+}
+
+/// An answer: words, and commands that can be copied or typed.
+fn written<'a>(answer: &str, tk: Tokens, mono: Font, pane: PaneId) -> Element<'a, Msg> {
     let mut blocks = Column::new().spacing(8).width(Fill);
-    for block in crate::answer::parse(&turn.text) {
+    for block in crate::answer::parse(answer) {
         blocks = blocks.push(crate::answer::block_view(
             block,
             pane,
@@ -493,7 +628,7 @@ fn said<'a>(turn: &'a Turn, tk: Tokens, mono: Font, pane: PaneId) -> Element<'a,
     )
     .padding([2, 6])
     .style(kit::ghost)
-    .on_press(Msg::Copy(turn.text.clone()));
+    .on_press(Msg::Copy(answer.to_string()));
     column![blocks, copy].spacing(4).into()
 }
 

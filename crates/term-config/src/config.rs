@@ -453,6 +453,8 @@ pub struct AiChat {
     pub provider: String,
     /// Model name. Empty: the program's or provider's own choice.
     pub model: String,
+    /// Keep the conversation for the next launch, in a private file.
+    pub keep: bool,
 }
 
 impl Default for AiChat {
@@ -460,6 +462,7 @@ impl Default for AiChat {
         Self {
             provider: "auto".into(),
             model: String::new(),
+            keep: true,
         }
     }
 }
