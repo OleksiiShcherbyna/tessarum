@@ -21,6 +21,26 @@ mod tests;
 pub use self::row::Row;
 use self::storage::Storage;
 
+/// A line of the history kept as two bytes a cell. Reading a cell gives a shared one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Packed {
+    pub codes: Box<[u16]>,
+    /// Plain text (`false`): a code is a code point with default colours, `0xFFFF` the second
+    /// half of a wide character. Styled (`true`): a code is the number of a style and a
+    /// character of ASCII.
+    pub styled: bool,
+}
+
+impl Packed {
+    pub fn plain(codes: Box<[u16]>) -> Self {
+        Packed {
+            codes,
+            styled: false,
+        }
+    }
+}
+
 pub trait GridCell: Sized + Clone + Default + 'static {
     /// Check if the cell contains any content.
     fn is_empty(&self) -> bool;
@@ -37,15 +57,13 @@ pub trait GridCell: Sized + Clone + Default + 'static {
     /// Is this exactly the untouched cell (stricter than `is_empty`)?
     fn is_blank(&self) -> bool;
 
-    /// The shared cell at `at` of a text line (see `Row`): `0xFFFF` is the second half of a
-    /// wide character, a code point followed by it is the wide character itself.
-    fn plain_at(_text: &[u16], _at: usize) -> &'static Self {
+    /// The shared cell at `at` of a packed line (see `Row`).
+    fn packed_at(_line: &Packed, _at: usize) -> &'static Self {
         Self::blank()
     }
 
-    /// A line of cells as text, when every cell is a plain character with default colours (or a
-    /// wide one with its second half).
-    fn to_text(_cells: &[Self]) -> Option<Box<[u16]>> {
+    /// A line of cells in two bytes each, when its cells allow it.
+    fn pack(_cells: &[Self]) -> Option<Packed> {
         None
     }
 
@@ -211,7 +229,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
     }
 
     /// Like [`push_history_with`](Self::push_history_with), for a line of plain text.
-    pub fn push_history_text(&mut self, text: Box<[u16]>) {
+    pub fn push_history_text(&mut self, text: Packed) {
         self.increase_scroll_limit(1);
         self.raw.rotate(-1);
         let columns = self.columns;

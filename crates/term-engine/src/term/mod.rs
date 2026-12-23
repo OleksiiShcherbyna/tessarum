@@ -553,7 +553,7 @@ impl<T> Term<T> {
 
     /// Like [`push_history_line`](Self::push_history_line), for a line of plain text given as
     /// code points below U+0530 (the plain style, no trailing blanks).
-    pub fn push_history_text(&mut self, text: Box<[u16]>) {
+    pub fn push_history_text(&mut self, text: crate::grid::Packed) {
         let viewport_top = Line(-(self.grid.display_offset() as i32));
         self.grid.push_history_text(text);
         let end = Line(self.screen_lines() as i32);

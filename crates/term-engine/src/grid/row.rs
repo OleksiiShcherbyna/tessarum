@@ -7,7 +7,7 @@ use std::{ptr, slice};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-use crate::grid::GridCell;
+use crate::grid::{GridCell, Packed};
 use crate::index::Column;
 use crate::term::cell::ResetDiscriminant;
 
@@ -17,11 +17,11 @@ use crate::term::cell::ResetDiscriminant;
 pub struct Row<T> {
     inner: Vec<T>,
 
-    /// A line of the history that holds nothing but plain text (default colours, no marks) is
-    /// kept as its code points only, 2 bytes a cell instead of 24; `inner` is empty then. Reading
-    /// a cell gives a shared one from a table; writing, or asking for a slice of cells, turns the
-    /// row back into ordinary cells first.
-    text: Option<Box<[u16]>>,
+    /// A line of the history that holds nothing but plain text, or ASCII with colours, is kept
+    /// packed, 2 bytes a cell instead of 24; `inner` is empty then. Reading a cell gives a shared
+    /// one from a table; writing, or asking for a slice of cells, turns the row back into
+    /// ordinary cells first.
+    text: Option<Box<Packed>>,
 
     /// Maximum number of occupied entries.
     ///
@@ -171,7 +171,7 @@ impl<T: GridCell + Clone + Default> Row<T> {
 
     /// Like [`hand_over_and_fill`](Self::hand_over_and_fill), for a line of plain text.
     #[inline]
-    pub fn hand_over_text(top: &mut Row<T>, bottom: &mut Row<T>, columns: usize, text: Box<[u16]>) {
+    pub fn hand_over_text(top: &mut Row<T>, bottom: &mut Row<T>, columns: usize, text: Packed) {
         if top.inner.len() != columns {
             top.grow(columns);
         }
@@ -180,8 +180,8 @@ impl<T: GridCell + Clone + Default> Row<T> {
         bottom.occ = 0;
         // What `bottom` had (a small buffer, or nothing) is not needed any more.
         top.inner = Vec::new();
-        top.occ = text.len();
-        top.text = Some(text);
+        top.occ = text.codes.len();
+        top.text = Some(Box::new(text));
     }
 
     #[cfg(test)]
@@ -202,6 +202,18 @@ impl<T: GridCell + Clone + Default> Row<T> {
         let len = top.inner.len();
         // Every cell after `occ` equals the last one; the last one must be untouched.
         let hi = top.occ.min(len);
+        // A line that is full, or filled to its end with a background colour, is worth moving only
+        // when it packs: then all of it is kept.
+        let full = len == columns && (hi == len || !top.inner[len - 1].is_blank());
+        let packed = if full { T::pack(&top.inner) } else { None };
+        if let Some(line) = packed {
+            std::mem::swap(&mut top.inner, &mut bottom.inner);
+            std::mem::swap(&mut top.occ, &mut bottom.occ);
+            top.inner = Vec::new();
+            top.occ = line.codes.len();
+            top.text = Some(Box::new(line));
+            return;
+        }
         if len != columns || (hi < len && !top.inner[len - 1].is_blank()) || hi == len {
             // Nothing to save (or not sure): both rows stay as they are, bottom at full size.
             if bottom.inner.len() < columns {
@@ -216,11 +228,11 @@ impl<T: GridCell + Clone + Default> Row<T> {
         std::mem::swap(&mut top.inner, &mut bottom.inner);
         std::mem::swap(&mut top.occ, &mut bottom.occ);
         // `bottom` now has the full buffer with the old cells; `top` has the small old buffer.
-        // A line of plain text is kept as text only.
-        if let Some(text) = T::to_text(&bottom.inner[..used]) {
+        // A line that packs is kept that way only.
+        if let Some(line) = T::pack(&bottom.inner[..used]) {
             top.inner = Vec::new();
             top.occ = used;
-            top.text = Some(text);
+            top.text = Some(Box::new(line));
             return;
         }
         top.inner.clear();
@@ -235,15 +247,24 @@ impl<T: GridCell> Row<T> {
     /// The code points of a line that is kept as plain text.
     #[inline]
     pub fn plain_text(&self) -> Option<&[u16]> {
-        self.text.as_deref()
+        match &self.text {
+            Some(line) if !line.styled => Some(&line.codes),
+            _ => None,
+        }
+    }
+
+    /// Whether the line is kept packed, so that its cells cannot be taken as a slice.
+    #[inline]
+    pub fn is_packed(&self) -> bool {
+        self.text.is_some()
     }
 
     /// Turns a line kept as plain text back into ordinary cells.
     #[cold]
     pub fn materialize(&mut self) {
         if let Some(text) = self.text.take() {
-            self.inner = (0..text.len())
-                .map(|i| T::plain_at(&text, i).clone())
+            self.inner = (0..text.codes.len())
+                .map(|i| T::packed_at(&text, i).clone())
                 .collect();
             self.occ = self.inner.len();
         }
@@ -261,7 +282,7 @@ impl<T: GridCell> Row<T> {
     #[inline]
     pub fn len(&self) -> usize {
         match &self.text {
-            Some(t) => t.len(),
+            Some(t) => t.codes.len(),
             None => self.inner.len(),
         }
     }
@@ -270,7 +291,7 @@ impl<T: GridCell> Row<T> {
     pub fn capacity(&self) -> usize {
         match &self.text {
             // Two bytes a cell, counted in cells of the usual size.
-            Some(t) => t.len() / 12,
+            Some(t) => t.codes.len() / 12,
             None => self.inner.capacity(),
         }
     }
@@ -278,7 +299,7 @@ impl<T: GridCell> Row<T> {
     #[inline]
     pub fn last(&self) -> Option<&T> {
         match &self.text {
-            Some(t) if !t.is_empty() => Some(T::plain_at(t, t.len() - 1)),
+            Some(t) if !t.codes.is_empty() => Some(T::packed_at(t, t.codes.len() - 1)),
             Some(_) => None,
             None => self.inner.last(),
         }
@@ -311,7 +332,7 @@ impl<T: GridCell> Row<T> {
     #[inline]
     pub fn is_clear(&self) -> bool {
         if let Some(t) = &self.text {
-            return t.iter().all(|cp| *cp == 0x20);
+            return (0..t.codes.len()).all(|i| T::packed_at(t, i).is_empty());
         }
         self.inner.iter().all(GridCell::is_empty)
     }
@@ -360,8 +381,8 @@ impl<T: GridCell> Index<Column> for Row<T> {
     fn index(&self, index: Column) -> &T {
         // A row of the history stores only its cells up to the last one with something in it.
         if let Some(text) = &self.text {
-            return if index.0 < text.len() {
-                T::plain_at(text, index.0)
+            return if index.0 < text.codes.len() {
+                T::packed_at(text, index.0)
             } else {
                 T::blank()
             };

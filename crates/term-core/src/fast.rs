@@ -11,7 +11,7 @@
 use std::ops::Range;
 
 use alacritty_terminal::event::EventListener;
-use alacritty_terminal::grid::{Dimensions, GridCell};
+use alacritty_terminal::grid::{Dimensions, GridCell, Packed};
 use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::{Term, TermMode};
@@ -300,7 +300,7 @@ impl Fast {
         let mut plain = true;
         for scanned in &self.lines[..direct] {
             if plain && !scanned.styled {
-                term.push_history_text(Box::from(&self.text[scanned.text.clone()]));
+                term.push_history_text(Packed::plain(Box::from(&self.text[scanned.text.clone()])));
                 continue;
             }
             self.cells.clear();
@@ -313,7 +313,7 @@ impl Fast {
             };
             styled_cells(term, &mut self.cells, bytes, ops);
             plain = is_plain(&term.grid().cursor.template);
-            match Cell::to_text(&self.cells) {
+            match Cell::pack(&self.cells) {
                 Some(text) => term.push_history_text(text),
                 // The row takes the buffer as it is and leaves its old one for the next line.
                 None => term.push_history_line(|cells| std::mem::swap(cells, &mut self.cells)),

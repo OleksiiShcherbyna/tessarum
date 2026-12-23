@@ -5,7 +5,7 @@ use bitflags::bitflags;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-use crate::grid::{self, GridCell};
+use crate::grid::{self, GridCell, Packed};
 use crate::index::Column;
 use crate::vte::ansi::{Color, Hyperlink as VteHyperlink, NamedColor};
 
@@ -288,54 +288,135 @@ fn bmp_cells() -> &'static [Cell] {
     })
 }
 
+/// Cells with plain characters and default colours (or wide ones with their second halves) as
+/// their code points.
+fn plain_codes(cells: &[Cell]) -> Option<Box<[u16]>> {
+    let mut text: Vec<u16> = Vec::with_capacity(cells.len());
+    let mut i = 0;
+    while i < cells.len() {
+        let cell = &cells[i];
+        let cp = cell.c as u32;
+        if cell.extra.is_some()
+            || cell.bg != Color::Named(NamedColor::Background)
+            || cell.fg != Color::Named(NamedColor::Foreground)
+            || !(0x20..SPACER_MARK as u32).contains(&cp)
+        {
+            return None;
+        }
+        if cell.flags.is_empty() {
+            text.push(cp as u16);
+            i += 1;
+        } else if cell.flags == Flags::WIDE_CHAR
+            && cells.get(i + 1).is_some_and(|n| {
+                n.flags == Flags::WIDE_CHAR_SPACER
+                    && n.c == ' '
+                    && n.extra.is_none()
+                    && n.bg == Color::Named(NamedColor::Background)
+                    && n.fg == Color::Named(NamedColor::Foreground)
+            })
+        {
+            text.push(cp as u16);
+            text.push(SPACER_MARK);
+            i += 2;
+        } else {
+            return None;
+        }
+    }
+    Some(text.into_boxed_slice())
+}
+
+/// Styles of the packed lines: at most this many, so that a number fits beside a character.
+const STYLES: usize = 512;
+
+type Style = (Color, Color, Flags);
+
+/// The shared cells of each style, one for every character of ASCII; made when first packed.
+static STYLED: [std::sync::OnceLock<Box<[Cell]>>; STYLES] =
+    [const { std::sync::OnceLock::new() }; STYLES];
+
+/// The number of a style; `None` when the table is full and it is not in it.
+fn style_number(style: Style) -> Option<u16> {
+    static KNOWN: std::sync::Mutex<Vec<Style>> = std::sync::Mutex::new(Vec::new());
+    let mut known = KNOWN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(at) = known.iter().position(|s| *s == style) {
+        return Some(at as u16);
+    }
+    let at = known.len();
+    if at >= STYLES {
+        return None;
+    }
+    let (fg, bg, flags) = style;
+    STYLED[at].get_or_init(|| {
+        (0..128u8)
+            .map(|c| Cell {
+                c: char::from(c),
+                fg,
+                bg,
+                flags,
+                extra: None,
+            })
+            .collect()
+    });
+    known.push(style);
+    Some(at as u16)
+}
+
+/// Printable ASCII with colours and attributes, each cell as its style and character.
+fn styled_codes(cells: &[Cell]) -> Option<Packed> {
+    let wide = Flags::WIDE_CHAR | Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER;
+    let mut codes = Vec::with_capacity(cells.len());
+    let mut last: Option<(Style, u16)> = None;
+    for cell in cells {
+        if cell.extra.is_some() || !(' '..='~').contains(&cell.c) || cell.flags.intersects(wide) {
+            return None;
+        }
+        let style = (cell.fg, cell.bg, cell.flags);
+        let number = match last {
+            Some((same, number)) if same == style => number,
+            _ => style_number(style)?,
+        };
+        last = Some((style, number));
+        codes.push(number << 7 | cell.c as u16);
+    }
+    Some(Packed {
+        codes: codes.into_boxed_slice(),
+        styled: true,
+    })
+}
+
+fn styled_cell(code: u16) -> &'static Cell {
+    STYLED[usize::from(code >> 7)]
+        .get()
+        .and_then(|table| table.get(usize::from(code & 0x7F)))
+        // A code is only ever made after its table.
+        .unwrap_or(&BLANK_CELL)
+}
+
 impl GridCell for Cell {
     #[inline]
-    fn plain_at(text: &[u16], at: usize) -> &'static Self {
-        let cp = text[at];
-        if usize::from(cp) < PLAIN_LEN {
-            return &PLAIN[usize::from(cp)];
+    fn packed_at(line: &Packed, at: usize) -> &'static Self {
+        let code = line.codes[at];
+        if line.styled {
+            return styled_cell(code);
         }
-        if cp == SPACER_MARK {
+        if usize::from(code) < PLAIN_LEN {
+            return &PLAIN[usize::from(code)];
+        }
+        if code == SPACER_MARK {
             return &SPACER;
         }
-        let wide = text.get(at + 1) == Some(&SPACER_MARK);
+        let wide = line.codes.get(at + 1) == Some(&SPACER_MARK);
         let table = bmp_cells();
-        &table[usize::from(cp) + if wide { 0x1_0000 } else { 0 }]
+        &table[usize::from(code) + if wide { 0x1_0000 } else { 0 }]
     }
 
-    fn to_text(cells: &[Self]) -> Option<Box<[u16]>> {
-        let mut text: Vec<u16> = Vec::with_capacity(cells.len());
-        let mut i = 0;
-        while i < cells.len() {
-            let cell = &cells[i];
-            let cp = cell.c as u32;
-            if cell.extra.is_some()
-                || cell.bg != Color::Named(NamedColor::Background)
-                || cell.fg != Color::Named(NamedColor::Foreground)
-                || !(0x20..SPACER_MARK as u32).contains(&cp)
-            {
-                return None;
-            }
-            if cell.flags.is_empty() {
-                text.push(cp as u16);
-                i += 1;
-            } else if cell.flags == Flags::WIDE_CHAR
-                && cells.get(i + 1).is_some_and(|n| {
-                    n.flags == Flags::WIDE_CHAR_SPACER
-                        && n.c == ' '
-                        && n.extra.is_none()
-                        && n.bg == Color::Named(NamedColor::Background)
-                        && n.fg == Color::Named(NamedColor::Foreground)
-                })
-            {
-                text.push(cp as u16);
-                text.push(SPACER_MARK);
-                i += 2;
-            } else {
-                return None;
-            }
-        }
-        Some(text.into_boxed_slice())
+    #[inline]
+    fn pack(cells: &[Self]) -> Option<Packed> {
+        plain_codes(cells)
+            .map(Packed::plain)
+            .or_else(|| styled_codes(cells))
     }
 
     #[inline]
@@ -435,7 +516,7 @@ impl LineLength for grid::Row<Cell> {
             return Column(self.len());
         }
 
-        for (index, cell) in self[..].iter().rev().enumerate() {
+        for (index, cell) in (0..self.len()).rev().map(|i| &self[Column(i)]).enumerate() {
             if cell.c != ' '
                 || cell.extra.as_ref().map(|extra| extra.zerowidth.is_empty()) == Some(false)
             {

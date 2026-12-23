@@ -233,6 +233,30 @@ fn compact_history_takes_less_room() {
 }
 
 #[test]
+fn coloured_lines_take_less_room_and_read_back_the_same() {
+    let mut a = make(true, 80, 10, 5_000);
+    let mut b = make(false, 80, 10, 5_000);
+    let mut p: Processor = Processor::new();
+    let mut q: Processor = Processor::new();
+    for n in 0..3_000 {
+        // Short, exactly full and wrapped lines, with colours and attributes.
+        let pad = "y".repeat(n % 100);
+        let line = format!("\x1b[32m{n}\x1b[0m GET \x1b[1;33;44m{pad}\x1b[0m ok\r\n");
+        p.advance(&mut a, line.as_bytes());
+        q.advance(&mut b, line.as_bytes());
+    }
+    let (ca, cb) = (a.grid().stored_capacity(), b.grid().stored_capacity());
+    assert!(ca * 5 < cb, "compact {ca} full {cb}");
+    assert_eq!(dump(&a), dump(&b));
+    // Narrower, then wider again: the lines are made whole and reflowed.
+    for columns in [33, 80] {
+        a.resize(Size(columns, 10));
+        b.resize(Size(columns, 10));
+        assert_eq!(dump(&a), dump(&b), "at {columns} columns");
+    }
+}
+
+#[test]
 fn rows_with_content_to_the_last_column_are_kept_whole() {
     let mut a = make(true, 10, 3, 50);
     let mut p: Processor = Processor::new();
