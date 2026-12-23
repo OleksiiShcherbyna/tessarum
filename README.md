@@ -2,7 +2,7 @@
   <img src="packaging/icon/icon-128.png" width="96" alt="">
 </p>
 
-<h1 align="center">Tessarum</h1>
+<h1 align="center">Tessarum AI terminal</h1>
 
 <p align="center">
   <b>The terminal that explains the error, and helps you fix it.</b><br>
