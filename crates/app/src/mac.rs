@@ -11,9 +11,15 @@
 //! that make it put them back, so the title is set here too, in one go with lowering them.
 #![allow(unsafe_code)]
 
+use std::cell::Cell;
+use std::ptr::NonNull;
+
+use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSView, NSWindow, NSWindowButton, NSWindowStyleMask};
-use objc2_foundation::NSString;
+use objc2_app_kit::{
+    NSView, NSWindow, NSWindowButton, NSWindowDidResizeNotification, NSWindowStyleMask,
+};
+use objc2_foundation::{NSNotification, NSNotificationCenter, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 /// The system window behind the handle. `None` when it is not an ordinary macOS window.
@@ -48,13 +54,43 @@ pub fn set_title(window: &dyn HasWindowHandle, title: &str, height: f64) {
     center_buttons(window, height);
 }
 
-/// Centres the window buttons in a strip `height` points tall at the top of the window. The
-/// system puts them back when it lays the title bar out again, so this is asked for again
-/// after a resize or a new title. Left alone in full screen, where the system shows them.
+/// Centres the window buttons in a strip `height` points tall at the top of the window, and
+/// keeps them there while the window is resized. The system puts them back when it lays the
+/// title bar out again, so this is also asked for after a new title.
 pub fn center_buttons(window: &dyn HasWindowHandle, height: f64) {
     let Some(window) = system_window(window) else {
         return;
     };
+    watch(&window, height);
+    center(&window, height);
+}
+
+/// Puts the buttons back within the resize itself, before it is drawn: put back a frame later,
+/// as the toolkit reports the new size, they jump up and down while the edge is dragged.
+fn watch(window: &Retained<NSWindow>, height: f64) {
+    thread_local!(static WATCHING: Cell<bool> = const { Cell::new(false) });
+    if WATCHING.replace(true) {
+        return;
+    }
+    let watched = window.clone();
+    let block = RcBlock::new(move |_: NonNull<NSNotification>| center(&watched, height));
+    let object: &objc2::runtime::AnyObject = window;
+    // SAFETY: with no queue given the block runs on the thread that posts, and a window's
+    // notifications are posted on the main thread. The observer is never removed: it lives as
+    // long as the application's one window.
+    let observer = unsafe {
+        NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+            Some(NSWindowDidResizeNotification),
+            Some(object),
+            None,
+            &block,
+        )
+    };
+    std::mem::forget(observer);
+}
+
+/// Left alone in full screen, where the system shows the buttons.
+fn center(window: &NSWindow, height: f64) {
     if window.styleMask().contains(NSWindowStyleMask::FullScreen) {
         return;
     }

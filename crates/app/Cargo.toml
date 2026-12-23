@@ -52,8 +52,9 @@ windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.5"
-objc2-app-kit = { version = "0.2", default-features = false, features = ["std", "alloc", "NSResponder", "NSView", "NSWindow", "NSButton", "NSControl", "NSLayoutConstraint"] }
-objc2-foundation = { version = "0.2", default-features = false, features = ["std", "alloc", "NSGeometry", "NSString"] }
+block2 = "0.5"
+objc2-app-kit = { version = "0.2", default-features = false, features = ["std", "alloc", "NSResponder", "NSView", "NSWindow", "NSButton", "NSControl", "NSLayoutConstraint", "block2"] }
+objc2-foundation = { version = "0.2", default-features = false, features = ["std", "alloc", "NSGeometry", "NSString", "NSNotification", "NSOperation", "block2"] }
 raw-window-handle = "0.6"
 
 [dev-dependencies]

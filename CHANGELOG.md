@@ -15,6 +15,7 @@
 - Agent tabs restored at launch go on with their last conversation (Claude Code, Codex, opencode; `resume` in `[agents.<id>]` for others).
 - Session player: recordings play back in a tab (pause, speed, seeking), with a search through all of them and a summary by the model of what was done.
 - Runbooks: Markdown files whose commands run one at a time by button, with blanks asked once (the book button beside the chat, or the palette).
+- macOS: the window buttons no longer jump while the window is resized.
 - Servers can also come from a Tailscale network and from an Ansible inventory (INI or YAML).
 - Take the list of machines from AWS, Azure or Google Cloud (Settings, Profiles, From a cloud), with AWS Session Manager as a choice.
 - Import servers from PuTTY (registry export), MobaXterm (sessions file) and CSV: Settings, Profiles, Import.
