@@ -187,11 +187,27 @@ fn mac() -> Result<()> {
     }
     fs::write(app.join("Contents/Info.plist"), plist(&version))?;
     // Apple Silicon runs only signed code; an ad-hoc signature is enough for your own Mac.
-    run(
-        &root,
-        "codesign",
-        &["--force", "--deep", "--sign", "-", &app.to_string_lossy()],
-    )?;
+    // With a Developer ID in TESSARUM_SIGN_IDENTITY it is signed the way Apple notarizes.
+    let identity = std::env::var("TESSARUM_SIGN_IDENTITY")
+        .ok()
+        .filter(|i| !i.is_empty());
+    let entitlements = root.join("packaging/macos/entitlements.plist");
+    let (app_path, rights) = (app.to_string_lossy(), entitlements.to_string_lossy());
+    let sign = match &identity {
+        Some(identity) => vec![
+            "--force",
+            "--options",
+            "runtime",
+            "--timestamp",
+            "--entitlements",
+            &rights,
+            "--sign",
+            identity,
+            &app_path,
+        ],
+        None => vec!["--force", "--deep", "--sign", "-", &app_path],
+    };
+    run(&root, "codesign", &sign)?;
 
     let wanted = triple.as_deref().and_then(|t| t.split('-').next());
     let arch = if wanted.unwrap_or(std::env::consts::ARCH) == "aarch64" {

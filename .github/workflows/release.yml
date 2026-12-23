@@ -38,11 +38,46 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq pkg-config libxkbcommon-dev libwayland-dev libx11-xcb-dev libvulkan-dev
       - name: Test
         run: cargo test --workspace --locked
+      # Signing and notarization happen only once the secrets of an Apple developer account are
+      # set: MACOS_CERT_P12 (the Developer ID Application certificate, base64),
+      # MACOS_CERT_PASSWORD, MACOS_SIGN_IDENTITY, APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD.
+      # Without them the app is signed for no one, as before.
+      - name: Developer ID certificate
+        if: runner.os == 'macOS'
+        env:
+          CERT: ${{ secrets.MACOS_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: |
+          if [ -z "$CERT" ]; then echo "No certificate: not signing."; exit 0; fi
+          keychain="$RUNNER_TEMP/sign.keychain-db"
+          password=$(openssl rand -hex 24)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          echo "$CERT" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$CERT_PASSWORD" -f pkcs12 -k "$keychain" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          echo "TESSARUM_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
       - name: macOS app
         if: runner.os == 'macOS'
         env:
           TESSARUM_TARGET: ${{ matrix.target }}
         run: rustup target add "$TESSARUM_TARGET" && cargo xtask mac
+      - name: Notarize
+        if: runner.os == 'macOS'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          if [ -z "$APPLE_ID" ] || [ -z "$TESSARUM_SIGN_IDENTITY" ]; then echo "Not notarizing."; exit 0; fi
+          dmg=$(ls dist/Tessarum-*-macos-*.dmg)
+          xcrun notarytool submit "$dmg" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+          xcrun stapler staple "$dmg"
+          xcrun stapler staple dist/Tessarum.app
       - name: Other platforms
         if: runner.os != 'macOS'
         run: cargo build --release --locked -p tessarum
