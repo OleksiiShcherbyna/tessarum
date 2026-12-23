@@ -7,11 +7,13 @@
 //! window, which is why it needs `unsafe`.
 //!
 //! The same window is asked to lower its three buttons: the system centres them in a title bar
-//! of its own height, which is less than the strip of tabs.
+//! of its own height, which is less than the strip of tabs. A new title is one of the things
+//! that make it put them back, so the title is set here too, in one go with lowering them.
 #![allow(unsafe_code)]
 
 use objc2::rc::Retained;
 use objc2_app_kit::{NSView, NSWindow, NSWindowButton, NSWindowStyleMask};
+use objc2_foundation::NSString;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 /// The system window behind the handle. `None` when it is not an ordinary macOS window.
@@ -32,6 +34,18 @@ pub fn set_movable(window: &dyn HasWindowHandle, movable: bool) {
     if let Some(window) = system_window(window) {
         window.setMovable(movable);
     }
+}
+
+/// Gives the window a new title and centres its buttons before anything is drawn: the title
+/// bar is laid out at once, so the system does not move the buttons back a frame later.
+pub fn set_title(window: &dyn HasWindowHandle, title: &str, height: f64) {
+    let Some(system) = system_window(window) else {
+        return;
+    };
+    system.setTitle(&NSString::from_str(title));
+    // SAFETY: on the main thread (see `system_window`); only lays out what is pending.
+    unsafe { system.layoutIfNeeded() };
+    center_buttons(window, height);
 }
 
 /// Centres the window buttons in a strip `height` points tall at the top of the window. The

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed (macOS): the red, yellow and green window buttons jumped when switching tabs.
 - An agent on the server (the Agent button above an SSH pane, or the palette): write a task, and the model proposes one command at a time. Each runs only when you press the button, on a channel of its own, and what it printed goes back to the model with secrets blanked out. Commands that delete, stop or restart are marked.
 - Security keys (YubiKey and other FIDO2 keys): on macOS and Linux a key file made with `ssh-keygen -t ed25519-sk` or `ecdsa-sk` now signs in directly, with no SSH agent. Tessarum asks for the PIN if the key requires one and tells you when to touch it. On Windows such keys work through the SSH agent (`ssh-add`).
 - SSH certificates. A key file with a certificate beside it (`id_ed25519-cert.pub`) and certificates held by the SSH agent sign you in. A server that shows a certificate signed by an authority from an `@cert-authority` line of `known_hosts` is trusted without asking.

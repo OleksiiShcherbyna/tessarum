@@ -49,8 +49,8 @@ tempfile.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.5"
-objc2-app-kit = { version = "0.2", default-features = false, features = ["std", "alloc", "NSResponder", "NSView", "NSWindow", "NSButton", "NSControl"] }
-objc2-foundation = { version = "0.2", default-features = false, features = ["std", "alloc", "NSGeometry"] }
+objc2-app-kit = { version = "0.2", default-features = false, features = ["std", "alloc", "NSResponder", "NSView", "NSWindow", "NSButton", "NSControl", "NSLayoutConstraint"] }
+objc2-foundation = { version = "0.2", default-features = false, features = ["std", "alloc", "NSGeometry", "NSString"] }
 raw-window-handle = "0.6"
 
 [dev-dependencies]

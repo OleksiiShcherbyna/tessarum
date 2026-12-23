@@ -60,6 +60,28 @@ fn title_grip(movable: bool) -> Task<Msg> {
     Task::none()
 }
 
+/// Whether the window's title is set by us rather than by the toolkit: on macOS with the tabs
+/// in the title bar, where a new title moves the window buttons (see `mac::set_title`).
+fn own_title() -> bool {
+    cfg!(target_os = "macos") && !NATIVE_TITLEBAR.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// macOS, tabs in the title bar: names the window and keeps its buttons where they are.
+fn retitle(title: String) -> Task<Msg> {
+    #[cfg(target_os = "macos")]
+    if own_title() {
+        return window::oldest().and_then(move |id| {
+            let title = title.clone();
+            window::run(id, move |w| {
+                crate::mac::set_title(w, &title, f64::from(TAB_BAR));
+            })
+            .discard()
+        });
+    }
+    let _ = title;
+    Task::none()
+}
+
 /// macOS, tabs in the title bar: puts the window buttons in the middle of the strip.
 fn center_window_buttons() -> Task<Msg> {
     #[cfg(target_os = "macos")]
@@ -1180,12 +1202,14 @@ impl App {
             } else {
                 check_for_update(true)
             };
+        let retitle = retitle(app.title.clone());
         (
             app,
             Task::batch([
                 iced::system::theme().map(Msg::SystemTheme),
                 title_grip(false),
                 center_window_buttons(),
+                retitle,
                 find_containers(),
                 start_check,
             ]),
@@ -1218,7 +1242,12 @@ impl App {
     }
 
     fn title(&self) -> String {
-        self.title.clone()
+        if own_title() {
+            // Never changes, so the toolkit leaves the title alone; `retitle` sets it.
+            "Tessarum".to_string()
+        } else {
+            self.title.clone()
+        }
     }
 
     fn look(&self) -> Look {
@@ -2130,11 +2159,15 @@ impl App {
 
     fn update(&mut self, msg: Msg) -> Task<Msg> {
         // The system puts the window buttons back where it had them when it lays the title bar
-        // out again: after a resize or a new title. The tick catches whatever else does.
+        // out again: after a resize or a new title. The tick catches whatever else does. A new
+        // title and the buttons go together, or they would be seen jumping.
         let resized = matches!(msg, Msg::Resized(_) | Msg::Autosave | Msg::TitleGrip(_));
         let title = self.title.clone();
         let mut task = self.update_inner(msg);
-        if resized || title != self.title {
+        if title != self.title {
+            task = Task::batch([task, retitle(self.title.clone())]);
+        }
+        if resized {
             task = Task::batch([task, center_window_buttons()]);
         }
         self.anim
