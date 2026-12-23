@@ -15,6 +15,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -33,10 +34,13 @@ jobs:
           done
       - run: cargo build --release --locked -p tessarum
       - if: runner.os == 'Linux'
+        timeout-minutes: 5
         run: .github/gui/linux.sh "$PWD/target/release/tessarum" "$PWD/shots/window"
       - if: runner.os == 'macOS'
+        timeout-minutes: 5
         run: .github/gui/macos.sh "$PWD/target/release/tessarum" "$PWD/shots/window"
       - if: runner.os == 'Windows'
+        timeout-minutes: 5
         shell: powershell
         run: .github\gui\windows.ps1 "$PWD\target\release\tessarum.exe" "$PWD\shots\window"
       - if: always()

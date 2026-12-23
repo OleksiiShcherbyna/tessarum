@@ -2155,12 +2155,20 @@ fn page_for<'a>(
             for (i, q) in config.quick_commands.iter().enumerate() {
                 rules = rules.push(
                     row![
-                        text(q.name.as_str()).size(14).width(160),
-                        text(q.command.as_str())
-                            .font(Font::MONOSPACE)
-                            .size(13)
-                            .color(muted(fg))
-                            .width(Fill),
+                        // In a narrow window the command goes under its name, not into a thin column.
+                        container(folding(
+                            text(q.name.as_str()).size(14).width(if narrow() {
+                                Length::Fill
+                            } else {
+                                Length::Fixed(160.0)
+                            }),
+                            text(q.command.as_str())
+                                .font(Font::MONOSPACE)
+                                .size(13)
+                                .color(muted(fg))
+                                .width(Fill),
+                        ))
+                        .width(Fill),
                         text(if q.enter { "" } else { crate::i18n::tr("no Enter") })
                             .size(12)
                             .color(muted(fg)),

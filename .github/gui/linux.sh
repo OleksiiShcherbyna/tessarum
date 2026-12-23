@@ -8,7 +8,9 @@ Xvfb :9 -screen 0 1280x800x24 >/dev/null 2>&1 & sleep 2
 openbox >/dev/null 2>&1 & sleep 2
 "$app" >"$out/app.log" 2>&1 & pid=$!
 sleep 12
-xdotool search --sync --name '^Tessarum$' windowactivate --sync
+if ! timeout 60 xdotool search --sync --name '^Tessarum$' windowactivate --sync; then
+  echo "FAILED: the window did not appear"; cat "$out/app.log"; kill $pid; exit 1
+fi
 shot() { sleep 1; import -window root "$out/$1.png"; }
 keys() { xdotool key --delay 80 "$@"; sleep 1; }
 line() { xdotool type --delay 60 "$1"; xdotool key Return; sleep 2; }
