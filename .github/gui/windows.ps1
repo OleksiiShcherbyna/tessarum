@@ -34,7 +34,8 @@ Line "echo 1 > $work\typed";   Check typed 'typing reaches the shell'; Shot 1-ty
 Keys '^+t'; Start-Sleep 3; Line "echo 1 > $work\tab";   Check tab 'a new tab takes input'; Shot 2-tab
 Keys '^+d'; Start-Sleep 3; Line "echo 1 > $work\split"; Check split 'a split pane takes input'; Shot 3-split
 Line 'ping -n 60 127.0.0.1'
-Keys '^c'; Line "echo 1 > $work\interrupt"; Check interrupt 'Ctrl+C'; Shot 4-interrupt
+$null = $shell.AppActivate($p.Id); Start-Sleep 2
+Keys '^c'; Start-Sleep 3; Line "echo 1 > $work\interrupt"; Check interrupt 'Ctrl+C'; Shot 4-interrupt
 Set-Clipboard "echo 1 > $work\pasted"
 Keys '^+v'; Keys '{ENTER}'; Start-Sleep 2; Check pasted 'paste'; Shot 5-paste
 Keys '^+p'; Shot 6-palette; Keys '{ESC}'
