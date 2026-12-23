@@ -114,7 +114,10 @@ fn scenes() -> Vec<Scene> {
             app.chat
                 .offer(vec![Backend::Claude, Backend::Anthropic], None);
             app.chat.open = true;
-            let _ = app.chat.update(Msg::Model("sonnet"));
+            let _ = app.chat.update(Msg::Model(crate::models::Model::new(
+                "claude-sonnet-5-6",
+                "Claude Sonnet 5.6",
+            )));
             app.chat.turns = vec![
                 Turn {
                     mine: true,

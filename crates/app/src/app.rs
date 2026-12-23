@@ -1403,7 +1403,10 @@ impl App {
         self.chat.prefer(&chosen.provider, &chosen.model);
         self.chat.open = true;
         self.chat.focused = true;
-        iced::widget::operation::focus(crate::chat::input_id())
+        Task::batch([
+            self.fetch_models(),
+            iced::widget::operation::focus(crate::chat::input_id()),
+        ])
     }
 
     /// The stored key of a provider: from the vault, else from the environment.
@@ -1419,6 +1422,24 @@ impl App {
         })
     }
 
+    /// Asks every provider there is a key for which models it has now.
+    fn fetch_models(&self) -> Task<Msg> {
+        use crate::chat::Backend;
+        Task::batch(Backend::ALL.iter().filter_map(|&backend| {
+            let id = backend.provider()?;
+            let key = self.api_key(id)?;
+            Some(Task::perform(
+                async move {
+                    crate::ai_ask::model_list(id, key)
+                        .await
+                        .map(|json| crate::models::from_provider(backend, &json))
+                        .unwrap_or_default()
+                },
+                move |list| Msg::Chat(crate::chat::Msg::Listed(backend, list)),
+            ))
+        }))
+    }
+
     fn on_chat(&mut self, msg: crate::chat::Msg) -> Task<Msg> {
         use crate::chat::Action;
         // A choice made in the panel is the one it opens with next time.
@@ -1426,7 +1447,7 @@ impl App {
         let action = self.chat.update(msg);
         if picked && let Some((provider, model)) = self.chat.choice() {
             let kept = &mut self.settings.config.ai_chat;
-            (kept.provider, kept.model) = (provider.into(), model.into());
+            (kept.provider, kept.model) = (provider.into(), model.to_string());
             self.save_config();
         }
         match action {
@@ -4437,6 +4458,14 @@ impl App {
 
     fn settings_extras(&self) -> settings_ui::Extras {
         settings_ui::Extras {
+            chat_models: crate::chat::Backend::from_id(&self.settings.config.ai_chat.provider)
+                .filter(|_| {
+                    self.settings_page
+                        .as_ref()
+                        .is_some_and(|p| p.section == settings_ui::Section::Plugins)
+                })
+                .map(|b| self.chat.models(b))
+                .unwrap_or_default(),
             answers: match &self.settings_page {
                 Some(p) if p.section == settings_ui::Section::Agents => self.answers_now(),
                 _ => String::new(),

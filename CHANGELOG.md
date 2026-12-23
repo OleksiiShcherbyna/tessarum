@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The AI chat is switched on and off under Settings, Plugins, where you also choose who answers in it and with which model; a choice made in the panel is remembered.
+- The chat lists models with their versions. With an API key the provider's own current list is asked for; Codex's list is the one it keeps itself.
 - AI chat in a panel on the right (the button beside the settings, or "AI chat" in the command palette). Pick who answers, a signed-in Claude Code or Codex or a provider whose API key you stored, and the model. Only what you type there is sent; a command in an answer can be copied or typed at your prompt, never run by itself.
 - The menu of quick commands is as wide as what is in it, and a long list goes in two columns.
 - Resting the pointer on a button with only a picture now says what it is: the buttons above a pane (with a line on what each does), the tab bar, search, the list of servers and the delete buttons.

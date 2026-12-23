@@ -4,12 +4,15 @@
 //! Nothing from the terminal is sent: only what is typed here. The model gets no tools and can
 //! run nothing; a command in an answer can be copied or typed at your prompt, not run.
 
+use std::collections::HashMap;
+
 use iced::widget::{Column, column, container, rich_text, row, scrollable, text};
 use iced::{Background, Border, Color, Element, Fill, Font, Length, Theme};
 use term_ui::workspace::PaneId;
 
 use crate::icons::{Icon, icon};
 use crate::kit::{self, button};
+use crate::models::{self, Model};
 use crate::tokens::{Tokens, radius};
 
 /// The panel at its widest; a small window gives it less.
@@ -18,7 +21,7 @@ const WIDTH: f32 = 380.0;
 const MOST_SENT: usize = 24_000;
 
 /// Who can answer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Backend {
     Claude,
     Codex,
@@ -60,21 +63,6 @@ impl Backend {
     pub fn from_id(id: &str) -> Option<Backend> {
         Backend::ALL.into_iter().find(|b| b.id() == id)
     }
-
-    /// The models offered. The first leaves the choice to the program or provider.
-    pub fn models(self) -> &'static [&'static str] {
-        match self {
-            Backend::Claude => &[DEFAULT, "opus", "sonnet", "haiku"],
-            Backend::Anthropic => &[
-                DEFAULT,
-                "claude-opus-5-6",
-                "claude-sonnet-5-6",
-                "claude-haiku-5-5",
-            ],
-            Backend::OpenAi => &[DEFAULT, "gpt-4o", "gpt-4o-mini"],
-            Backend::Codex | Backend::OpenRouter => &[DEFAULT],
-        }
-    }
 }
 
 impl std::fmt::Display for Backend {
@@ -88,8 +76,6 @@ impl std::fmt::Display for Backend {
         })
     }
 }
-
-pub const DEFAULT: &str = "default";
 
 /// Who answers, as chosen in the settings: somebody, or whoever answers the other questions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,7 +105,9 @@ pub enum Msg {
     Send,
     Answer(u64, Result<String, String>),
     Pick(Backend),
-    Model(&'static str),
+    Model(Model),
+    /// What a provider says it has.
+    Listed(Backend, Vec<Model>),
     Clear,
     Close,
     Focus,
@@ -154,7 +142,10 @@ pub struct Chat {
     /// Who can answer on this computer, found when the panel is opened.
     pub backends: Vec<Backend>,
     pub backend: Option<Backend>,
-    model: Option<&'static str>,
+    /// The id of the chosen model; empty leaves the choice to whoever answers.
+    model: String,
+    /// The models each one has.
+    lists: HashMap<Backend, Vec<Model>>,
     /// The question waited for. An answer with another number is out of date.
     waiting: Option<u64>,
     ticket: u64,
@@ -167,28 +158,56 @@ impl Chat {
             self.backend = usual
                 .filter(|b| backends.contains(b))
                 .or_else(|| backends.first().copied());
-            self.model = None;
+            self.model.clear();
+        }
+        for b in &backends {
+            let known = models::known(*b);
+            // A provider's own list, fetched earlier, is better than none.
+            if !known.is_empty() || !self.lists.contains_key(b) {
+                self.lists.insert(*b, known);
+            }
         }
         self.backends = backends;
     }
 
     /// Takes the choice written in the settings. Who cannot answer on this computer is passed
-    /// over, and so is a model the one who answers does not have.
+    /// over, and the model goes with the one it was chosen for.
     pub fn prefer(&mut self, provider: &str, model: &str) {
-        if let Some(b) = Backend::from_id(provider)
+        let wanted = Backend::from_id(provider);
+        if let Some(b) = wanted
             && self.backends.contains(&b)
         {
             self.backend = Some(b);
         }
-        self.model = self
-            .backend
-            .and_then(|b| b.models().iter().copied().find(|m| *m == model));
+        self.model = if wanted == self.backend {
+            model.to_string()
+        } else {
+            String::new()
+        };
     }
 
     /// What to write in the settings for the choice made in the panel.
-    pub fn choice(&self) -> Option<(&'static str, &'static str)> {
-        let model = self.model.filter(|m| *m != DEFAULT).unwrap_or_default();
-        Some((self.backend?.id(), model))
+    pub fn choice(&self) -> Option<(&'static str, &str)> {
+        Some((self.backend?.id(), &self.model))
+    }
+
+    /// The models to choose from: the choice left to whoever answers, then what they have.
+    pub fn models(&self, backend: Backend) -> Vec<Model> {
+        let mut list = vec![Model::default_choice()];
+        match self.lists.get(&backend) {
+            Some(known) => list.extend(known.iter().cloned()),
+            None => list.extend(models::known(backend)),
+        }
+        list
+    }
+
+    /// The entry of the list for a model id. One the list does not have (written by hand, or
+    /// the list is not here yet) is shown by its id.
+    pub fn model_of(&self, backend: Backend, id: &str) -> Model {
+        self.models(backend)
+            .into_iter()
+            .find(|m| m.id == id)
+            .unwrap_or_else(|| Model::new(id, id))
     }
 
     /// How much of a window this wide the panel takes.
@@ -221,10 +240,10 @@ impl Chat {
                 });
                 self.ticket += 1;
                 self.waiting = Some(self.ticket);
-                let model = self.model.filter(|m| *m != DEFAULT).unwrap_or_default();
+                let model = self.model.clone();
                 return Some(Action::Ask {
                     backend,
-                    model: model.to_string(),
+                    model,
                     prompt: self.prompt(),
                     ticket: self.ticket,
                 });
@@ -244,10 +263,16 @@ impl Chat {
             Msg::Pick(b) => {
                 if self.backend != Some(b) {
                     self.backend = Some(b);
-                    self.model = None;
+                    self.model.clear();
                 }
             }
-            Msg::Model(m) => self.model = Some(m),
+            Msg::Model(m) => self.model = m.id,
+            Msg::Listed(backend, list) => {
+                // Nothing back (no network, a refused key) leaves what there was.
+                if !list.is_empty() {
+                    self.lists.insert(backend, list);
+                }
+            }
             Msg::Clear => {
                 self.turns.clear();
                 self.waiting = None;
@@ -321,13 +346,13 @@ impl Chat {
         .spacing(2)
         .align_y(iced::Center);
         let choice = self.backend.map(|backend| {
-            row![
+            column![
                 kit::pick_list(self.backends.clone(), Some(backend), Msg::Pick)
                     .text_size(12)
                     .width(Fill),
                 kit::pick_list(
-                    backend.models(),
-                    Some(self.model.unwrap_or(DEFAULT)),
+                    self.models(backend),
+                    Some(self.model_of(backend, &self.model)),
                     Msg::Model,
                 )
                 .text_size(12)
@@ -491,7 +516,7 @@ mod tests {
     fn a_question_goes_to_the_chosen_model_and_the_conversation_goes_with_the_next() {
         let mut c = ready();
         c.update(Msg::Pick(Backend::Anthropic));
-        c.update(Msg::Model("claude-opus-5-6"));
+        c.update(Msg::Model(Model::new("claude-opus-5-6", "Claude Opus 5.6")));
         assert_eq!(
             send(&mut c, " hello "),
             Some(Action::Ask {
@@ -531,8 +556,8 @@ mod tests {
         let mut c = ready();
         c.prefer("anthropic", "claude-opus-5-6");
         assert_eq!(c.choice(), Some(("anthropic", "claude-opus-5-6")));
-        // Codex is not on this computer: the choice stays, a model it lacks is dropped.
-        c.prefer("codex", "opus");
+        // Codex is not on this computer: the choice stays, its model is not passed to another.
+        c.prefer("codex", "gpt-x");
         assert_eq!(c.choice(), Some(("anthropic", "")));
     }
 

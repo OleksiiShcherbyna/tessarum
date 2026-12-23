@@ -232,7 +232,7 @@ pub enum Msg {
     AskProvider(String),
     AskModel(String),
     ChatProvider(crate::chat::Choice),
-    ChatModel(&'static str),
+    ChatModel(crate::models::Model),
     /// Open one of the project's web pages in the browser.
     OpenUrl(String),
     /// Typing the name of a new group.
@@ -440,11 +440,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
             config.ai_chat.model.clear();
         }
         Msg::ChatModel(m) => {
-            config.ai_chat.model = if *m == crate::chat::DEFAULT {
-                String::new()
-            } else {
-                (*m).to_string()
-            };
+            config.ai_chat.model = m.id.clone();
         }
         Msg::GroupAdd => {}
         Msg::GroupDelete(name) => {
@@ -918,8 +914,13 @@ fn shell_colors(fg: Color) -> crate::tokens::Tokens {
 }
 
 /// Under the switch of the AI chat: who answers there, and with which model.
-fn chat_options<'a>(col: Column<'a, Msg>, config: &Config, fg: Color) -> Column<'a, Msg> {
-    use crate::chat::{Backend, Choice, DEFAULT};
+fn chat_options<'a>(
+    col: Column<'a, Msg>,
+    config: &Config,
+    models: &[crate::models::Model],
+    fg: Color,
+) -> Column<'a, Msg> {
+    use crate::chat::{Backend, Choice};
     let chosen = Backend::from_id(&config.ai_chat.provider);
     let mut everybody = vec![Choice(None)];
     everybody.extend(Backend::ALL.map(|b| Choice(Some(b))));
@@ -931,20 +932,21 @@ fn chat_options<'a>(col: Column<'a, Msg>, config: &Config, fg: Color) -> Column<
         ),
         pick_list(everybody, Some(Choice(chosen)), Msg::ChatProvider).text_size(13),
     ));
-    let Some(backend) = chosen else {
+    if chosen.is_none() {
         return col;
-    };
-    let model = backend
-        .models()
+    }
+    let model = models
         .iter()
-        .copied()
-        .find(|m| *m == config.ai_chat.model)
-        .unwrap_or(DEFAULT);
+        .find(|m| m.id == config.ai_chat.model)
+        .cloned()
+        .unwrap_or_else(|| {
+            crate::models::Model::new(&*config.ai_chat.model, &*config.ai_chat.model)
+        });
     col.push(setting(
         fg,
         crate::i18n::tr("Chat model"),
         crate::i18n::tr("default leaves the choice to the program or provider."),
-        pick_list(backend.models(), Some(model), Msg::ChatModel).text_size(13),
+        pick_list(models.to_vec(), Some(model), Msg::ChatModel).text_size(13),
     ))
 }
 
@@ -1098,6 +1100,8 @@ fn update_row<'a>(state: &Update, fg: Color) -> Element<'a, Msg> {
 /// Facts for the Plugins and SSH pages, gathered by the app.
 #[derive(Default, Clone)]
 pub struct Extras {
+    /// The models of whoever is chosen to answer in the chat.
+    pub chat_models: Vec<crate::models::Model>,
     /// Whether a newer version is out.
     pub update: Update,
     /// Every colour scheme with the colours the list draws.
@@ -2549,7 +2553,7 @@ fn page_for<'a>(
                     toggler(config.features.get(id)).on_toggle(move |on| Msg::Feature(id, on)),
                 ));
                 if id == "chat" && config.features.chat {
-                    col = chat_options(col, config, fg);
+                    col = chat_options(col, config, &extras.chat_models, fg);
                 }
             }
             col = col.push(group("Third-party plugins")).push(
@@ -3246,6 +3250,7 @@ mod picture_tests {
             },
         };
         let extras = Extras {
+            chat_models: Vec::new(),
             narrow: false,
             update: Update::default(),
             schemes: builtin
@@ -3341,6 +3346,7 @@ mod picture_tests {
         .to_vec();
         let vault = VaultInfo::Open(vec![("ai:anthropic".into(), "password".into())]);
         let extras = Extras {
+            chat_models: Vec::new(),
             agents,
             ..Extras::default()
         };

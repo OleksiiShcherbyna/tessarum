@@ -18,6 +18,7 @@ mod icons;
 mod kit;
 #[cfg(target_os = "macos")]
 mod mac;
+mod models;
 mod notify;
 mod palette;
 mod persist;

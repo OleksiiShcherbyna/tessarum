@@ -257,8 +257,10 @@ pub async fn ask_cli(
         if out.status.success() && !text.is_empty() {
             finish(&text, mode)
         } else {
+            // Claude Code says why on its output ("requires usage credits"), Codex on the
+            // error stream.
             let err = String::from_utf8_lossy(&out.stderr);
-            let err = err.trim();
+            let err = if text.is_empty() { err.trim() } else { &text };
             Err(if err.is_empty() {
                 format!(
                     "the {} program gave no answer (is it signed in?)",
@@ -275,27 +277,31 @@ pub async fn ask_cli(
     .map_err(|e| e.to_string())?
 }
 
-/// Asks `provider` (one of [`PROVIDERS`]) for a command. `key` is the stored API key.
-pub async fn ask(
-    provider: &str,
-    model: String,
-    mode: Mode,
-    key: String,
-    machine: String,
-    prompt: String,
-) -> Result<String, String> {
-    let model = if model.trim().is_empty() {
-        // A task of several steps wants more than the quickest model.
-        match (provider, mode) {
-            ("anthropic", Mode::Step) => "claude-sonnet-5-6".to_string(),
-            _ => default_model(provider).to_string(),
-        }
-    } else {
-        model.trim().to_string()
+/// The models `provider` says it has, as its own JSON.
+pub async fn model_list(provider: &str, key: String) -> Result<serde_json::Value, String> {
+    let (path, extra): (&str, &[(&str, &str)]) = match provider {
+        "anthropic" => (
+            "/v1/models?limit=100",
+            &[("anthropic-version", "2023-06-01")],
+        ),
+        "openai" => ("/v1/models", &[]),
+        "openrouter" => ("/api/v1/models", &[]),
+        _ => return Err("unknown provider".to_string()),
     };
+    send(provider, "GET", path, extra, "", key, 30).await
+}
+
+/// One request to `provider` through the gate, which puts the key on it.
+async fn send(
+    provider: &str,
+    method: &str,
+    path: &str,
+    extra: &[(&str, &str)],
+    body: &str,
+    key: String,
+    limit: u64,
+) -> Result<serde_json::Value, String> {
     let info = term_config::provider(provider).ok_or("unknown provider")?;
-    let (path, extra, body) =
-        request(provider, &model, mode, &machine, &prompt).ok_or("unknown provider")?;
     let token = term_aigate::new_token().map_err(|_| "no randomness".to_string())?;
     let header = match info.header {
         term_config::KeyHeader::XApiKey => term_aigate::KeyHeader::XApiKey,
@@ -318,7 +324,7 @@ pub async fn ask(
         _ => format!("x-api-key: {token}"),
     };
     let mut head = format!(
-        "POST {path} HTTP/1.1\r\nhost: {}\r\n{key_line}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n",
+        "{method} {path} HTTP/1.1\r\nhost: {}\r\n{key_line}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n",
         info.upstream_host,
         body.len()
     );
@@ -333,13 +339,36 @@ pub async fn ask(
         client.read_to_end(&mut out).await?;
         Ok::<_, std::io::Error>(out)
     };
-    // A long answer of the chat takes longer than one command.
-    let limit = if mode == Mode::Chat { 180 } else { 60 };
     let raw = tokio::time::timeout(Duration::from_secs(limit), work)
         .await
         .map_err(|_| "the provider did not answer in time".to_string())?
         .map_err(|e| e.to_string())?;
-    let json = parse_response(&raw)?;
+    parse_response(&raw)
+}
+
+/// Asks `provider` (one of [`PROVIDERS`]) for a command. `key` is the stored API key.
+pub async fn ask(
+    provider: &str,
+    model: String,
+    mode: Mode,
+    key: String,
+    machine: String,
+    prompt: String,
+) -> Result<String, String> {
+    let model = if model.trim().is_empty() {
+        // A task of several steps wants more than the quickest model.
+        match (provider, mode) {
+            ("anthropic", Mode::Step) => "claude-sonnet-5-6".to_string(),
+            _ => default_model(provider).to_string(),
+        }
+    } else {
+        model.trim().to_string()
+    };
+    let (path, extra, body) =
+        request(provider, &model, mode, &machine, &prompt).ok_or("unknown provider")?;
+    // A long answer of the chat takes longer than one command.
+    let limit = if mode == Mode::Chat { 180 } else { 60 };
+    let json = send(provider, "POST", path, &extra, &body, key, limit).await?;
     let text = match provider {
         // A model that thinks first puts that before the text.
         "anthropic" => json["content"].as_array().map(|parts| {
