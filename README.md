@@ -17,9 +17,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.3/Tessarum-0.2.3-macos-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-5b9dff?style=for-the-badge&logo=apple&logoColor=white"></a>
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.3/Tessarum-0.2.3-windows-x86_64.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-5b9dff?style=for-the-badge"></a>
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.3/tessarum_0.2.3_amd64.deb"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-5b9dff?style=for-the-badge&logo=linux&logoColor=white"></a>
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.3.0/Tessarum-0.3.0-macos-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-5b9dff?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.3.0/Tessarum-0.3.0-windows-x86_64.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-5b9dff?style=for-the-badge"></a>
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.3.0/tessarum_0.3.0_amd64.deb"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-5b9dff?style=for-the-badge&logo=linux&logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -37,7 +37,6 @@
 
 ---
 
-<p align="center"><sub>Features marked <code>next</code> are in the source now and reach the downloads with the next release.</sub></p>
 
 ## Stuck? Ask right there
 
@@ -78,7 +77,7 @@ Text leaves your computer only when you ask, with passwords, keys and tokens in 
 </tr>
 </table>
 
-**A chat beside the terminal** <code>next</code>. A panel on the right with Claude Code, Codex or a provider whose key you stored, and the model you pick. Only what you type there is sent.
+**A chat beside the terminal**. A panel on the right with Claude Code, Codex or a provider whose key you stored, and the model you pick. Only what you type there is sent.
 
 <p align="center">
   <img src="assets/readme/chat.png" width="920" alt="The AI chat panel beside the terminal">
@@ -140,13 +139,13 @@ Browse files and move them with a click. Edit a file on the server in your own e
 <tr>
 <td valign="top">
 
-**An agent on the server** <code>next</code><br>
+**An agent on the server**<br>
 Write a task. The model proposes one command at a time, and each runs only when you press the button.
 
 </td>
 <td valign="top">
 
-**Keys and certificates** <code>next</code><br>
+**Keys and certificates**<br>
 SSH certificates for you and for servers. A YubiKey or another FIDO2 key signs in directly on macOS and Linux: touch it when asked, give its PIN if it has one. On Windows use the SSH agent.
 
 </td>
@@ -179,7 +178,7 @@ A program on the server can open its window on your screen. Turn it on in the SS
   <img src="assets/readme/find-all.png" width="760" alt="Lines that match a word, from all tabs">
 </p>
 
-**Commands by category** <code>next</code>. Kubernetes, Docker, Linux, Ansible, AWS, Azure, Google Cloud and Git, each with ready commands that only look and change nothing. Add your own categories, rename or remove any of them, change any command.
+**Commands by category**. Kubernetes, Docker, Linux, Ansible, AWS, Azure, Google Cloud and Git, each with ready commands that only look and change nothing. Add your own categories, rename or remove any of them, change any command.
 
 **Save the commands you keep retyping.** Run them with a click. Write `{?name}` where something changes, and Tessarum asks for it first and shows what will be typed.
 
@@ -191,17 +190,17 @@ A program on the server can open its window on your screen. Turn it on in the SS
   <img src="assets/readme/commands.png" width="920" alt="The commands menu by category">
 </p>
 
-**What did the agent change?** <code>next</code>. A panel on the right lists what differs from the last commit in the folder of the tab, on this computer or on the server of an SSH tab, new files included, with the lines added and removed. It keeps up with an agent at work and only reads.
+**What did the agent change?**. A panel on the right lists what differs from the last commit in the folder of the tab, on this computer or on the server of an SSH tab, new files included, with the lines added and removed. It keeps up with an agent at work and only reads.
 
-**Passwords from your manager** <code>next</code>. In a profile write `op://Work/web/password` (1Password) or `bw:web server` (Bitwarden) where a vault entry would go. The password is asked from `op` or `bw` only when the server wants it, and is not stored. Bitwarden needs an unlocked session: `BW_SESSION` in the environment, or in the vault under `bw_session`.
+**Passwords from your manager**. In a profile write `op://Work/web/password` (1Password) or `bw:web server` (Bitwarden) where a vault entry would go. The password is asked from `op` or `bw` only when the server wants it, and is not stored. Bitwarden needs an unlocked session: `BW_SESSION` in the environment, or in the vault under `bw_session`.
 
-**Branch and ports at a glance** <code>next</code>. An agent's tab says which git branch it works on and which ports its programs listen on, so you know where the development server came up.
+**Branch and ports at a glance**. An agent's tab says which git branch it works on and which ports its programs listen on, so you know where the development server came up.
 
-**Conversations survive a restart** <code>next</code>. An agent tab brought back at launch goes on where it was: Claude Code, Codex and opencode are resumed in their folder.
+**Conversations survive a restart**. An agent tab brought back at launch goes on where it was: Claude Code, Codex and opencode are resumed in their folder.
 
-**Session player** <code>next</code>. The recordings of your sessions play back in a tab, with long pauses cut short: space pauses, arrows step, up to 16x; speed, the longest pause and the folder are set in Settings, and the player can be switched off there. Search all of them for a command or an error and start playing at that line. One button asks your model what was done on the machine; secrets are blanked out before anything is sent.
+**Session player**. The recordings of your sessions play back in a tab, with long pauses cut short: space pauses, arrows step, up to 16x; speed, the longest pause and the folder are set in Settings, and the player can be switched off there. Search all of them for a command or an error and start playing at that line. One button asks your model what was done on the machine; secrets are blanked out before anything is sent.
 
-**Runbooks** <code>next</code>. Keep the steps of a task in a Markdown file: the panel on the right shows its words, and every command gets a button to run it or to type it at your prompt. The pencil edits the file, the bin removes it (it asks first). A blank like `{?service}` is asked once. Point the folder at a repository and the whole team has the same steps. Production servers still ask before a command that changes things.
+**Runbooks**. Keep the steps of a task in a Markdown file: the panel on the right shows its words, and every command gets a button to run it or to type it at your prompt. The pencil edits the file, the bin removes it (it asks first). A blank like `{?service}` is asked once. Point the folder at a repository and the whole team has the same steps. Production servers still ask before a command that changes things.
 
 ## Keys worth knowing
 
@@ -272,7 +271,7 @@ Point **Settings → Application** at a folder that Dropbox, iCloud Drive or Syn
 |---|---|
 | **macOS** (Apple silicon) | Open the `.dmg` and drag Tessarum to Applications. The first time, right click it and choose **Open**: the app is not notarized by Apple yet. |
 | **Windows** | Unzip and run `tessarum.exe`. |
-| **Linux** | `sudo apt install ./tessarum_0.2.3_amd64.deb`, or unpack the [`.tar.gz`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.3/Tessarum-0.2.3-linux-x86_64.tar.gz). |
+| **Linux** | `sudo apt install ./tessarum_0.3.0_amd64.deb`, or unpack the [`.tar.gz`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.3.0/Tessarum-0.3.0-linux-x86_64.tar.gz). |
 
 For AI help, sign in to [Claude Code](https://claude.com/claude-code) or Codex (`codex login`), or add an API key in **Settings → AI agents**.
 

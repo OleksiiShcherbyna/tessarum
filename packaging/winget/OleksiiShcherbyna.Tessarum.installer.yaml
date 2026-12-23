@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
 PackageIdentifier: OleksiiShcherbyna.Tessarum
-PackageVersion: 0.2.3
+PackageVersion: 0.3.0
 InstallerType: zip
 NestedInstallerType: portable
 NestedInstallerFiles:
@@ -8,7 +8,7 @@ NestedInstallerFiles:
     PortableCommandAlias: tessarum
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.2.3/Tessarum-0.2.3-windows-x86_64.zip
-    InstallerSha256: CFEAB4914CA00D08889C1C434DC99BFC4F8800A347E8710B60180E38AA5D4548
+    InstallerUrl: https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.3.0/Tessarum-0.3.0-windows-x86_64.zip
+    InstallerSha256: 790C3E451E86675ABA3696F6D011F763927CEFC15FD31D0CB73AD5EA90643777
 ManifestType: installer
 ManifestVersion: 1.6.0
