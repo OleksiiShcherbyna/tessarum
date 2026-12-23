@@ -78,9 +78,11 @@ pub fn parent(path: &str) -> String {
     }
 }
 
-/// A file name that is safe to create locally: not empty, no separators, not `.` or `..`.
+/// A file name that is safe to create locally: not empty, no separators, not `.` or `..`. On
+/// Windows also no `:`, which there names a drive (`C:x` leaves the folder) or a hidden stream.
 pub fn safe_name(name: &str) -> Result<&str> {
-    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', '\0']) {
+    let drive = cfg!(windows) && name.contains(':');
+    if drive || name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', '\0']) {
         Err(Error::UnsafeName(name.to_string()))
     } else {
         Ok(name)
@@ -577,6 +579,7 @@ mod tests {
     #[test]
     fn names_that_could_escape_a_folder_are_refused() {
         assert!(safe_name("report.pdf").is_ok());
+        assert_eq!(safe_name("C:x").is_ok(), !cfg!(windows));
         for bad in ["", ".", "..", "a/b", "a\\b", "..\\x", "x\0y"] {
             assert!(safe_name(bad).is_err(), "{bad:?}");
         }

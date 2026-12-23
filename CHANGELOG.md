@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Security (Windows): a file name from a server such as `C:name` can no longer place a download outside the Downloads folder.
 - Fixed: an AI answer that arrived after its question was cancelled could still be shown, or its command typed at the prompt. In the server agent, an answer about an earlier task could appear under a new one.
 - Fixed: with "Confirm before closing" on, a tab whose shell ended while the question was open shifted the others, and "Close" then closed a different tab.
 - Fixed: a link written right after Russian or other non-Latin text (`см:https://…`) did not open when clicked near its start.
