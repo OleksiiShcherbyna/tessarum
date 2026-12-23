@@ -492,7 +492,8 @@ struct McpSend {
 /// A close that waits for the answer to "Close this?".
 enum Closing {
     Pane(PaneId),
-    Tabs(Vec<usize>),
+    /// By id, not by place: a tab whose shell ends while the question is open moves the others.
+    Tabs(Vec<term_ui::workspace::TabId>),
 }
 
 struct PendingPaste {
@@ -2520,7 +2521,20 @@ impl App {
                     self.sync_title();
                     self.save();
                 }
-                Some(Closing::Tabs(list)) => return self.close_tabs_now(&list),
+                Some(Closing::Tabs(ids)) => {
+                    let places: Vec<usize> = self
+                        .workspace
+                        .tabs()
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, t)| ids.contains(&t.id))
+                        .map(|(i, _)| i)
+                        .collect();
+                    // All of them may have ended by themselves.
+                    if !places.is_empty() {
+                        return self.close_tabs_now(&places);
+                    }
+                }
                 None => {}
             },
             Msg::TabPress(i) => {
@@ -4741,7 +4755,13 @@ impl App {
     /// Closes the tabs at these indexes (highest first so the others keep their places).
     fn close_tabs(&mut self, indexes: &[usize]) -> Task<Msg> {
         if self.settings.config.features.confirm_close && !indexes.is_empty() {
-            self.pending_close = Some(Closing::Tabs(indexes.to_vec()));
+            let tabs = self.workspace.tabs();
+            self.pending_close = Some(Closing::Tabs(
+                indexes
+                    .iter()
+                    .filter_map(|&i| tabs.get(i).map(|t| t.id))
+                    .collect(),
+            ));
             return Task::none();
         }
         self.close_tabs_now(indexes)
@@ -7761,14 +7781,11 @@ impl App {
                     menu = menu.push(
                         button(
                             container(
-                                row![
-                                    container(text(q.name.clone()).size(13).wrapping(line))
-                                        .width(130)
-                                        .clip(true),
+                                column![
+                                    text(q.name.clone()).size(13).wrapping(line),
                                     text(q.command.clone()).size(11).color(MUTED).wrapping(line),
                                 ]
-                                .spacing(12)
-                                .align_y(iced::Center),
+                                .spacing(2),
                             )
                             .width(Fill)
                             .clip(true),
@@ -8666,7 +8683,7 @@ fn preview<'a>(shown: String, window: Size, taken: f32) -> Element<'a, Msg> {
     )
     .max_height((window.height - taken).clamp(48.0, 320.0))
     .width(Fill)
-    .style(container::dark)
+    .style(crate::kit::card_raised)
     .into()
 }
 
@@ -9536,10 +9553,27 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_tab_that_ends_while_the_question_is_open_does_not_move_it_to_another() {
+        let (mut app, _) = App::boot();
+        app.paths = None;
+        app.settings.config.features.confirm_close = true;
+        let _ = app.update(Msg::NewTab);
+        let _ = app.update(Msg::NewTab);
+        let ids: Vec<_> = app.workspace.tabs().iter().map(|t| t.id).collect();
+        let first = app.workspace.tabs()[0].active;
+        // Asked about the second tab; then the first one's shell ends.
+        let _ = app.update(Msg::CloseTab(1));
+        app.close_pane(first);
+        let _ = app.update(Msg::ConfirmClose);
+        let left: Vec<_> = app.workspace.tabs().iter().map(|t| t.id).collect();
+        assert_eq!(left, [ids[2]]);
+    }
+
+    #[test]
     fn a_press_beside_a_dialog_does_not_reach_what_is_behind_it() {
         let (mut app, _) = App::boot();
         app.paths = None;
-        app.pending_close = Some(Closing::Tabs(vec![0]));
+        app.pending_close = Some(Closing::Tabs(vec![app.workspace.tabs()[0].id]));
         // The new-tab button of the strip, which the backdrop covers.
         let plus = Point::new(strip_lead() + app.tab_width() + 20.0, TAB_BAR / 2.0);
         let mut ui =

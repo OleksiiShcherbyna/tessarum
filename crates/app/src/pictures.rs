@@ -132,7 +132,7 @@ fn scenes() -> Vec<Scene> {
             });
         }),
         ("close-dialog", |app, _| {
-            app.pending_close = Some(Closing::Tabs(vec![0]));
+            app.pending_close = Some(Closing::Tabs(vec![app.workspace.tabs()[0].id]));
         }),
         ("danger-dialog", |app, pane| {
             app.danger = Some(Danger {

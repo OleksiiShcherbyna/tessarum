@@ -369,7 +369,8 @@ fn dechunk(mut data: &[u8]) -> Vec<u8> {
             break;
         };
         let start = line_end + 2;
-        if n == 0 || data.len() < start + n {
+        // The size is the server's word: it may be anything up to the largest number.
+        if n == 0 || n > data.len().saturating_sub(start) {
             break;
         }
         out.extend_from_slice(&data[start..start + n]);

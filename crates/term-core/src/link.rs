@@ -76,7 +76,8 @@ pub fn find(cells: &[char], at: usize) -> Option<String> {
             .iter()
             .filter_map(|s| lower.find(s))
             .min()?;
-        if start + at_scheme > at {
+        // `at` and `start` count characters; `at_scheme` counts bytes.
+        if start + text[..at_scheme].chars().count() > at {
             return None;
         }
         text[at_scheme..].to_string()
@@ -87,6 +88,14 @@ pub fn find(cells: &[char], at: usize) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_link_glued_to_words_that_are_not_latin_is_found_at_its_first_letter() {
+        assert_eq!(
+            at("см:https://x.org", "https").as_deref(),
+            Some("https://x.org")
+        );
+    }
 
     fn at(line: &str, needle: &str) -> Option<String> {
         let cells: Vec<char> = line.chars().collect();

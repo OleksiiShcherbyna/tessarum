@@ -524,6 +524,30 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
     *config != before
 }
 
+/// A host of `~/.ssh/config` as it is shown: the heading above already says where it is from.
+fn without_suffix(name: &str) -> String {
+    name.trim_end_matches(term_config::SSH_CONFIG_SUFFIX)
+        .to_string()
+}
+
+/// A list of fixed words, shown in the language of the window. The message carries the word
+/// itself, whatever was shown.
+fn translated_pick<'a, const N: usize>(
+    words: [&'static str; N],
+    chosen: &str,
+    message: fn(String) -> Msg,
+) -> iced::widget::PickList<'a, String, Vec<String>, String, Msg> {
+    let shown = |w: &'static str| crate::i18n::tr(w).to_string();
+    pick_list(
+        words.map(shown).to_vec(),
+        words.into_iter().find(|w| *w == chosen).map(shown),
+        move |picked| {
+            let word = words.into_iter().find(|w| crate::i18n::tr(w) == picked);
+            message(word.map_or(picked, str::to_string))
+        },
+    )
+}
+
 fn position_name(p: TabPosition) -> &'static str {
     match p {
         TabPosition::Top => "top",
@@ -2247,14 +2271,9 @@ fn page_for<'a>(
                 fg,
                 "Tab bar position",
                 "Where the tabs sit.",
-                pick_list(
-                    vec![
-                        "top".to_string(),
-                        "bottom".into(),
-                        "left".into(),
-                        "right".into()
-                    ],
-                    Some(position_name(config.window.tab_position).to_string()),
+                translated_pick(
+                    ["top", "bottom", "left", "right"],
+                    position_name(config.window.tab_position),
                     Msg::TabPosition,
                 )
                 .width(140),
@@ -2263,12 +2282,12 @@ fn page_for<'a>(
                 fg,
                 "Tab width",
                 "fill shares the strip, fixed gives every tab the same width, dynamic fits the title.",
-                pick_list(
-                    vec!["fill".to_string(), "fixed".into(), "dynamic".into()],
-                    Some(config.window.tab_width.clone()),
+                translated_pick(
+                    ["fill", "fixed", "dynamic"],
+                    &config.window.tab_width,
                     Msg::TabWidth,
                 )
-                .width(140),
+                .width(180),
             ),
             setting(
                 fg,
@@ -2502,7 +2521,7 @@ fn page_for<'a>(
             }
             col = col.push(text(crate::i18n::trf("Hosts from ~/.ssh/config: {}", &[&extras.ssh_hosts.len().to_string()])).size(13));
             for n in &extras.ssh_hosts {
-                col = col.push(text(n.clone()).size(12));
+                col = col.push(text(without_suffix(n)).size(12));
             }
             col.into()
         }
@@ -2672,7 +2691,7 @@ fn page_for<'a>(
                 .ssh_hosts
                 .iter()
                 .filter(|h| shown(h, ""))
-                .map(|h| item(h.clone(), String::new(), "ssh".into(), false, false))
+                .map(|h| item(without_suffix(h), String::new(), "ssh".into(), false, false))
                 .collect();
             let mut names: Vec<String> = config.profiles.keys().cloned().collect();
             names.extend(extras.ssh_hosts.iter().cloned());
@@ -2907,7 +2926,7 @@ fn page_for<'a>(
                         .color(crate::tokens::DANGER),
                 );
             }
-            let save = row![
+            let buttons = row![
                 button(
                     row![
                         icon(Icon::Check, 13.0),
@@ -2920,9 +2939,6 @@ fn page_for<'a>(
                 button(text(crate::i18n::tr("Reload from disk")).size(14))
                     .on_press(Msg::ReloadRaw)
                     .style(kit::secondary),
-            ]
-            .spacing(8);
-            let look = row![
                 button(text(crate::i18n::tr("Show defaults")).size(14))
                     .on_press(Msg::ShowDefaults)
                     .style(kit::secondary),
@@ -2931,7 +2947,7 @@ fn page_for<'a>(
                     .style(kit::secondary),
             ]
             .spacing(8);
-            col.push(column![save, look].spacing(8)).into()
+            col.push(buttons.wrap()).into()
         }
     }
 }

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fixed: with "Confirm before closing" on, a tab whose shell ended while the question was open shifted the others, and "Close" then closed a different tab.
+- Fixed: a link written right after Russian or other non-Latin text (`см:https://…`) did not open when clicked near its start.
+- Fixed: in the light look the text shown before a paste stood in a black box.
+- Fixed: a long name of a saved command was cut in the middle of a word in the menu of commands, which now shows the name above the command.
+- Fixed: in a small window the settings file was squeezed to a few lines and one of its buttons was cut off.
+- Fixed: the tab position and tab width lists are translated, and hosts from `.ssh/config` are listed in the settings without "(.ssh/config)" after each.
 - Security: a known server that shows a key of another type (say RSA where Ed25519 is remembered) now gets a warning of its own instead of the question asked about a new server. The remembered type is asked for first, so a server with several keys is recognised.
 - Security: more secrets are blanked before text is sent to a model (`DB_PASS`, `MYSQL_PWD`, `requirepass`, `sshpass -p`, `mysql -p…`, password hashes), and the server agent blanks output before cutting it.
 - The warning about a dangerous command also notices `userdel`, `kill`, `find -delete`, removing packages, `ufw disable` and `crontab -r`.
