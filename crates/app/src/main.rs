@@ -8,6 +8,7 @@ mod ai_ask;
 mod anim;
 mod answer;
 mod app;
+mod chat;
 mod fonts;
 mod gallery;
 mod guard;

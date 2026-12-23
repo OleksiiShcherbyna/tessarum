@@ -455,8 +455,9 @@ impl Default for AskAi {
     }
 }
 
-/// Extra features. Every one is off by default.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+/// Extra features. Every one is off by default but the AI chat, which sends nothing until you
+/// write in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Features {
     /// Ask before a tab, or several tabs at once, are closed.
@@ -475,11 +476,29 @@ pub struct Features {
     pub mcp: bool,
     /// Read selected terminal text aloud with the system's voice.
     pub read_aloud: bool,
+    /// The AI chat on the right and its button.
+    pub chat: bool,
+}
+
+impl Default for Features {
+    fn default() -> Self {
+        Self {
+            confirm_close: false,
+            keep_scrollback: false,
+            auto_sudo: false,
+            one_time_codes: false,
+            server_load: false,
+            backups: false,
+            mcp: false,
+            read_aloud: false,
+            chat: true,
+        }
+    }
 }
 
 impl Features {
     /// The ids of the switches, in the order the settings list them.
-    pub const IDS: [&'static str; 8] = [
+    pub const IDS: [&'static str; 9] = [
         "confirm_close",
         "keep_scrollback",
         "auto_sudo",
@@ -488,6 +507,7 @@ impl Features {
         "backups",
         "mcp",
         "read_aloud",
+        "chat",
     ];
 
     /// Whether the feature with this id is on. An unknown id is off.
@@ -501,6 +521,7 @@ impl Features {
             "backups" => self.backups,
             "mcp" => self.mcp,
             "read_aloud" => self.read_aloud,
+            "chat" => self.chat,
             _ => false,
         }
     }
@@ -516,6 +537,7 @@ impl Features {
             "backups" => self.backups = on,
             "mcp" => self.mcp = on,
             "read_aloud" => self.read_aloud = on,
+            "chat" => self.chat = on,
             _ => {}
         }
     }

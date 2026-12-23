@@ -109,6 +109,25 @@ fn scenes() -> Vec<Scene> {
         ("window", |_, _| {}),
         ("sidebar", |app, _| app.sidebar_pinned = true),
         ("commands-menu", |app, pane| app.quick_menu = Some(pane)),
+        ("chat", |app, _| {
+            use crate::chat::{Backend, Msg, Turn};
+            app.chat
+                .offer(vec![Backend::Claude, Backend::Anthropic], None);
+            app.chat.open = true;
+            let _ = app.chat.update(Msg::Model("sonnet"));
+            app.chat.turns = vec![
+                Turn {
+                    mine: true,
+                    text: "How do I see which process holds port 80?".into(),
+                    failed: false,
+                },
+                Turn {
+                    mine: false,
+                    text: "Ask the system who listens there:\n\n```bash\nsudo ss -ltnp 'sport = :80'\n```\n\nThe last column names the program and its **PID**.".into(),
+                    failed: false,
+                },
+            ];
+        }),
         ("profile-menu", |app, _| {
             let _ = app.update(Msg::ProfileMenu);
         }),

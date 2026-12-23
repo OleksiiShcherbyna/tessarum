@@ -53,6 +53,7 @@
       "default": {
         "auto_sudo": false,
         "backups": false,
+        "chat": true,
         "confirm_close": false,
         "keep_scrollback": false,
         "mcp": false,
@@ -379,7 +380,7 @@
       "additionalProperties": false
     },
     "Features": {
-      "description": "Extra features. Every one is off by default.",
+      "description": "Extra features. Every one is off by default but the AI chat, which sends nothing until you\nwrite in it.",
       "type": "object",
       "properties": {
         "auto_sudo": {
@@ -391,6 +392,11 @@
           "description": "Keep dated copies of the settings file in a `backups` folder next to it (the last 20).",
           "type": "boolean",
           "default": false
+        },
+        "chat": {
+          "description": "The AI chat on the right and its button.",
+          "type": "boolean",
+          "default": true
         },
         "confirm_close": {
           "description": "Ask before a tab, or several tabs at once, are closed.",

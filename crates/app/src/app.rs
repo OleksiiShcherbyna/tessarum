@@ -262,6 +262,8 @@ pub fn run() -> iced::Result {
 
 #[derive(Debug, Clone)]
 enum Msg {
+    Chat(crate::chat::Msg),
+    ToggleChat,
     Term(PaneId, TermMessage),
     Session(PaneId, SessionEvent),
     Frame(std::time::Instant),
@@ -950,6 +952,8 @@ struct App {
     /// Typing goes to every pane of the active tab.
     broadcast: bool,
     fullscreen: bool,
+    /// The AI chat on the right.
+    chat: crate::chat::Chat,
     /// The pane whose quick commands menu is open.
     quick_menu: Option<PaneId>,
     /// A saved command waiting for its blanks.
@@ -1147,6 +1151,7 @@ impl App {
             maximized: None,
             broadcast: false,
             fullscreen: false,
+            chat: crate::chat::Chat::default(),
             quick_menu: None,
             quick_form: None,
             server_agent: None,
@@ -1345,12 +1350,124 @@ impl App {
         Rect::new(
             0.0,
             0.0,
-            (w - self.dock()).max(1.0),
+            (w - self.dock() - self.chat_dock()).max(1.0),
             (h - self.title_inset()).max(1.0),
         )
     }
 
     /// The room the pinned side bar takes: the panes start beside it rather than under it.
+    fn chat_dock(&self) -> f32 {
+        if !self.settings.config.features.chat {
+            return 0.0;
+        }
+        self.chat.width(self.window.width)
+    }
+
+    /// Opens the chat on the right, or closes it.
+    fn toggle_chat(&mut self) -> Task<Msg> {
+        if self.chat.open {
+            self.chat.open = false;
+            self.chat.focused = false;
+            return Task::none();
+        }
+        if !self.settings.config.features.chat {
+            return Task::none();
+        }
+        use crate::chat::Backend;
+        let mut backends = Vec::new();
+        for (cli, backend) in [
+            (crate::ai_ask::Cli::Claude, Backend::Claude),
+            (crate::ai_ask::Cli::Codex, Backend::Codex),
+        ] {
+            if cli_program(cli, &self.settings.agents).is_some() {
+                backends.push(backend);
+            }
+        }
+        for backend in [Backend::Anthropic, Backend::OpenAi, Backend::OpenRouter] {
+            if backend.provider().and_then(|id| self.api_key(id)).is_some() {
+                backends.push(backend);
+            }
+        }
+        // The one the other questions go to comes chosen.
+        let usual = self.who_answers().map(|who| match who {
+            Who::Cli(crate::ai_ask::Cli::Claude, _) => Backend::Claude,
+            Who::Cli(crate::ai_ask::Cli::Codex, _) => Backend::Codex,
+            Who::Key {
+                id: "anthropic", ..
+            } => Backend::Anthropic,
+            Who::Key { id: "openai", .. } => Backend::OpenAi,
+            Who::Key { .. } => Backend::OpenRouter,
+        });
+        self.chat.offer(backends, usual);
+        self.chat.open = true;
+        self.chat.focused = true;
+        iced::widget::operation::focus(crate::chat::input_id())
+    }
+
+    /// The stored key of a provider: from the vault, else from the environment.
+    fn api_key(&self, id: &str) -> Option<String> {
+        let stored = self
+            .vault
+            .as_ref()
+            .and_then(|v| v.get(&term_config::ai_vault_entry(id)))
+            .map(|k| k.to_string());
+        stored.or_else(|| {
+            let env = term_config::provider(id)?.key_env;
+            std::env::var(env).ok().filter(|k| !k.trim().is_empty())
+        })
+    }
+
+    fn on_chat(&mut self, msg: crate::chat::Msg) -> Task<Msg> {
+        use crate::chat::Action;
+        match self.chat.update(msg) {
+            Some(Action::Ask {
+                backend,
+                model,
+                prompt,
+                ticket,
+            }) => {
+                let program = match backend {
+                    crate::chat::Backend::Claude => Some(crate::ai_ask::Cli::Claude),
+                    crate::chat::Backend::Codex => Some(crate::ai_ask::Cli::Codex),
+                    _ => None,
+                }
+                .and_then(|cli| Some((cli, cli_program(cli, &self.settings.agents)?)));
+                let key = backend
+                    .provider()
+                    .and_then(|id| Some((id, self.api_key(id)?)));
+                let machine = std::env::consts::OS.to_string();
+                return Task::perform(
+                    async move {
+                        let mode = crate::ai_ask::Mode::Chat;
+                        match (program, key) {
+                            (Some((cli, program)), _) => {
+                                crate::ai_ask::ask_cli(cli, program, mode, model, machine, prompt)
+                                    .await
+                            }
+                            (None, Some((id, key))) => {
+                                crate::ai_ask::ask(id, model, mode, key, machine, prompt).await
+                            }
+                            (None, None) => {
+                                Err(crate::i18n::tr("This model is not available any more.")
+                                    .to_string())
+                            }
+                        }
+                    },
+                    move |answer| Msg::Chat(crate::chat::Msg::Answer(ticket, answer)),
+                );
+            }
+            Some(Action::Copy(text)) => return clipboard::write(text),
+            Some(Action::Type(command)) => {
+                if let Some(pane) = self.workspace.active_pane() {
+                    return self.update_inner(Msg::AiType(pane, command));
+                }
+            }
+            Some(Action::Settings) => self.open_settings(),
+            Some(Action::Closed) | None => {}
+        }
+        Task::none()
+    }
+
     fn dock(&self) -> f32 {
         if self.sidebar_pinned { SIDEBAR_W } else { 0.0 }
     }
@@ -2201,6 +2318,8 @@ impl App {
     fn update_inner(&mut self, msg: Msg) -> Task<Msg> {
         match msg {
             Msg::Term(pane, m) => return self.on_term(pane, m),
+            Msg::Chat(m) => return self.on_chat(m),
+            Msg::ToggleChat => return self.toggle_chat(),
             Msg::Session(pane, SessionEvent::Wakeup) => {
                 self.dirty.insert(pane);
                 // Its question may be drawn after its spinner stops.
@@ -3290,7 +3409,8 @@ impl App {
                 if let Some(m) = self.pending_mcp.take() {
                     let _ = m.reply.send(Err("the person declined".to_string()));
                 } else {
-                    let closed = self.server_agent.take().is_some()
+                    let closed = std::mem::take(&mut self.chat.focused)
+                        || self.server_agent.take().is_some()
                         || self.quick_form.take().is_some()
                         || self.everywhere.take().is_some()
                         || self.pending_close.take().is_some()
@@ -4312,7 +4432,7 @@ impl App {
                 _ => String::new(),
             },
             update: self.update_state.clone(),
-            narrow: self.window.width - self.dock() < settings_ui::NARROW_WINDOW,
+            narrow: self.window.width - self.dock() - self.chat_dock() < settings_ui::NARROW_WINDOW,
             schemes: self
                 .settings
                 .schemes
@@ -5768,6 +5888,7 @@ impl App {
                 }
             }
             TermMessage::Focus => {
+                self.chat.focused = false;
                 self.workspace.focus_pane(pane);
                 self.search = None;
                 self.profile_menu = false;
@@ -5932,6 +6053,7 @@ impl App {
                 }
             }
             Command::Settings => self.open_settings(),
+            Command::Chat => return self.toggle_chat(),
             Command::Palette => {
                 self.palette = Some(CommandPalette {
                     query: String::new(),
@@ -6069,6 +6191,19 @@ impl App {
             .width(Fill)
             .height(Fill)
             .into()
+        } else {
+            panes
+        };
+        let panes: Element<'_, Msg> = if self.chat_dock() > 0.0 {
+            let pane = self.workspace.active_pane().unwrap_or_default();
+            let chat = self
+                .chat
+                .view(&self.theme(), self.font, pane, self.chat_dock())
+                .map(Msg::Chat);
+            row![container(panes).width(Fill).height(Fill), chat]
+                .width(Fill)
+                .height(Fill)
+                .into()
         } else {
             panes
         };
@@ -6910,6 +7045,18 @@ impl App {
             "Settings",
             None,
         );
+        let chat = self.settings.config.features.chat.then(|| {
+            crate::kit::hint(
+                button(icon(Icon::Chat, 14.0).center())
+                    .width(32)
+                    .height(28)
+                    .padding(0)
+                    .style(flat(fg))
+                    .on_press(Msg::ToggleChat),
+                "AI chat",
+                None,
+            )
+        });
         let controls = row![
             crate::kit::hint(
                 button(icon(Icon::Plus, 13.0).center())
@@ -6946,7 +7093,7 @@ impl App {
                     .push(container(text("")).height(self.buttons_height()))
                     .push(col);
             }
-            container(col.push(controls).push(gear))
+            container(col.push(controls).push(chat).push(gear))
                 .width(SIDE_TABS)
                 .height(Fill)
                 .padding(4)
@@ -6975,14 +7122,18 @@ impl App {
                 .on_press(Msg::DragWindow)
                 .on_enter(Msg::TitleGrip(true))
                 .on_exit(Msg::TitleGrip(false));
-            container(r.push(drag).push(container(gear).padding([0, 8])))
-                .width(Fill)
-                .height(TAB_BAR)
-                .style(move |_| container::Style {
-                    background: Some(Background::Color(chrome)),
-                    ..container::Style::default()
-                })
-                .into()
+            container(
+                r.push(drag)
+                    .push(chat)
+                    .push(container(gear).padding([0, 8])),
+            )
+            .width(Fill)
+            .height(TAB_BAR)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(chrome)),
+                ..container::Style::default()
+            })
+            .into()
         };
         // The strip itself reports where the pointer is, so a held tab follows it whether or not
         // the window-wide pointer subscription is delivering.
@@ -8039,7 +8190,9 @@ impl App {
                     g: scheme.selection.g,
                     b: scheme.selection.b,
                 },
-                focused: id == tab.active && !overlay,
+                focused: id == tab.active
+                    && !overlay
+                    && !(self.chat.focused && self.chat_dock() > 0.0),
                 bindings: &self.bindings,
                 right_click_paste: t.right_click_paste,
                 middle_click_paste: true,
@@ -8995,7 +9148,7 @@ impl Who {
     ) -> Result<String, String> {
         match self {
             Who::Cli(cli, program) => {
-                crate::ai_ask::ask_cli(cli, program, mode, machine, prompt).await
+                crate::ai_ask::ask_cli(cli, program, mode, String::new(), machine, prompt).await
             }
             Who::Key { id, key, model } => {
                 crate::ai_ask::ask(id, model, mode, key, machine, prompt).await

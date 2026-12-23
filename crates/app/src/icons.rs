@@ -48,6 +48,7 @@ pub enum Icon {
     Layout,
     Sidebar,
     Agent,
+    Chat,
 }
 
 impl Icon {
@@ -55,6 +56,7 @@ impl Icon {
     pub const fn glyph(self) -> char {
         match self {
             Icon::Agent => '\u{ea86}',
+            Icon::Chat => '\u{ea6b}',
             Icon::Gear => '\u{eb51}',
             Icon::Pin => '\u{eba0}',
             Icon::Plus => '\u{ea60}',

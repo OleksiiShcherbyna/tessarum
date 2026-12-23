@@ -791,7 +791,7 @@ fn shown_autolock(minutes: u32) -> String {
 /// A switch: a quiet track with a grey knob when off, the accent with a white knob when on.
 /// The extra features of the Plugins page: title, what it does, and the id of its switch under
 /// `[features]`. What is always there is not listed: there is nothing to turn on.
-const CATALOG: [(&str, &str, &str); 8] = [
+const CATALOG: [(&str, &str, &str); 9] = [
     (
         "Server load",
         "Load, CPU, memory and disk of the SSH server in the status bar. Linux servers only.",
@@ -831,6 +831,11 @@ const CATALOG: [(&str, &str, &str); 8] = [
         "Read aloud",
         "A Read button by selected text, and a palette command, speak it with the system's voice. Nothing leaves the computer.",
         "read_aloud",
+    ),
+    (
+        "AI chat",
+        "A panel on the right, opened by the button beside the settings. Only what you write in it is sent.",
+        "chat",
     ),
 ];
 
@@ -2490,7 +2495,16 @@ fn page_for<'a>(
             col.into()
         }
         Section::Plugins => {
-            let mut col = Column::new().spacing(8).push(
+            let mut col = Column::new().spacing(8).push(group("Built in"));
+            for (title, hint, id) in CATALOG {
+                col = col.push(setting(
+                    fg,
+                    crate::i18n::tr(title),
+                    crate::i18n::tr(hint),
+                    toggler(config.features.get(id)).on_toggle(move |on| Msg::Feature(id, on)),
+                ));
+            }
+            col = col.push(group("Third-party plugins")).push(
                 text(crate::i18n::tr(
                     "Plugins are folders with a manifest and a .wasm file in the plugins folder. They can do nothing until you allow it under [plugins.<id>] in the config file.",
                 ))
@@ -2498,7 +2512,7 @@ fn page_for<'a>(
                 .color(muted(fg)),
             );
             if extras.plugins.is_empty() {
-                col = col.push(text(crate::i18n::tr("No plugins installed.")).size(13));
+                col = col.push(text(crate::i18n::tr("None installed. They are not needed for anything above.")).size(13));
             }
             for (name, version, asked, granted) in &extras.plugins {
                 let mut line = format!("{name} {version}");
@@ -2514,15 +2528,6 @@ fn page_for<'a>(
                     }
                 ));
                 col = col.push(setting(fg, "Plugin", "", text(line).size(12)));
-            }
-            col = col.push(group("Extra features"));
-            for (title, hint, id) in CATALOG {
-                col = col.push(setting(
-                    fg,
-                    crate::i18n::tr(title),
-                    crate::i18n::tr(hint),
-                    toggler(config.features.get(id)).on_toggle(move |on| Msg::Feature(id, on)),
-                ));
             }
             col.into()
         }

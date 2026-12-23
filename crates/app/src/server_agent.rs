@@ -470,6 +470,7 @@ mod tests {
                 crate::ai_ask::Cli::Claude,
                 program.clone(),
                 crate::ai_ask::Mode::Step,
+                String::new(),
                 "Ubuntu 24.04 (a server over SSH)".into(),
                 prompt("find out how full the root disk is", &steps),
             )

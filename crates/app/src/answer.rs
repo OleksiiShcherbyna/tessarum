@@ -341,7 +341,7 @@ pub fn view<'a, M: Clone + 'a>(
         .into()
 }
 
-fn block_view<'a, M: Clone + 'a>(
+pub(crate) fn block_view<'a, M: Clone + 'a>(
     block: Block,
     pane: PaneId,
     tk: Tokens,
@@ -364,10 +364,16 @@ fn block_view<'a, M: Clone + 'a>(
                 lines = lines.push(rich_text(shell_spans(l, tk, mono)).size(13));
             }
             let part = |glyph: Icon, label: &'static str| -> Element<'a, M> {
-                row![icon(glyph, 11.0), text(crate::i18n::tr(label)).size(12)]
-                    .spacing(6)
-                    .align_y(iced::Center)
-                    .into()
+                row![
+                    icon(glyph, 11.0),
+                    // A narrow panel keeps the words on one line.
+                    text(crate::i18n::tr(label))
+                        .size(12)
+                        .wrapping(iced::widget::text::Wrapping::None)
+                ]
+                .spacing(6)
+                .align_y(iced::Center)
+                .into()
             };
             let mut parts = vec![(part(Icon::Copy, "Copy"), on_copy(code.clone()))];
             // One command can be typed at the prompt; several lines are only copied.

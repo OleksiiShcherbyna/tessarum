@@ -29,6 +29,10 @@ const SYSTEM: &str = "You turn a request into exactly one shell command for the 
 Reply with the command only: no explanation, no markdown, no code fence. If it cannot be done \
 with one command, join steps with && . Prefer safe, non-destructive forms.";
 
+const CHAT: &str = "You are a helpful assistant inside a terminal program. Answer in the language \
+of the message. Be to the point. Put commands and code in fenced code blocks. You cannot run \
+anything: the person runs what they choose to.";
+
 const STEP: &str = "You help with a task on a server, one command at a time. A person reads \
 each command and decides whether it runs. Reply with JSON only: {\"say\": \"one or two sentences\", \
 \"run\": \"one shell command\"}, or, when the task is done or cannot be done, {\"say\": \"what you \
@@ -47,6 +51,8 @@ pub enum Mode {
     Question,
     /// The next step of a task on a server, as JSON.
     Step,
+    /// A turn of the chat.
+    Chat,
 }
 
 impl From<bool> for Mode {
@@ -65,6 +71,7 @@ impl Mode {
             Mode::Command => SYSTEM,
             Mode::Question => QUESTION,
             Mode::Step => STEP,
+            Mode::Chat => CHAT,
         }
     }
 }
@@ -82,8 +89,15 @@ fn request(
 ) -> Option<Request> {
     let mode = mode.into();
     let system = mode.system();
-    let max = if mode == Mode::Command { 300 } else { 900 };
-    let user = format!("System: {machine}\nRequest: {prompt}");
+    let max = match mode {
+        Mode::Command => 300,
+        Mode::Chat => 4000,
+        Mode::Question | Mode::Step => 900,
+    };
+    let user = match mode {
+        Mode::Chat => prompt.to_string(),
+        _ => format!("System: {machine}\nRequest: {prompt}"),
+    };
     match provider {
         "anthropic" => Some((
             "/v1/messages",
@@ -199,6 +213,7 @@ pub async fn ask_cli(
     cli: Cli,
     program: std::path::PathBuf,
     mode: Mode,
+    model: String,
     machine: String,
     prompt: String,
 ) -> Result<String, String> {
@@ -213,8 +228,19 @@ pub async fn ask_cli(
         // No console window of its own on Windows.
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+        let mut args: Vec<&str> = cli.args().to_vec();
+        if !model.is_empty() {
+            // Codex reads the question from "-", which stays last.
+            match cli {
+                Cli::Claude => args.extend(["--model", &model]),
+                Cli::Codex => {
+                    let at = args.len() - 1;
+                    args.splice(at..at, ["-m", model.as_str()]);
+                }
+            }
+        }
         let mut child = command
-            .args(cli.args())
+            .args(args)
             .current_dir(folder.path())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -307,17 +333,29 @@ pub async fn ask(
         client.read_to_end(&mut out).await?;
         Ok::<_, std::io::Error>(out)
     };
-    let raw = tokio::time::timeout(Duration::from_secs(60), work)
+    // A long answer of the chat takes longer than one command.
+    let limit = if mode == Mode::Chat { 180 } else { 60 };
+    let raw = tokio::time::timeout(Duration::from_secs(limit), work)
         .await
         .map_err(|_| "the provider did not answer in time".to_string())?
         .map_err(|e| e.to_string())?;
     let json = parse_response(&raw)?;
     let text = match provider {
-        "anthropic" => json["content"][0]["text"].as_str(),
-        _ => json["choices"][0]["message"]["content"].as_str(),
+        // A model that thinks first puts that before the text.
+        "anthropic" => json["content"].as_array().map(|parts| {
+            parts
+                .iter()
+                .filter_map(|p| p["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("")
+        }),
+        _ => json["choices"][0]["message"]["content"]
+            .as_str()
+            .map(str::to_string),
     }
+    .filter(|t| !t.is_empty())
     .ok_or("the answer had no text")?;
-    finish(text, mode)
+    finish(&text, mode)
 }
 
 /// The answer as shown: the whole text for a question, else the command alone.
@@ -445,6 +483,7 @@ mod tests {
             Cli::Claude,
             program,
             Mode::Command,
+            String::new(),
             "linux".into(),
             "list files by size".into(),
         )
