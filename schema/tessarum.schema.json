@@ -60,6 +60,7 @@
       "description": "Extra features that are off until you switch them on (`[features]`).",
       "$ref": "#/$defs/Features",
       "default": {
+        "agent_resume": true,
         "auto_sudo": false,
         "backups": false,
         "chat": true,
@@ -320,6 +321,14 @@
           "items": {
             "type": "string"
           }
+        },
+        "resume": {
+          "description": "Arguments added when the agent's tab is restored at the next launch, so that the\nconversation goes on. Empty: the built-in ones.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false
@@ -462,6 +471,11 @@
       "description": "Extra features. Every one is off by default but the AI chat, which sends nothing until you\nwrite in it.",
       "type": "object",
       "properties": {
+        "agent_resume": {
+          "description": "Agent tabs brought back at launch go on with their last conversation.",
+          "type": "boolean",
+          "default": true
+        },
         "auto_sudo": {
           "description": "Type the vault entry `sudo` when `sudo` asks for a password.",
           "type": "boolean",

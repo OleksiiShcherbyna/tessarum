@@ -114,6 +114,9 @@ pub struct AgentConfig {
     /// Providers whose API keys (kept in the vault) the agent may use: `anthropic`, `openai`,
     /// `gemini`. Empty: the built-in ones.
     pub providers: Vec<String>,
+    /// Arguments added when the agent's tab is restored at the next launch, so that the
+    /// conversation goes on. Empty: the built-in ones.
+    pub resume: Vec<String>,
 }
 
 impl Default for AgentConfig {
@@ -126,6 +129,7 @@ impl Default for AgentConfig {
             color: None,
             enabled: true,
             providers: Vec::new(),
+            resume: Vec::new(),
         }
     }
 }
@@ -137,6 +141,8 @@ struct Preset {
     program: &'static str,
     color: &'static str,
     providers: &'static [&'static str],
+    /// What makes it go on with the last conversation of the folder.
+    resume: &'static [&'static str],
 }
 
 const PRESETS: &[Preset] = &[
@@ -146,6 +152,7 @@ const PRESETS: &[Preset] = &[
         program: "claude",
         color: "#d97757",
         providers: &["anthropic"],
+        resume: &["--continue"],
     },
     Preset {
         id: "codex",
@@ -153,6 +160,7 @@ const PRESETS: &[Preset] = &[
         program: "codex",
         color: "#10a37f",
         providers: &["openai"],
+        resume: &["resume", "--last"],
     },
     Preset {
         id: "gemini",
@@ -160,6 +168,7 @@ const PRESETS: &[Preset] = &[
         program: "gemini",
         color: "#4285f4",
         providers: &["gemini"],
+        resume: &[],
     },
     Preset {
         id: "opencode",
@@ -167,6 +176,7 @@ const PRESETS: &[Preset] = &[
         program: "opencode",
         color: "#8b8b8b",
         providers: &["anthropic", "openai", "gemini"],
+        resume: &["--continue"],
     },
     Preset {
         id: "aider",
@@ -174,6 +184,7 @@ const PRESETS: &[Preset] = &[
         program: "aider",
         color: "#14b8a6",
         providers: &["anthropic", "openai", "gemini"],
+        resume: &[],
     },
     Preset {
         id: "goose",
@@ -181,6 +192,7 @@ const PRESETS: &[Preset] = &[
         program: "goose",
         color: "#f59e0b",
         providers: &["anthropic", "openai"],
+        resume: &[],
     },
     Preset {
         id: "qwen",
@@ -188,6 +200,7 @@ const PRESETS: &[Preset] = &[
         program: "qwen",
         color: "#7c3aed",
         providers: &[],
+        resume: &[],
     },
     Preset {
         id: "amp",
@@ -195,6 +208,7 @@ const PRESETS: &[Preset] = &[
         program: "amp",
         color: "#ef4444",
         providers: &[],
+        resume: &[],
     },
     Preset {
         id: "cursor-agent",
@@ -202,6 +216,7 @@ const PRESETS: &[Preset] = &[
         program: "cursor-agent",
         color: "#64748b",
         providers: &[],
+        resume: &[],
     },
     Preset {
         id: "copilot",
@@ -209,6 +224,7 @@ const PRESETS: &[Preset] = &[
         program: "copilot",
         color: "#6e40c9",
         providers: &[],
+        resume: &[],
     },
 ];
 
@@ -231,9 +247,45 @@ pub struct Agent {
     pub installed: bool,
     /// Ids of the providers whose keys it can use.
     pub providers: Vec<String>,
+    /// Arguments that make it go on with the last conversation.
+    pub resume: Vec<String>,
 }
 
 impl Agent {
+    /// The arguments to add when its tab in `folder` comes back: none when there is nothing to
+    /// go on with, which some programs take for an error and close at once.
+    pub fn resume_args(&self, folder: &Path, home: &Path) -> Vec<String> {
+        let known = match self.id.as_str() {
+            "claude" => {
+                let base = self
+                    .env
+                    .get("CLAUDE_CONFIG_DIR")
+                    .map(PathBuf::from)
+                    .or_else(|| std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from))
+                    .unwrap_or_else(|| home.join(".claude"));
+                // The folder's conversations are kept under its path with the signs replaced.
+                let key: String = folder
+                    .to_string_lossy()
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                    .collect();
+                std::fs::read_dir(base.join("projects").join(key)).is_ok_and(|files| {
+                    files
+                        .flatten()
+                        .any(|f| f.path().extension().is_some_and(|e| e == "jsonl"))
+                })
+            }
+            "codex" => home.join(".codex/sessions").is_dir(),
+            _ => true,
+        };
+        let given = !self.resume.is_empty() && self.resume.iter().all(|a| self.args.contains(a));
+        if known && !given {
+            self.resume.clone()
+        } else {
+            Vec::new()
+        }
+    }
+
     /// The profile this agent opens under.
     pub fn profile_name(&self) -> String {
         format!("{PROFILE_PREFIX}{}", self.id)
@@ -376,6 +428,10 @@ pub fn resolve(
                 _ => p.providers.iter().map(|s| (*s).to_string()).collect(),
             },
             program,
+            resume: match cfg {
+                Some(c) if !c.resume.is_empty() => c.resume.clone(),
+                _ => p.resume.iter().map(|s| (*s).to_string()).collect(),
+            },
             args: cfg.map(|c| c.args.clone()).unwrap_or_default(),
             env: cfg.map(|c| c.env.clone()).unwrap_or_default(),
             color: cfg
@@ -395,6 +451,7 @@ pub fn resolve(
             name: c.name.clone().unwrap_or_else(|| id.clone()),
             installed: find_program(&program, path_var).is_some(),
             providers: c.providers.clone(),
+            resume: c.resume.clone(),
             program,
             args: c.args.clone(),
             env: c.env.clone(),
@@ -496,5 +553,36 @@ mod tests {
         assert!(dirs.contains(&home.join(".local/bin")));
         let twice = dirs.iter().filter(|d| d.ends_with("usr/local/bin")).count();
         assert_eq!(twice, 1);
+    }
+
+    #[test]
+    fn a_restored_agent_goes_on_only_when_there_is_something_to_go_on_with() {
+        let home = tempfile::tempdir().expect("home");
+        let mut agent = resolve(
+            &BTreeMap::from([(
+                "claude".to_string(),
+                AgentConfig {
+                    program: Some("claude".into()),
+                    ..AgentConfig::default()
+                },
+            )]),
+            None,
+        )
+        .remove(0);
+        let folder = Path::new("/home/x/my app");
+        agent.env.insert(
+            "CLAUDE_CONFIG_DIR".into(),
+            home.path().join(".claude").display().to_string(),
+        );
+        assert!(agent.resume_args(folder, home.path()).is_empty());
+        let kept = home.path().join(".claude/projects/-home-x-my-app");
+        std::fs::create_dir_all(&kept).expect("dir");
+        std::fs::write(kept.join("a.jsonl"), "{}").expect("write");
+        assert_eq!(agent.resume_args(folder, home.path()), ["--continue"]);
+        agent.args = vec!["--continue".into()];
+        assert!(
+            agent.resume_args(folder, home.path()).is_empty(),
+            "not twice"
+        );
     }
 }

@@ -55,6 +55,16 @@ pub fn current() -> Lang {
 /// `(English, Russian, Ukrainian)`.
 const TABLE: &[(&str, &str, &str)] = &[
     (
+        "Continue agent conversations",
+        "Продолжать разговоры агентов",
+        "Продовжувати розмови агентів",
+    ),
+    (
+        "An agent tab brought back at launch goes on where it was, in the same folder.",
+        "Вкладка агента, восстановленная при запуске, продолжает разговор с того же места, в той же папке.",
+        "Вкладка агента, відновлена під час запуску, продовжує розмову з того самого місця, у тій самій теці.",
+    ),
+    (
         "Playing speed",
         "Скорость воспроизведения",
         "Швидкість відтворення",

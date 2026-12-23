@@ -1058,6 +1058,8 @@ struct App {
     chat: crate::chat::Chat,
     runbooks: crate::runbook::Runbooks,
     over_dock: bool,
+    /// Arguments for the panes about to be restored.
+    resuming: HashMap<PaneId, Vec<String>>,
     /// The window with the recordings, while it is open.
     library: Option<crate::replay::Library>,
     /// The tabs that play one.
@@ -1275,6 +1277,7 @@ impl App {
             chat: crate::chat::Chat::default(),
             runbooks: Default::default(),
             over_dock: false,
+            resuming: Default::default(),
             library: None,
             players: Default::default(),
             over_player: false,
@@ -1961,11 +1964,13 @@ impl App {
         cwd: Option<PathBuf>,
     ) -> Result<(), String> {
         let (cols, rows) = self.grid_hint();
-        let cfg = self
+        let mut cfg = self
             .settings
             .profile(profile)
             .cloned()
             .ok_or_else(|| format!("no profile `{profile}`"))?;
+        cfg.args
+            .extend(self.resuming.remove(&pane).unwrap_or_default());
         let mut settings = toml::Table::new();
         if let Some(p) = &cfg.program {
             settings.insert("program".into(), p.clone().into());
@@ -2036,7 +2041,6 @@ impl App {
             settings.insert("identity_agent".into(), a.into());
         }
         // An agent gets the API keys kept for its providers, in its own environment only.
-        let mut cfg = cfg;
         if let Some(agent) = self.agent_of(profile) {
             let keys = self.agent_keys(&agent.providers);
             if keys.is_empty() && !agent.providers.is_empty() && self.vault.is_none() {
@@ -2393,12 +2397,23 @@ impl App {
     fn restore(&mut self, saved: &Saved) {
         self.workspace = saved.workspace.clone();
         let fallback = self.settings.config.default_profile.clone();
+        // Two tabs of one agent in one folder would both take up the same conversation.
+        let mut resumed = std::collections::BTreeSet::new();
         for pane in self.workspace.all_panes() {
             let profile = saved
                 .profile_of(pane)
                 .filter(|p| self.settings.profile(p).is_some())
                 .unwrap_or(&fallback)
                 .to_string();
+            if self.settings.config.features.agent_resume
+                && let Some(agent) = self.agent_of(&profile)
+                && let Some(folder) = saved.cwd_of(pane)
+                && let Some(home) = dirs::home_dir()
+                && resumed.insert((profile.clone(), folder.clone()))
+            {
+                let args = agent.resume_args(&folder, &home);
+                self.resuming.insert(pane, args);
+            }
             if let Err(e) = self.spawn_pane(pane, &profile, saved.cwd_of(pane)) {
                 tracing::warn!(pane, %e, "cannot restore a pane");
                 self.workspace.close_pane(pane);

@@ -557,6 +557,8 @@ pub struct Features {
     pub runbooks: bool,
     /// Playing recorded sessions back, with search and a summary.
     pub replay: bool,
+    /// Agent tabs brought back at launch go on with their last conversation.
+    pub agent_resume: bool,
 }
 
 impl Default for Features {
@@ -578,13 +580,14 @@ impl Default for Features {
             click_cursor: true,
             runbooks: true,
             replay: true,
+            agent_resume: true,
         }
     }
 }
 
 impl Features {
     /// The ids of the switches, in the order the settings list them.
-    pub const IDS: [&'static str; 16] = [
+    pub const IDS: [&'static str; 17] = [
         "chat",
         "confirm_close",
         "keep_scrollback",
@@ -601,6 +604,7 @@ impl Features {
         "click_cursor",
         "runbooks",
         "replay",
+        "agent_resume",
     ];
 
     /// Whether the feature with this id is on. An unknown id is off.
@@ -622,6 +626,7 @@ impl Features {
             "click_cursor" => self.click_cursor,
             "runbooks" => self.runbooks,
             "replay" => self.replay,
+            "agent_resume" => self.agent_resume,
             _ => false,
         }
     }
@@ -645,6 +650,7 @@ impl Features {
             "click_cursor" => self.click_cursor = on,
             "runbooks" => self.runbooks = on,
             "replay" => self.replay = on,
+            "agent_resume" => self.agent_resume = on,
             _ => {}
         }
     }
