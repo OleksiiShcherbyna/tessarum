@@ -58,6 +58,14 @@ fn fresh(size: Size) -> (App, PaneId) {
     );
     for (name, command) in [
         ("Disk space", "df -h"),
+        ("Load", "uptime"),
+        ("Who is here", "who"),
+        ("System", "uname -a"),
+        ("Addresses", "ip -br a"),
+        ("Ports", "ss -tulpn"),
+        ("Kernel log", "dmesg | tail -20"),
+        ("Containers", "docker ps"),
+        ("Git history", "git log --oneline -10"),
         ("Memory", "free -h"),
         ("Processes", "ps aux | head -15"),
         ("Release", "cat /etc/os-release"),

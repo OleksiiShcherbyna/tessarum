@@ -7,7 +7,10 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum Error {
     /// The platform has no config directory (no home).
-    #[error("cannot find a place for config files (no home directory)")]
+    #[error(
+        "{}",
+        term_api::i18n::tr("cannot find a place for config files (no home directory)")
+    )]
     NoHome,
     /// Reading or writing failed.
     #[error("{path}: {source}")]
@@ -21,7 +24,7 @@ pub enum Error {
     #[error("{0}")]
     Parse(String),
     /// Other users can read or write the file.
-    #[error("{path} has mode {mode:o}; it must not be accessible to others (run: chmod 600)")]
+    #[error("{}", term_api::i18n::trf("{} has mode {}; it must not be accessible to others (run: chmod 600)", &[&path.display().to_string(), &format!("{mode:o}")]))]
     Insecure {
         /// The file.
         path: PathBuf,

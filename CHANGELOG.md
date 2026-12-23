@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The menu of quick commands is as wide as what is in it, and a long list goes in two columns.
 - Resting the pointer on a button with only a picture now says what it is: the buttons above a pane (with a line on what each does), the tab bar, search, the list of servers and the delete buttons.
 - The menu of quick commands is compact: one line for each, the names in a column and the commands highlighted beside them. The list in the settings highlights them too.
 - Messages of SSH and SFTP (connecting, passwords and questions about server keys, security keys, port forwarding, errors) are in Russian and Ukrainian too, and the common reasons a connection fails are said in words.

@@ -7687,6 +7687,86 @@ impl App {
             .into()
     }
 
+    /// The menu of quick commands, and how wide it is: as wide as what is in it. A long list goes
+    /// in two columns when the pane has room for them.
+    fn quick_menu_view(&self, id: PaneId, room: f32) -> (Element<'_, Msg>, f32) {
+        /// About the width of a letter of the terminal font at the size used here.
+        const LETTER: f32 = 7.3;
+        /// The name, the gap after it and the padding around a line.
+        const AROUND: f32 = 34.0;
+        let commands = &self.settings.config.quick_commands;
+        let measure = |from: usize, to: usize| {
+            let part = &commands[from..to];
+            let names = part.iter().map(|q| short_name(&q.name).chars().count());
+            let name = (names.max().unwrap_or(0) as f32 * 7.0).clamp(24.0, 170.0);
+            let lengths = part.iter().map(|q| q.command.chars().count());
+            let command = lengths.max().unwrap_or(0).clamp(8, 46) as f32 * LETTER;
+            (name, command)
+        };
+        let half = commands.len().div_ceil(2);
+        let two: f32 = [(0, half), (half, commands.len())]
+            .iter()
+            .map(|&(a, b)| {
+                let (name, command) = measure(a, b);
+                name + command + AROUND
+            })
+            .sum::<f32>()
+            + 24.0;
+        let columns: &[(usize, usize)] = if commands.len() > 12 && two <= room {
+            &[(0, half), (half, commands.len())]
+        } else {
+            &[(0, commands.len())]
+        };
+        let tk = crate::kit::tk(&self.theme());
+        let line = iced::widget::text::Wrapping::None;
+        let mut menu = Row::new().spacing(12);
+        let mut total = 12.0;
+        for (n, &(from, to)) in columns.iter().enumerate() {
+            let (name_width, command) = measure(from, to);
+            let width = (name_width + command + AROUND).min(room - 12.0).max(1.0);
+            total += width + if n > 0 { 12.0 } else { 0.0 };
+            let fits = ((width - name_width - AROUND) / LETTER).max(8.0) as usize;
+            let mut column = Column::new().width(width);
+            for (i, q) in commands.iter().enumerate().take(to).skip(from) {
+                let mut lines = q.command.lines();
+                let mut first = lines.next().unwrap_or_default().to_string();
+                let more = lines.next().is_some();
+                if first.chars().count() > fits {
+                    first = first.chars().take(fits - 1).collect();
+                    first.push('…');
+                } else if more {
+                    first.push_str(" …");
+                }
+                column = column.push(
+                    button(
+                        row![
+                            container(text(short_name(&q.name)).size(13).wrapping(line))
+                                .width(name_width)
+                                .clip(true),
+                            container(
+                                iced::widget::rich_text(crate::answer::shell_spans(
+                                    &first, tk, self.font,
+                                ))
+                                .size(12)
+                                .wrapping(line),
+                            )
+                            .width(Fill)
+                            .clip(true),
+                        ]
+                        .spacing(12)
+                        .align_y(iced::Center),
+                    )
+                    .width(Fill)
+                    .padding([4, 10])
+                    .style(button::text)
+                    .on_press(Msg::QuickRun(id, i)),
+                );
+            }
+            menu = menu.push(column);
+        }
+        (menu.into(), total)
+    }
+
     fn panes_view(&self, size: Size) -> Element<'_, Msg> {
         let look = self.look();
         let Some(tab) = self.workspace.active_tab() else {
@@ -7852,52 +7932,7 @@ impl App {
             // Drawn with the cards over the panes: pushed here into `layers` it lay under this
             // pane's own background and text.
             if self.quick_menu == Some(id) {
-                // One line for each: the names in a column, the commands highlighted after it.
-                let tk = crate::kit::tk(&self.theme());
-                let line = iced::widget::text::Wrapping::None;
-                let commands = &self.settings.config.quick_commands;
-                let names: Vec<String> = commands.iter().map(|q| short_name(&q.name)).collect();
-                let longest = names.iter().map(|n| n.chars().count()).max().unwrap_or(0);
-                let column = (longest as f32 * 7.0).clamp(48.0, 170.0);
-                let width = 600.0_f32.min(r.w - 16.0).max(1.0);
-                // What fits after the names: a letter of the terminal font is about this wide.
-                let room = ((width - column - 46.0) / 7.3).max(8.0) as usize;
-                let mut menu = Column::new();
-                for (i, (q, name)) in commands.iter().zip(names).enumerate() {
-                    let mut lines = q.command.lines();
-                    let mut first = lines.next().unwrap_or_default().to_string();
-                    let more = lines.next().is_some();
-                    if first.chars().count() > room {
-                        first = first.chars().take(room - 1).collect();
-                        first.push('…');
-                    } else if more {
-                        first.push_str(" …");
-                    }
-                    menu = menu.push(
-                        button(
-                            row![
-                                container(text(name).size(13).wrapping(line))
-                                    .width(column)
-                                    .clip(true),
-                                container(
-                                    iced::widget::rich_text(crate::answer::shell_spans(
-                                        &first, tk, self.font,
-                                    ))
-                                    .size(12)
-                                    .wrapping(line),
-                                )
-                                .width(Fill)
-                                .clip(true),
-                            ]
-                            .spacing(12)
-                            .align_y(iced::Center),
-                        )
-                        .width(Fill)
-                        .padding([4, 10])
-                        .style(button::text)
-                        .on_press(Msg::QuickRun(id, i)),
-                    );
-                }
+                let (menu, width) = self.quick_menu_view(id, r.w - 16.0);
                 floating.push(
                     pin(iced::widget::opaque(
                         container(crate::tokens::vscroll(menu).height(Length::Shrink))

@@ -2508,6 +2508,16 @@ const TABLE: &[(&str, &str, &str)] = &[
         "сервер відхилив запит",
     ),
     ("SSH error: {}", "ошибка SSH: {}", "помилка SSH: {}"),
+    (
+        "{} has mode {}; it must not be accessible to others (run: chmod 600)",
+        "У {} права {}: файл не должен быть доступен другим (выполните: chmod 600)",
+        "У {} права {}: файл не має бути доступний іншим (виконайте: chmod 600)",
+    ),
+    (
+        "cannot find a place for config files (no home directory)",
+        "негде хранить настройки (нет домашней папки)",
+        "ніде зберігати налаштування (немає домашньої теки)",
+    ),
 ];
 
 /// The text for `english` in the language in use.
@@ -2614,6 +2624,7 @@ mod tests {
     fn everything_said_by_ssh_and_sftp_is_translated() {
         let sources = [
             include_str!("../../term-api/src/error.rs"),
+            include_str!("../../term-config/src/error.rs"),
             include_str!("../../term-sftp/src/lib.rs"),
             include_str!("../../term-ssh/src/forward.rs"),
             include_str!("../../term-ssh/src/hosts.rs"),
