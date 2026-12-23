@@ -24,6 +24,14 @@ pub const NO_GIT: &str = "Git is not installed.";
 pub const NO_FOLDER: &str = "The folder of the shell on the server cannot be told.";
 pub const NOT_HERE: &str = "Changes are shown for folders on this computer and over SSH.";
 
+/// Where assistants keep notes and settings of their own.
+const AGENT_FOLDERS: [&str; 5] = [".claude", ".codex", ".crush", ".cursor", ".opencode"];
+
+/// A file of an assistant's own that git does not track: not a change to the project.
+fn is_agent_file(file: &FileDiff) -> bool {
+    file.what == "new" && file.path.split('/').any(|p| AGENT_FOLDERS.contains(&p))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Added,
@@ -247,6 +255,7 @@ pub enum Msg {
     Refresh,
     /// Unfold or fold a file.
     Toggle(String),
+    AgentFiles,
     /// Open a file in the editor.
     Edit(String),
     Read(PathBuf, Result<(PathBuf, Vec<FileDiff>), String>),
@@ -262,6 +271,8 @@ pub struct Changes {
     /// The folder is on a server: its files cannot be opened here.
     pub remote: bool,
     pub unfolded: BTreeSet<String>,
+    /// The assistants' own files are listed too.
+    pub agent_files: bool,
     pub message: Option<String>,
     /// Git is being run.
     pub busy: bool,
@@ -300,14 +311,17 @@ impl Changes {
                 None,
             )
         };
-        let (added, removed) = self
-            .files
-            .iter()
-            .fold((0, 0), |a, f| (a.0 + f.added, a.1 + f.removed));
+        let own = self.files.iter().filter(|f| is_agent_file(f)).count();
+        let shown = || {
+            self.files
+                .iter()
+                .filter(|f| self.agent_files || !is_agent_file(f))
+        };
+        let (added, removed) = shown().fold((0, 0), |a, f| (a.0 + f.added, a.1 + f.removed));
         let mut head = row![text(crate::i18n::tr("Changes")).size(14)]
             .spacing(8)
             .align_y(iced::Center);
-        if !self.files.is_empty() {
+        if shown().next().is_some() {
             head = head
                 .push(text(format!("+{added}")).size(12).color(tk.success))
                 .push(text(format!("-{removed}")).size(12).color(tk.danger));
@@ -326,7 +340,7 @@ impl Changes {
                     .color(tk.text_secondary),
             );
         }
-        for file in &self.files {
+        for file in shown() {
             let open = self.unfolded.contains(&file.path);
             let chevron = if open {
                 Icon::ChevronDown
@@ -377,13 +391,26 @@ impl Changes {
             Some(NOT_A_REPOSITORY) => Some(crate::i18n::tr(NOT_A_REPOSITORY).to_string()),
             Some(known @ (NO_GIT | NO_FOLDER | NOT_HERE)) => Some(tr_known(known)),
             Some(why) => Some(why.to_string()),
-            None if self.files.is_empty() && self.top.is_some() => {
+            None if shown().next().is_none() && self.top.is_some() => {
                 Some(crate::i18n::tr("Nothing has changed since the last commit.").to_string())
             }
             None => None,
         };
         if let Some(words) = words {
             body = body.push(text(words).size(13).color(tk.text_secondary));
+        }
+        if own > 0 {
+            let label = if self.agent_files {
+                "Hide the assistants' own files"
+            } else {
+                "Assistants' own files, not shown: {}"
+            };
+            body = body.push(
+                button(text(crate::i18n::trf(label, &[&own.to_string()])).size(12))
+                    .padding([5, 6])
+                    .style(kit::ghost)
+                    .on_press(Msg::AgentFiles),
+            );
         }
         container(
             column![head, crate::tokens::vscroll(body).height(Fill)]
@@ -560,5 +587,19 @@ mod tests {
             );
         }
         assert_eq!(parse_remote("NOCWD\n"), Err(NO_FOLDER.to_string()));
+    }
+
+    #[test]
+    fn notes_of_assistants_are_not_changes_to_the_project() {
+        let file = |path: &str, what| FileDiff {
+            path: path.to_string(),
+            what,
+            ..FileDiff::default()
+        };
+        assert!(is_agent_file(&file(".claude/skills/a/SKILL.md", "new")));
+        assert!(is_agent_file(&file("web/.codex/notes", "new")));
+        // A tracked one is part of the project, and so is anything else new.
+        assert!(!is_agent_file(&file(".claude/settings.json", "")));
+        assert!(!is_agent_file(&file("src/claude.rs", "new")));
     }
 }

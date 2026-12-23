@@ -55,6 +55,16 @@ pub fn current() -> Lang {
 /// `(English, Russian, Ukrainian)`.
 const TABLE: &[(&str, &str, &str)] = &[
     (
+        "Hide the assistants' own files",
+        "Скрыть служебные файлы агентов",
+        "Сховати службові файли агентів",
+    ),
+    (
+        "Assistants' own files, not shown: {}",
+        "Служебные файлы агентов, скрыто: {}",
+        "Службові файли агентів, приховано: {}",
+    ),
+    (
         "This shell would run the lines as they are typed: use Run.",
         "Эта оболочка выполнит строки сразу при вводе: нажмите «Выполнить».",
         "Ця оболонка виконає рядки одразу під час введення: натисніть «Виконати».",

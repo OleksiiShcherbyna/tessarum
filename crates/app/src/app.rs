@@ -1616,6 +1616,7 @@ impl App {
         match msg {
             C::Close => self.changes.open = false,
             C::Refresh => return self.read_changes(),
+            C::AgentFiles => self.changes.agent_files = !self.changes.agent_files,
             C::Toggle(path) => {
                 if !self.changes.unfolded.remove(&path) {
                     self.changes.unfolded.insert(path);
