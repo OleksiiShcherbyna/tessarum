@@ -48,7 +48,7 @@ pub fn from_file(name: &str, bytes: &[u8]) -> Result<Imported> {
 }
 
 /// Adds under `name`, or under `name 2`, `name 3` when two entries of the file share a name.
-fn add(out: &mut Imported, name: &str, profile: Profile) {
+pub(crate) fn add(out: &mut Imported, name: &str, profile: Profile) {
     let mut key = name.to_string();
     let mut n = 2;
     while out.profiles.contains_key(&key) {
@@ -58,7 +58,7 @@ fn add(out: &mut Imported, name: &str, profile: Profile) {
     out.profiles.insert(key, profile);
 }
 
-fn server(host: &str, user: &str, port: Option<u16>) -> Profile {
+pub(crate) fn server(host: &str, user: &str, port: Option<u16>) -> Profile {
     let mut p = blank();
     p.kind = "ssh".into();
     // `user@host` in the host field is common in all these programs.

@@ -260,6 +260,8 @@ pub enum Msg {
     ProfileNewIn(String, String),
     /// Pick a file of another program and take its servers.
     ImportServers,
+    /// Take the machines a cloud's command line tool lists.
+    ImportCloud(&'static str),
 }
 
 /// Page state that is not part of the config.
@@ -3072,6 +3074,13 @@ fn page_for<'a>(
                     "PuTTY (.reg), MobaXterm (.mxtsessions), CSV or config.yaml",
                     None,
                 ),
+                pick_list(
+                    term_config::Cloud::ALL.map(term_config::Cloud::name).to_vec(),
+                    None::<&'static str>,
+                    Msg::ImportCloud,
+                )
+                .placeholder(crate::i18n::tr("From a cloud"))
+                .width(170),
             ]
             .spacing(10)
             .align_y(iced::Center);

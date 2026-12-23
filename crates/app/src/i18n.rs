@@ -54,6 +54,19 @@ pub fn current() -> Lang {
 
 /// `(English, Russian, Ukrainian)`.
 const TABLE: &[(&str, &str, &str)] = &[
+    ("From a cloud", "Из облака", "Із хмари"),
+    (
+        "Asking {} for its machines...",
+        "Запрашиваю список машин у {}...",
+        "Запитую список машин у {}...",
+    ),
+    ("No machines there", "Машин там нет", "Машин там немає"),
+    (
+        "`{}` is not installed",
+        "«{}» не установлен",
+        "«{}» не встановлено",
+    ),
+    ("`{}` did not answer", "«{}» не ответил", "«{}» не відповів"),
     ("Import...", "Импорт...", "Імпорт..."),
     (
         "PuTTY (.reg), MobaXterm (.mxtsessions), CSV or config.yaml",

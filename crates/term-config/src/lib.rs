@@ -9,6 +9,7 @@ mod config;
 pub mod containers;
 mod error;
 mod import;
+mod import_cloud;
 mod import_other;
 mod paths;
 pub mod prompts;
@@ -31,6 +32,7 @@ pub use config::{
 };
 pub use error::{Error, Result};
 pub use import::{Imported, from_yaml as import_yaml};
+pub use import_cloud::{Cloud, from_cloud as import_cloud};
 pub use import_other::from_file as import_file;
 pub use paths::Paths;
 pub use scheme::{

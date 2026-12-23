@@ -10,7 +10,7 @@ use serde_json::Value;
 use crate::{Error, Profile, Result};
 
 /// What was found in the file.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct Imported {
     /// Profiles by name.
     pub profiles: BTreeMap<String, Profile>,

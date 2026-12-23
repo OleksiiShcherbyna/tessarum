@@ -208,6 +208,48 @@ fn sftp_edit_watch(
     )
 }
 
+/// Runs a cloud's own tool to list machines. It uses the account and region set up for it.
+async fn list_cloud(cloud: term_config::Cloud) -> Result<term_config::Imported, String> {
+    let (program, args) = cloud.command();
+    let home = dirs::home_dir();
+    let mut path = term_config::search_path(std::env::var_os("PATH").as_deref(), home.as_deref())
+        .unwrap_or_default();
+    // Google's installer puts its tools in the home folder.
+    if let Some(home) = &home {
+        let mut folders: Vec<PathBuf> = std::env::split_paths(&path).collect();
+        folders.push(home.join("google-cloud-sdk").join("bin"));
+        path = std::env::join_paths(folders).unwrap_or(path);
+    }
+    let tool = term_config::find_program(program, Some(&path))
+        .ok_or_else(|| crate::i18n::trf("`{}` is not installed", &[program]))?;
+    let mut command = tokio::process::Command::new(&tool);
+    command
+        .args(args)
+        .env("PATH", &path)
+        .env("AWS_PAGER", "")
+        .env("CLOUDSDK_CORE_DISABLE_PROMPTS", "1")
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000);
+    let output = tokio::time::timeout(std::time::Duration::from_secs(120), command.output())
+        .await
+        .map_err(|_| crate::i18n::trf("`{}` did not answer", &[program]))?
+        .map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        let said = String::from_utf8_lossy(&output.stderr);
+        let line = said.lines().map(str::trim).find(|l| !l.is_empty());
+        return Err(line.unwrap_or(program).chars().take(300).collect());
+    }
+    term_config::import_cloud(
+        cloud,
+        &String::from_utf8_lossy(&output.stdout),
+        &tool.to_string_lossy(),
+        &path.to_string_lossy(),
+    )
+    .map_err(|e| e.to_string())
+}
+
 /// Opens a web page in the default browser; nothing happens when there is none.
 fn open_url(url: &str) {
     use std::process::Command;
@@ -326,6 +368,8 @@ enum Msg {
     SftpEditReady(PaneId, Result<EditCopy, String>),
     /// The file of another program to take servers from.
     ImportPicked(Option<PathBuf>),
+    /// What a cloud's tool listed.
+    CloudListed(Result<term_config::Imported, String>),
     /// How a delete, rename, new folder or permission change ended.
     SftpChanged(PaneId, String, Result<String, String>),
     /// The copy of the file at this path was saved.
@@ -3369,6 +3413,15 @@ impl App {
                         .map_err(|e| e.to_string())
                 });
             }
+            Msg::CloudListed(result) => {
+                self.notice = Some(match result {
+                    Ok(found) if found.profiles.is_empty() && found.notes.is_empty() => {
+                        crate::i18n::tr("No machines there").into()
+                    }
+                    Ok(found) => self.add_imported(&found),
+                    Err(why) => crate::i18n::trf("Cannot import: {}", &[&why]),
+                });
+            }
             Msg::ImportPicked(None) => {}
             Msg::ImportPicked(Some(path)) => self.notice = Some(self.import_from(&path)),
             Msg::Dropped(path) => return self.sftp_upload(path),
@@ -3766,25 +3819,27 @@ impl App {
                 term_config::import_file(&path.to_string_lossy(), &bytes).map_err(|e| e.to_string())
             });
         match done {
-            Ok(imported) => {
-                let (profiles, keys) = imported.merge_into(&mut self.settings.config);
-                self.save_config();
-                let mut text = crate::i18n::trf(
-                    "Imported profiles: {}, shortcuts: {}.",
-                    &[&profiles.to_string(), &keys.to_string()],
-                );
-                // The first few of what was left out; the rest are counted.
-                for note in imported.notes.iter().take(4) {
-                    text.push('\n');
-                    text.push_str(note);
-                }
-                if imported.notes.len() > 4 {
-                    text.push_str(&format!("\n+{}", imported.notes.len() - 4));
-                }
-                text
-            }
+            Ok(imported) => self.add_imported(&imported),
             Err(why) => crate::i18n::trf("Cannot import: {}", &[&why]),
         }
+    }
+
+    fn add_imported(&mut self, imported: &term_config::Imported) -> String {
+        let (profiles, keys) = imported.merge_into(&mut self.settings.config);
+        self.save_config();
+        let mut text = crate::i18n::trf(
+            "Imported profiles: {}, shortcuts: {}.",
+            &[&profiles.to_string(), &keys.to_string()],
+        );
+        // The first few of what was left out; the rest are counted.
+        for note in imported.notes.iter().take(4) {
+            text.push('\n');
+            text.push_str(note);
+        }
+        if imported.notes.len() > 4 {
+            text.push_str(&format!("\n+{}", imported.notes.len() - 4));
+        }
+        text
     }
 
     /// The buttons that look for a newer version and install it.
@@ -3803,6 +3858,13 @@ impl App {
                 },
                 Msg::ImportPicked,
             )),
+            settings_ui::Msg::ImportCloud(name) => {
+                let cloud = term_config::Cloud::ALL
+                    .into_iter()
+                    .find(|c| c.name() == *name)?;
+                self.notice = Some(crate::i18n::trf("Asking {} for its machines...", &[name]));
+                Some(Task::perform(list_cloud(cloud), Msg::CloudListed))
+            }
             settings_ui::Msg::SyncNow(send) => {
                 self.sync_settings(*send);
                 Some(Task::none())
