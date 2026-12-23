@@ -20,5 +20,18 @@ printf 'echo 1 > %s/pasted' "$work" | pbcopy
 ui 'keystroke "v" using command down'; ui "key code 36"; sleep 2; check pasted "paste"; shot 5-paste
 ui 'keystroke "p" using {command down, shift down}'; shot 6-palette; ui "key code 53"
 if kill -0 $pid 2>/dev/null; then kill $pid; else echo "FAILED: the program is no longer running"; fail=1; fi
+# The red button, pressed while the search for containers still runs: the program must go at once.
+mkdir -p "$work/slow"; printf '#!/bin/sh\nexec sleep 30\n' >"$work/slow/kubectl"; chmod +x "$work/slow/kubectl"
+PATH="$work/slow:$PATH" "$app" --fresh >>"$out/app.log" 2>&1 & pid=$!
+window="window 1 of (first process whose unix id is $pid)"
+for i in $(seq 100); do
+  osascript -e "tell application \"System Events\" to get $window" >/dev/null 2>&1 && break; sleep 0.1
+done
+now() { perl -MTime::HiRes=time -e 'printf "%d", time*1000'; }
+osascript -e "tell application \"System Events\" to click button 1 of $window" >/dev/null || echo "osascript refused the click"
+start=$(now)
+while kill -0 $pid 2>/dev/null && [ $(( $(now) - start )) -lt 10000 ]; do sleep 0.02; done
+ms=$(( $(now) - start ))
+if [ $ms -lt 800 ]; then echo "ok: closes at once ($ms ms)"; else echo "FAILED: closing took $ms ms"; fail=1; kill $pid 2>/dev/null; fi
 if grep -q panicked "$out/app.log"; then echo "FAILED: panic"; grep -A3 panicked "$out/app.log"; fail=1; fi
 exit $fail

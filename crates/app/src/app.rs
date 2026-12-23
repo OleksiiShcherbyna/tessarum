@@ -298,6 +298,7 @@ pub fn run() -> iced::Result {
     // SSH and SFTP speak the language of the window.
     term_api::i18n::set_translator(crate::i18n::tr);
     iced::application(App::boot, App::update, App::view)
+        .executor::<crate::executor::Executor>()
         .title(App::title)
         .subscription(App::subscription)
         .theme(App::theme)
@@ -4342,8 +4343,10 @@ impl App {
                     return Some(Task::none());
                 };
                 self.update_state = settings_ui::Update::Installing;
+                let guard = crate::executor::must_finish();
                 Some(Task::perform(
                     blocking(move || {
+                        let _guard = guard;
                         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
                         term_update::install(&found, &exe).map_err(|e| e.to_string())?;
                         Ok(found.version)
@@ -5507,11 +5510,13 @@ impl App {
         file.sent = at;
         let (local, expected) = (file.local.clone(), file.on_server);
         let watch = sftp_edit_watch(pane, remote.clone(), local.clone(), at, &file.alive);
+        let guard = crate::executor::must_finish();
         let send = Task::perform(
             {
                 let remote = remote.clone();
                 async move {
                     tokio::task::spawn_blocking(move || {
+                        let _guard = guard;
                         let found = client.stamp(&remote).map_err(|e| e.to_string())?;
                         if found != expected {
                             return Err(crate::i18n::tr(

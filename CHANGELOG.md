@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: the window closes at once. It used to stay on the screen until the background work (the search for containers and pods, the check for updates, file transfers) had ended.
+
 ## 0.3.0 (2026-12-23)
 
 - The AI chat is switched on and off under Settings, Plugins, where you also choose who answers in it and with which model; a choice made in the panel is remembered.

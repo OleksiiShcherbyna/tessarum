@@ -11,6 +11,7 @@ mod answer;
 mod app;
 mod changes;
 mod chat;
+mod executor;
 mod fade_scroll;
 mod fonts;
 mod gallery;

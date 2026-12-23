@@ -33,5 +33,13 @@ keys ctrl+shift+p; shot 6-palette; keys Escape
 kill -0 $pid 2>/dev/null || { echo "FAILED: the program is no longer running"; fail=1; }
 keys alt+F4; sleep 4
 if kill -0 $pid 2>/dev/null; then echo "FAILED: the window did not close"; fail=1; kill $pid; else echo "ok: closes"; fi
+# Closed while the search for containers still runs: the window must go at once.
+mkdir -p "$work/slow"; printf '#!/bin/sh\nexec sleep 30\n' >"$work/slow/kubectl"; chmod +x "$work/slow/kubectl"
+PATH="$work/slow:$PATH" "$app" --fresh >>"$out/app.log" 2>&1 & pid=$!
+timeout 60 xdotool search --sync --onlyvisible --pid $pid --name '.' windowactivate --sync >/dev/null
+start=$(date +%s%N); xdotool key alt+F4
+while kill -0 $pid 2>/dev/null && [ $(( ($(date +%s%N) - start) / 1000000 )) -lt 10000 ]; do sleep 0.02; done
+ms=$(( ($(date +%s%N) - start) / 1000000 ))
+if [ $ms -lt 800 ]; then echo "ok: closes at once ($ms ms)"; else echo "FAILED: closing took $ms ms"; fail=1; kill $pid 2>/dev/null; fi
 if grep -q panicked "$out/app.log"; then echo "FAILED: panic"; grep -A3 panicked "$out/app.log"; fail=1; fi
 exit $fail

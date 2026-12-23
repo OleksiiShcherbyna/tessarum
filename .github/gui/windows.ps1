@@ -42,5 +42,13 @@ Keys '^+p'; Shot 6-palette; Keys '{ESC}'
 if ($p.HasExited) { 'FAILED: the program is no longer running'; $script:fail = 1 }
 Keys '%{F4}'; Start-Sleep 4
 if ($p.HasExited) { 'ok: closes' } else { 'FAILED: the window did not close'; $script:fail = 1; $p.Kill() }
+# Closed as soon as the window is there, while the start's background work may still run.
+$p = Start-Process $app -ArgumentList '--fresh' -PassThru
+for ($i = 0; $i -lt 200 -and $p.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 50; $p.Refresh() }
+$watch = [System.Diagnostics.Stopwatch]::StartNew()
+$null = $p.CloseMainWindow()
+$gone = $p.WaitForExit(10000)
+$ms = $watch.ElapsedMilliseconds
+if ($gone -and $ms -lt 1500) { "ok: closes at once ($ms ms)" } else { "FAILED: closing took $ms ms"; $script:fail = 1; if (-not $gone) { $p.Kill() } }
 if (Select-String -Path "$out\app.log" -Pattern 'panicked' -Quiet) { 'FAILED: panic'; Get-Content "$out\app.log"; $script:fail = 1 }
 exit $script:fail
