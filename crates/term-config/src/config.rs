@@ -421,6 +421,12 @@ pub struct Config {
     pub highlight: Vec<HighlightRule>,
     /// Commands you can send to a session from the pane bar (`[[quick_commands]]`).
     pub quick_commands: Vec<QuickCommand>,
+    /// Categories of the Commands menu you added, renamed or removed (`[[quick_categories]]`).
+    #[serde(default)]
+    pub quick_categories: Vec<QuickCategory>,
+    /// Ready commands you removed or replaced with your own, as typed.
+    #[serde(default)]
+    pub quick_removed: Vec<String>,
     /// AI coding agents (`[agents.<id>]`): add your own, change or hide a built-in one.
     pub agents: BTreeMap<String, crate::agents::AgentConfig>,
     /// Extra features that are off until you switch them on (`[features]`).
@@ -566,6 +572,21 @@ impl Features {
     }
 }
 
+/// What you changed about a category of commands.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct QuickCategory {
+    /// A ready category (`kubernetes`, `docker`, `linux`, `ansible`, `aws`, `azure`, `google`,
+    /// `git`) or the id of your own one, which commands name in `group`.
+    pub id: String,
+    /// The name shown. Empty: the ready category's own name, or the id.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    /// Removed from the menu.
+    #[serde(default)]
+    pub hidden: bool,
+}
+
 /// A command typed into the session for you.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -577,6 +598,10 @@ pub struct QuickCommand {
     /// Press Enter after it. Off leaves the command on the prompt for you to edit.
     #[serde(default = "yes")]
     pub enter: bool,
+    /// The category in the menu: `kubernetes`, `docker`, `linux`, `ansible`, `aws`, `azure`,
+    /// `google`, `git` or a name of your own. Empty: chosen by the command.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub group: String,
 }
 
 fn yes() -> bool {
@@ -726,6 +751,8 @@ impl Default for Config {
             vault: VaultSettings::default(),
             highlight: Vec::new(),
             quick_commands: Vec::new(),
+            quick_categories: Vec::new(),
+            quick_removed: Vec::new(),
             agents: BTreeMap::new(),
             features: Features::default(),
             ask_ai: AskAi::default(),
@@ -1179,6 +1206,7 @@ mod tests {
             name: " ".into(),
             command: "x".into(),
             enter: true,
+            group: String::new(),
         });
         let issues = bad.validate(&["dark"]);
         assert!(issues.iter().any(|i| i.path == "quick_commands[0].command"));

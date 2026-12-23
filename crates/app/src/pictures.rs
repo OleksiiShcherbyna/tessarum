@@ -84,6 +84,7 @@ fn fresh(size: Size) -> (App, PaneId) {
                 name: name.into(),
                 command: command.into(),
                 enter: true,
+                group: String::new(),
             });
     }
     let pane = app.workspace.active_pane().expect("a pane");
@@ -109,6 +110,17 @@ fn scenes() -> Vec<Scene> {
         ("window", |_, _| {}),
         ("sidebar", |app, _| app.sidebar_pinned = true),
         ("commands-menu", |app, pane| app.quick_menu = Some(pane)),
+        ("commands-edit", |app, _| {
+            app.open_settings();
+            if let Some(page) = app.settings_page.as_mut() {
+                page.section = settings_ui::Section::QuickCommands;
+                page.qc_open = "docker".into();
+            }
+        }),
+        ("commands-docker", |app, pane| {
+            app.quick_menu = Some(pane);
+            let _ = app.update(Msg::QuickGroup("docker".into()));
+        }),
         ("chat", |app, _| {
             use crate::chat::{Backend, Msg, Turn};
             app.chat
@@ -286,4 +298,35 @@ fn pictures_of_every_page() {
             }
         }
     }
+}
+
+/// What the window says to a press: on the commands menu's own lines, and anywhere else.
+#[test]
+fn a_press_outside_the_commands_menu_closes_it() {
+    let (mut app, pane) = fresh(Size::new(1280.0, 800.0));
+    crate::i18n::set(crate::i18n::Lang::En);
+    app.quick_menu = Some(pane);
+    settle(&mut app);
+    let pressed = |app: &App, at: Point| {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.window, app.view());
+        ui.point_at(at);
+        let _ = ui.simulate(iced_test::simulator::click());
+        ui.into_messages().collect::<Vec<_>>()
+    };
+    // The terminal, the tab bar and the bar of the pane: all outside the menu.
+    for at in [(100.0, 500.0), (500.0, 15.0), (200.0, 45.0)] {
+        let said = pressed(&app, Point::new(at.0, at.1));
+        assert!(
+            said.iter().any(|m| matches!(m, Msg::QuickClose)),
+            "{at:?}: {said:?}"
+        );
+    }
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), app.window, app.view());
+    ui.click("Docker").expect("the category");
+    let said: Vec<Msg> = ui.into_messages().collect();
+    assert!(
+        matches!(said.as_slice(), [Msg::QuickGroup(id)] if id == "docker"),
+        "{said:?}"
+    );
 }

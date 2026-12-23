@@ -169,6 +169,10 @@ A program on the server can open its window on your screen. Turn it on in the SS
   <img src="assets/readme/find-all.png" width="760" alt="Lines that match a word, from all tabs">
 </p>
 
+**Commands by category** <code>next</code>. Kubernetes, Docker, Linux, Ansible, AWS, Azure, Google Cloud and Git, each with ready commands that only look and change nothing. Add your own categories, rename or remove any of them, change any command.
+
+**A chat beside the terminal** <code>next</code>. A panel on the right with Claude Code, Codex or a provider whose key you stored, and the model you pick. Only what you type there is sent.
+
 **Save the commands you keep retyping.** Run them with a click. Write `{?name}` where something changes, and Tessarum asks for it first and shows what will be typed.
 
 <p align="center">

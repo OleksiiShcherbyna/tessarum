@@ -188,8 +188,21 @@ pub enum Msg {
     QcName(String),
     QcCommand(String),
     QcEnter(bool),
+    /// The category of the command being written.
+    QcPick(CategoryChoice),
+    /// A category is unfolded in the list, or folded.
+    QcOpen(String),
+    QcEdit(term_config::QuickCommand),
+    QcDelete(term_config::QuickCommand),
+    QcCancel,
+    QcCatName(String),
+    QcCatAdd,
+    QcCatRename(String),
+    QcCatRenameText(String),
+    QcCatRenameDone,
+    QcCatDelete(String),
+    QcCatRestore(String),
     QcAdd,
-    QcRemove(usize),
     WsName(String),
     WsSave,
     WsOpen(String),
@@ -276,6 +289,16 @@ pub struct State {
     pub profile_form: Option<crate::profile_form::ProfileForm>,
     /// The quick command being typed.
     pub qc_name: String,
+    /// The category id picked in the form; empty: by the command.
+    pub qc_group: String,
+    /// The category unfolded in the list.
+    pub qc_open: String,
+    /// The command the form is changing.
+    pub qc_editing: Option<term_config::QuickCommand>,
+    /// The category being renamed and what is typed for it.
+    pub qc_renaming: Option<(String, String)>,
+    pub qc_cat_name: String,
+    pub qc_cat_error: Option<String>,
     pub qc_command: String,
     pub qc_enter: bool,
     pub qc_error: Option<String>,
@@ -309,6 +332,16 @@ pub enum VaultInfo {
 }
 
 impl State {
+    /// Empties the form of the commands.
+    pub fn forget_command(&mut self) {
+        self.qc_name.clear();
+        self.qc_command.clear();
+        self.qc_group.clear();
+        self.qc_enter = true;
+        self.qc_editing = None;
+        self.qc_error = None;
+    }
+
     pub fn new(config_text: &str) -> Self {
         Self {
             section: Section::Appearance,
@@ -322,6 +355,12 @@ impl State {
             hl_error: None,
             profile_form: None,
             qc_name: String::new(),
+            qc_group: String::new(),
+            qc_open: String::new(),
+            qc_editing: None,
+            qc_renaming: None,
+            qc_cat_name: String::new(),
+            qc_cat_error: None,
             qc_command: String::new(),
             qc_enter: true,
             qc_error: None,
@@ -407,7 +446,19 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         | Msg::QcName(_)
         | Msg::QcCommand(_)
         | Msg::QcEnter(_)
+        | Msg::QcPick(_)
+        | Msg::QcOpen(_)
+        | Msg::QcEdit(_)
+        | Msg::QcDelete(_)
+        | Msg::QcCancel
         | Msg::QcAdd
+        | Msg::QcCatName(_)
+        | Msg::QcCatAdd
+        | Msg::QcCatRename(_)
+        | Msg::QcCatRenameText(_)
+        | Msg::QcCatRenameDone
+        | Msg::QcCatDelete(_)
+        | Msg::QcCatRestore(_)
         | Msg::WsName(_)
         | Msg::WsSave
         | Msg::WsOpen(_)
@@ -466,11 +517,6 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
             }
         }
         Msg::DefaultProfile(n) => config.default_profile = n.clone(),
-        Msg::QcRemove(i) => {
-            if *i < config.quick_commands.len() {
-                config.quick_commands.remove(*i);
-            }
-        }
         Msg::HighlightRemove(i) => {
             if *i < config.highlight.len() {
                 config.highlight.remove(*i);
@@ -948,6 +994,253 @@ fn chat_options<'a>(
         crate::i18n::tr("default leaves the choice to the program or provider."),
         pick_list(models.to_vec(), Some(model), Msg::ChatModel).text_size(13),
     ))
+}
+
+/// A category of the list of commands in the form.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CategoryChoice {
+    /// Empty: by the command.
+    pub id: String,
+    title: String,
+}
+
+impl std::fmt::Display for CategoryChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.id.is_empty() {
+            f.write_str(crate::i18n::tr("Category by the command"))
+        } else {
+            f.write_str(&self.title)
+        }
+    }
+}
+
+/// A small button with an icon and a hint.
+fn tool<'a>(glyph: Icon, label: &'static str, msg: Msg) -> Element<'a, Msg> {
+    crate::kit::hint(
+        button(icon(glyph, 12.0).center())
+            .padding([4, 8])
+            .style(kit::ghost)
+            .on_press(msg),
+        label,
+        None,
+    )
+}
+
+/// The page of the commands: the categories with what is in them, and a form to write one.
+fn quick_page<'a>(state: &'a State, config: &'a Config, fg: Color) -> Element<'a, Msg> {
+    let listed = crate::quick::all(config);
+    let groups = crate::quick::groups(config, &listed);
+    let mut choices = vec![CategoryChoice {
+        id: String::new(),
+        title: String::new(),
+    }];
+    choices.extend(groups.iter().map(|g| CategoryChoice {
+        id: g.id.clone(),
+        title: g.title.clone(),
+    }));
+    let picked = choices.iter().find(|c| c.id == state.qc_group).cloned();
+
+    let mut list = Column::new().spacing(2);
+    for group in groups {
+        let open = state.qc_open == group.id;
+        let renaming = state.qc_renaming.as_ref().filter(|(id, _)| *id == group.id);
+        let head: Element<'a, Msg> = match renaming {
+            Some((_, name)) => row![
+                text_input(crate::i18n::tr("Name"), name)
+                    .on_input(Msg::QcCatRenameText)
+                    .on_submit(Msg::QcCatRenameDone)
+                    .padding([4, 10])
+                    .width(Fill),
+                tool(Icon::Check, "Save", Msg::QcCatRenameDone),
+            ]
+            .spacing(6)
+            .align_y(iced::Center)
+            .into(),
+            None => row![
+                button(
+                    row![
+                        icon(
+                            if open {
+                                Icon::ChevronDown
+                            } else {
+                                Icon::ChevronRight
+                            },
+                            11.0
+                        ),
+                        text(group.title).size(14).width(Fill),
+                        text(group.commands.len().to_string())
+                            .size(11)
+                            .color(muted(fg)),
+                    ]
+                    .spacing(8)
+                    .align_y(iced::Center)
+                )
+                .width(Fill)
+                .padding([5, 8])
+                .style(kit::ghost)
+                .on_press(Msg::QcOpen(group.id.clone())),
+                tool(Icon::Pencil, "Rename", Msg::QcCatRename(group.id.clone())),
+                tool(Icon::Trash, "Delete", Msg::QcCatDelete(group.id.clone())),
+            ]
+            .spacing(4)
+            .align_y(iced::Center)
+            .into(),
+        };
+        list = list.push(head);
+        if !open {
+            continue;
+        }
+        for &i in &group.commands {
+            let q = &listed[i];
+            list = list.push(
+                row![
+                    // One line in any window: a narrow one gives the name less room.
+                    text(q.name.clone())
+                        .size(13)
+                        .width(if narrow() { 100.0 } else { 160.0 }),
+                    container(
+                        iced::widget::rich_text(crate::answer::shell_spans(
+                            &q.command,
+                            shell_colors(fg),
+                            Font::MONOSPACE,
+                        ))
+                        .size(12),
+                    )
+                    .width(Fill),
+                    text(if q.enter {
+                        ""
+                    } else {
+                        crate::i18n::tr("no Enter")
+                    })
+                    .size(11)
+                    .color(muted(fg)),
+                    tool(Icon::Pencil, "Change", Msg::QcEdit(q.clone())),
+                    tool(Icon::Trash, "Delete", Msg::QcDelete(q.clone())),
+                ]
+                .spacing(8)
+                .padding(iced::Padding::ZERO.left(26))
+                .align_y(iced::Center),
+            );
+        }
+        if group.commands.is_empty() {
+            list = list.push(
+                container(
+                    text(crate::i18n::tr("No commands yet."))
+                        .size(12)
+                        .color(muted(fg)),
+                )
+                .padding(iced::Padding::ZERO.left(26)),
+            );
+        }
+        if crate::quick::has_removed(config, &group.id) {
+            list = list.push(
+                container(
+                    button(text(crate::i18n::tr("Bring back ready commands")).size(12))
+                        .padding([3, 8])
+                        .style(kit::secondary)
+                        .on_press(Msg::QcCatRestore(group.id.clone())),
+                )
+                .padding(iced::Padding::ZERO.left(26)),
+            );
+        }
+    }
+
+    let add_category = row![
+        text_input(crate::i18n::tr("New category"), &state.qc_cat_name)
+            .on_input(Msg::QcCatName)
+            .on_submit(Msg::QcCatAdd)
+            .padding([8, 12])
+            .width(Fill),
+        button(text(crate::i18n::tr("Add category")).size(14))
+            .style(kit::secondary)
+            .on_press(Msg::QcCatAdd),
+    ]
+    .spacing(8)
+    .align_y(iced::Center);
+    // Adding comes first: under a long list it would be out of sight.
+    let mut categories = Column::new().spacing(10).push(add_category).push(list);
+    if let Some(e) = &state.qc_cat_error {
+        categories = categories.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
+    }
+    let gone = crate::quick::removed(config);
+    if !gone.is_empty() {
+        let mut back = iced::widget::Row::new().spacing(8);
+        for (id, title) in gone {
+            back = back.push(
+                button(text(title).size(12))
+                    .padding([3, 10])
+                    .style(kit::secondary)
+                    .on_press(Msg::QcCatRestore(id.to_string())),
+            );
+        }
+        categories = categories
+            .push(
+                text(crate::i18n::tr("Removed; press one to bring it back:"))
+                    .size(12)
+                    .color(muted(fg)),
+            )
+            .push(back.wrap());
+    }
+
+    let editing = state.qc_editing.is_some();
+    let mut buttons = row![
+        pick_list(choices, picked, Msg::QcPick).text_size(13),
+        toggler(state.qc_enter).on_toggle(Msg::QcEnter),
+        text(crate::i18n::tr("Enter")).size(13),
+        button(
+            text(crate::i18n::tr(if editing {
+                "Save"
+            } else {
+                "Add command"
+            }))
+            .size(14)
+        )
+        .style(crate::kit::primary)
+        .on_press(Msg::QcAdd),
+    ]
+    .spacing(8)
+    .align_y(iced::Center);
+    if editing {
+        buttons = buttons.push(
+            button(text(crate::i18n::tr("Cancel")).size(14))
+                .style(kit::secondary)
+                .on_press(Msg::QcCancel),
+        );
+    }
+    let mut form = Column::new()
+        .spacing(10)
+        .push(folding(
+            text_input(crate::i18n::tr("Name"), &state.qc_name)
+                .on_input(Msg::QcName)
+                .padding([8, 12])
+                .width(180),
+            text_input("sudo systemctl status nginx", &state.qc_command)
+                .on_input(Msg::QcCommand)
+                .on_submit(Msg::QcAdd)
+                .font(Font::MONOSPACE)
+                .padding([8, 12])
+                .width(Fill),
+        ))
+        .push(buttons.wrap());
+    if let Some(e) = &state.qc_error {
+        form = form.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
+    }
+    column![
+        setting(
+            fg,
+            "Quick commands",
+            "Commands you send to a session from the Commands button above an SSH pane, or from the command palette in any pane. They are typed for you, as if from the keyboard. A part written as {?name} is asked for before the command runs.",
+            text(""),
+        ),
+        // The form first: it is there without scrolling, and a pencil below fills it.
+        form,
+        container(categories)
+            .padding(12)
+            .width(Fill)
+            .style(kit::card),
+    ]
+    .spacing(14)
+    .into()
 }
 
 /// Two parts of a row: side by side, or one under the other in a narrow window.
@@ -2215,78 +2508,7 @@ fn page_for<'a>(
             .spacing(14)
             .into()
         }
-        Section::QuickCommands => {
-            let mut rules = Column::new().spacing(8);
-            for (i, q) in config.quick_commands.iter().enumerate() {
-                rules = rules.push(
-                    row![
-                        // One line in any window: a narrow one gives the name less room.
-                        text(q.name.as_str())
-                            .size(14)
-                            .width(if narrow() { 100.0 } else { 160.0 }),
-                        container(
-                            iced::widget::rich_text(crate::answer::shell_spans(
-                                &q.command,
-                                shell_colors(fg),
-                                Font::MONOSPACE,
-                            ))
-                            .size(if narrow() { 12 } else { 13 }),
-                        )
-                        .width(Fill),
-                        text(if q.enter { "" } else { crate::i18n::tr("no Enter") })
-                            .size(12)
-                            .color(muted(fg)),
-                        crate::kit::hint(button(icon(Icon::Trash, 12.0).center())
-                            .padding([4, 8])
-                            .style(kit::secondary)
-                            .on_press(Msg::QcRemove(i)), "Delete", None),
-                    ]
-                    .spacing(12)
-                    .align_y(iced::Center),
-                );
-            }
-            if config.quick_commands.is_empty() {
-                rules = rules.push(text(crate::i18n::tr("No commands yet.")).size(13).color(muted(fg)));
-            }
-            let mut form = Column::new().spacing(10).push(
-                folding(
-                    folding(
-                        text_input(crate::i18n::tr("Name"), &state.qc_name)
-                            .on_input(Msg::QcName)
-                            .padding([8, 12])
-                            .width(180),
-                        text_input("sudo systemctl status nginx", &state.qc_command)
-                            .on_input(Msg::QcCommand)
-                            .on_submit(Msg::QcAdd)
-                            .font(Font::MONOSPACE)
-                            .padding([8, 12])
-                            .width(Fill),
-                    ),
-                    row![
-                    toggler(state.qc_enter).on_toggle(Msg::QcEnter),
-                    text(crate::i18n::tr("Enter")).size(13),
-                    button(text(crate::i18n::tr("Add command")).size(14)).style(crate::kit::primary).on_press(Msg::QcAdd),
-                    ]
-                    .spacing(8)
-                    .align_y(iced::Center),
-                ),
-            );
-            if let Some(e) = &state.qc_error {
-                form = form.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
-            }
-            column![
-                setting(
-                    fg,
-                    "Quick commands",
-                    "Commands you send to a session from the Commands button above an SSH pane, or from the command palette in any pane. They are typed for you, as if from the keyboard. A part written as {?name} is asked for before the command runs.",
-                    text(""),
-                ),
-                container(rules).padding(16).width(Fill).style(kit::card),
-                form,
-            ]
-            .spacing(14)
-            .into()
-        }
+        Section::QuickCommands => quick_page(state, config, fg),
         Section::Workspaces => {
             let mut list = Column::new().spacing(8);
             for name in &extras.workspaces {

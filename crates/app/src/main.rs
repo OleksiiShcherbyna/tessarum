@@ -25,6 +25,7 @@ mod persist;
 mod ports_panel;
 mod profile_form;
 mod quake;
+mod quick;
 mod redact;
 mod segments;
 mod settings_ui;

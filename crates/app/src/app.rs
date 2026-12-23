@@ -386,6 +386,9 @@ enum Msg {
     DividerHover(Option<usize>),
     QuickMenu(PaneId),
     QuickRun(PaneId, usize),
+    /// A category of the commands menu is opened, or the open one closed.
+    QuickGroup(String),
+    QuickClose,
     /// A blank of the command being filled in.
     QuickValue(usize, String),
     QuickSubmit,
@@ -724,6 +727,8 @@ enum AnimKey {
     Divider(usize),
     Picker,
     Sidebar,
+    /// How far a category of the commands menu is unfolded.
+    Group(usize),
     /// How far the panes have moved aside for the pinned side bar.
     Dock,
 }
@@ -956,6 +961,8 @@ struct App {
     chat: crate::chat::Chat,
     /// The pane whose quick commands menu is open.
     quick_menu: Option<PaneId>,
+    /// The category of the commands menu that is open: `None` is the first, empty is none.
+    quick_group: Option<String>,
     /// A saved command waiting for its blanks.
     quick_form: Option<QuickForm>,
     server_agent: Option<server_agent::Run>,
@@ -1153,6 +1160,7 @@ impl App {
             fullscreen: false,
             chat: crate::chat::Chat::default(),
             quick_menu: None,
+            quick_group: None,
             quick_form: None,
             server_agent: None,
             away: false,
@@ -2343,6 +2351,7 @@ impl App {
         );
         self.anim
             .aim(AnimKey::Dock, if self.sidebar_pinned { 1.0 } else { 0.0 });
+        self.aim_groups();
         task
     }
 
@@ -2992,6 +3001,11 @@ impl App {
             }
             Msg::AiFollowGo => return self.follow_up(),
             Msg::Noop => {}
+            Msg::QuickClose => self.quick_menu = None,
+            Msg::QuickGroup(id) => {
+                let open = self.open_category();
+                self.quick_group = Some(if open == id { String::new() } else { id });
+            }
             Msg::Dismiss => {
                 self.profile_menu = false;
                 self.tab_menu = None;
@@ -3243,7 +3257,7 @@ impl App {
             }
             Msg::QuickRun(p, i) => {
                 self.quick_menu = None;
-                if let Some(q) = self.settings.config.quick_commands.get(i).cloned() {
+                if let Some(q) = crate::quick::all(&self.settings.config).into_iter().nth(i) {
                     let names = crate::vars::names(&q.command);
                     if names.is_empty() {
                         self.run_quick(p, &q.command, q.enter);
@@ -3872,26 +3886,114 @@ impl App {
                 page.qc_enter = *b;
                 return;
             }
+            S::QcPick(c) => {
+                page.qc_group = c.id.clone();
+                return;
+            }
+            S::QcOpen(id) => {
+                page.qc_open = if page.qc_open == *id {
+                    String::new()
+                } else {
+                    id.clone()
+                };
+                page.qc_renaming = None;
+                return;
+            }
+            S::QcEdit(q) => {
+                page.qc_name = q.name.clone();
+                page.qc_command = q.command.clone();
+                page.qc_enter = q.enter;
+                page.qc_group = q.group.clone();
+                page.qc_editing = Some(q.clone());
+                page.qc_error = None;
+                return;
+            }
+            S::QcCancel => {
+                page.forget_command();
+                return;
+            }
             S::QcAdd => {
                 let q = term_config::QuickCommand {
                     name: page.qc_name.trim().to_string(),
                     command: page.qc_command.trim().to_string(),
                     enter: page.qc_enter,
+                    group: page.qc_group.clone(),
                 };
                 let problem = if q.name.is_empty() || q.command.is_empty() {
-                    Some("Give it a name and a command.".to_string())
+                    Some(crate::i18n::tr("Give it a name and a command.").to_string())
                 } else if q.command.contains(['\n', '\r']) {
-                    Some("A command is one line.".to_string())
+                    Some(crate::i18n::tr("A command is one line.").to_string())
                 } else {
                     None
                 };
                 page.qc_error = problem.clone();
                 if problem.is_none() {
-                    page.qc_name.clear();
-                    page.qc_command.clear();
-                    self.settings.config.quick_commands.push(q);
+                    let old = page.qc_editing.clone();
+                    page.forget_command();
+                    crate::quick::save_command(&mut self.settings.config, old.as_ref(), q);
                     self.save_config();
                 }
+                return;
+            }
+            S::QcDelete(q) => {
+                if page.qc_editing.as_ref() == Some(q) {
+                    page.forget_command();
+                }
+                crate::quick::delete_command(&mut self.settings.config, q);
+                self.save_config();
+                return;
+            }
+            S::QcCatName(t) => {
+                page.qc_cat_name = t.clone();
+                return;
+            }
+            S::QcCatAdd => {
+                if crate::quick::add_category(&mut self.settings.config, &page.qc_cat_name) {
+                    page.qc_cat_name.clear();
+                    page.qc_cat_error = None;
+                    self.save_config();
+                } else {
+                    page.qc_cat_error =
+                        Some(crate::i18n::tr("Give it a name that is not in use.").to_string());
+                }
+                return;
+            }
+            S::QcCatRename(id) => {
+                let title = crate::quick::title(&self.settings.config, id);
+                page.qc_renaming = Some((id.clone(), title));
+                return;
+            }
+            S::QcCatRenameText(t) => {
+                if let Some((_, name)) = &mut page.qc_renaming {
+                    *name = t.clone();
+                }
+                return;
+            }
+            S::QcCatRenameDone => {
+                if let Some((id, name)) = page.qc_renaming.clone() {
+                    if crate::quick::rename_category(&mut self.settings.config, &id, &name) {
+                        page.qc_renaming = None;
+                        page.qc_cat_error = None;
+                        self.save_config();
+                    } else {
+                        page.qc_cat_error =
+                            Some(crate::i18n::tr("Give it a name that is not in use.").to_string());
+                    }
+                }
+                return;
+            }
+            S::QcCatDelete(id) => {
+                page.qc_renaming = None;
+                if page.qc_group == *id {
+                    page.qc_group.clear();
+                }
+                crate::quick::delete_category(&mut self.settings.config, id);
+                self.save_config();
+                return;
+            }
+            S::QcCatRestore(id) => {
+                crate::quick::restore_category(&mut self.settings.config, id);
+                self.save_config();
                 return;
             }
             S::HighlightPattern(t) => {
@@ -4626,7 +4728,7 @@ impl App {
             action: palette::Action::ServerAgent,
         });
         // The command itself is the hint, so typing part of it finds it too.
-        for (i, q) in self.settings.config.quick_commands.iter().enumerate() {
+        for (i, q) in crate::quick::all(&self.settings.config).iter().enumerate() {
             items.push(palette::Item {
                 title: format!("{}: {}", crate::i18n::tr("Run"), q.name),
                 hint: q.command.clone(),
@@ -6303,6 +6405,15 @@ impl App {
                 .into(),
             );
         }
+        if let Some((menu, x, y)) = self.quick_menu_layer() {
+            layers.push(
+                mouse_area(container(text("")).width(Fill).height(Fill))
+                    .on_press(Msg::QuickClose)
+                    .on_right_press(Msg::QuickClose)
+                    .into(),
+            );
+            layers.push(pin(menu).x(x).y(y).into());
+        }
         if self.profile_menu
             || self.tab_menu.is_some()
             || self.rename.is_some()
@@ -7724,7 +7835,7 @@ impl App {
                 .clip(true),
             );
         // Only once there is something to run: an empty menu is a button that does nothing.
-        if !self.settings.config.quick_commands.is_empty() {
+        if !crate::quick::all(&self.settings.config).is_empty() {
             let commands = button(
                 Row::new()
                     .push(icon(Icon::Play, 11.0))
@@ -7879,45 +7990,143 @@ impl App {
 
     /// The menu of quick commands, and how wide it is: as wide as what is in it. A long list goes
     /// in two columns when the pane has room for them.
+    /// The categories of the commands menu.
+    fn quick_groups(&self) -> (Vec<term_config::QuickCommand>, Vec<crate::quick::Group>) {
+        let commands = crate::quick::all(&self.settings.config);
+        let mut groups = crate::quick::groups(&self.settings.config, &commands);
+        groups.retain(|g| !g.commands.is_empty());
+        (commands, groups)
+    }
+
+    /// The id of the open category; empty when all are closed.
+    fn open_category(&self) -> String {
+        match &self.quick_group {
+            Some(id) => id.clone(),
+            None => self
+                .quick_groups()
+                .1
+                .first()
+                .map(|g| g.id.clone())
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Unfolds the open category and folds the others, a little at each frame.
+    fn aim_groups(&mut self) {
+        if self.quick_menu.is_none() {
+            for i in 0..64 {
+                if self.anim.get(AnimKey::Group(i)) > 0.0 {
+                    self.anim.aim(AnimKey::Group(i), 0.0);
+                }
+            }
+            return;
+        }
+        let open = self.open_category();
+        for (i, group) in self.quick_groups().1.iter().enumerate() {
+            let target = if group.id == open { 1.0 } else { 0.0 };
+            if target > 0.0 || self.anim.get(AnimKey::Group(i)) > 0.0 {
+                self.anim.aim(AnimKey::Group(i), target);
+            }
+        }
+    }
+
+    /// The open commands menu and where it goes in the window: under the bar of its pane.
+    fn quick_menu_layer(&self) -> Option<(Element<'_, Msg>, f32, f32)> {
+        let id = self.quick_menu?;
+        if self.settings_active {
+            return None;
+        }
+        let tab = self.workspace.active_tab()?;
+        let area = self.area();
+        let r = match self.maximized {
+            Some(m) if m == id => area,
+            _ => {
+                let placed = tab.root.layout(area, GAP);
+                placed.iter().find(|(p, _)| *p == id)?.1
+            }
+        };
+        let bar = if self.panes.get(&id)?.label.is_some() {
+            CONN_BAR
+        } else {
+            0.0
+        };
+        let (left, mut top) = self.origin();
+        if self.settings.config.window.tab_position == TabPosition::Left {
+            top += self.title_inset();
+        }
+        let (menu, width) = self.quick_menu_view(id, r.w - 16.0);
+        let menu = iced::widget::opaque(
+            container(crate::tokens::vscroll(menu).height(Length::Shrink))
+                .padding(6)
+                .width(width)
+                .max_height((r.h - bar - 16.0).max(40.0))
+                .style(crate::tokens::raised),
+        );
+        let x = left + (r.x + r.w - width - 8.0).max(r.x);
+        Some((menu, x, top + r.y + bar + 4.0))
+    }
+
+    /// The commands of a pane by category, one category unfolded, and how wide that is.
     fn quick_menu_view(&self, id: PaneId, room: f32) -> (Element<'_, Msg>, f32) {
         /// About the width of a letter of the terminal font at the size used here.
         const LETTER: f32 = 7.3;
         /// The name, the gap after it and the padding around a line.
         const AROUND: f32 = 34.0;
-        let commands = &self.settings.config.quick_commands;
-        let measure = |from: usize, to: usize| {
-            let part = &commands[from..to];
-            let names = part.iter().map(|q| short_name(&q.name).chars().count());
-            let name = (names.max().unwrap_or(0) as f32 * 7.0).clamp(24.0, 170.0);
-            let lengths = part.iter().map(|q| q.command.chars().count());
+        /// The height of one command, fixed so that a category unfolds by plain arithmetic.
+        const LINE: f32 = 25.0;
+        let (commands, groups) = self.quick_groups();
+        let measure = |part: &[usize]| {
+            let names = part
+                .iter()
+                .map(|&i| short_name(&commands[i].name).chars().count());
+            let name = (names.max().unwrap_or(0) as f32 * 8.0).clamp(24.0, 190.0);
+            let lengths = part.iter().map(|&i| commands[i].command.chars().count());
             let command = lengths.max().unwrap_or(0).clamp(8, 46) as f32 * LETTER;
             (name, command)
         };
-        let half = commands.len().div_ceil(2);
-        let two: f32 = [(0, half), (half, commands.len())]
-            .iter()
-            .map(|&(a, b)| {
-                let (name, command) = measure(a, b);
-                name + command + AROUND
-            })
-            .sum::<f32>()
-            + 24.0;
-        let columns: &[(usize, usize)] = if commands.len() > 12 && two <= room {
-            &[(0, half), (half, commands.len())]
-        } else {
-            &[(0, commands.len())]
-        };
+        // One column as wide as the longest line of any category: the menu keeps its width as
+        // they open and close, with no empty half beside a short one.
+        let everything: Vec<usize> = (0..commands.len()).collect();
+        let (name_width, command) = measure(&everything);
+        let width = (name_width + command + AROUND).min(room - 12.0).max(1.0);
+        let fits = ((width - name_width - AROUND) / LETTER).max(8.0) as usize;
         let tk = crate::kit::tk(&self.theme());
-        let line = iced::widget::text::Wrapping::None;
-        let mut menu = Row::new().spacing(12);
-        let mut total = 12.0;
-        for (n, &(from, to)) in columns.iter().enumerate() {
-            let (name_width, command) = measure(from, to);
-            let width = (name_width + command + AROUND).min(room - 12.0).max(1.0);
-            total += width + if n > 0 { 12.0 } else { 0.0 };
-            let fits = ((width - name_width - AROUND) / LETTER).max(8.0) as usize;
-            let mut column = Column::new().width(width);
-            for (i, q) in commands.iter().enumerate().take(to).skip(from) {
+        let no_wrap = iced::widget::text::Wrapping::None;
+        let open = self.open_category();
+        let mut menu = Column::new().width(Fill);
+        for (n, group) in groups.into_iter().enumerate() {
+            let is_open = group.id == open;
+            let chevron = if is_open {
+                Icon::ChevronDown
+            } else {
+                Icon::ChevronRight
+            };
+            let ink = if is_open { tk.accent } else { tk.text_primary };
+            menu = menu.push(
+                button(
+                    row![
+                        icon(chevron, 11.0).color(ink),
+                        text(group.title.clone()).size(13).color(ink).width(Fill),
+                        text(group.commands.len().to_string())
+                            .size(11)
+                            .color(tk.text_muted),
+                    ]
+                    .spacing(8)
+                    .align_y(iced::Center),
+                )
+                .width(Fill)
+                .padding([5, 10])
+                .style(crate::kit::ghost)
+                .on_press(Msg::QuickGroup(group.id.clone())),
+            );
+            let unfolded = self.anim.get(AnimKey::Group(n));
+            if unfolded <= 0.0 {
+                continue;
+            }
+            let rows = group.commands.len();
+            let mut column = Column::new().width(Fill);
+            for i in group.commands {
+                let q = &commands[i];
                 let mut lines = q.command.lines();
                 let mut first = lines.next().unwrap_or_default().to_string();
                 let more = lines.next().is_some();
@@ -7930,7 +8139,7 @@ impl App {
                 column = column.push(
                     button(
                         row![
-                            container(text(short_name(&q.name)).size(13).wrapping(line))
+                            container(text(short_name(&q.name)).size(13).wrapping(no_wrap))
                                 .width(name_width)
                                 .clip(true),
                             container(
@@ -7938,7 +8147,7 @@ impl App {
                                     &first, tk, self.font,
                                 ))
                                 .size(12)
-                                .wrapping(line),
+                                .wrapping(no_wrap),
                             )
                             .width(Fill)
                             .clip(true),
@@ -7947,14 +8156,20 @@ impl App {
                         .align_y(iced::Center),
                     )
                     .width(Fill)
+                    .height(LINE)
                     .padding([4, 10])
                     .style(button::text)
                     .on_press(Msg::QuickRun(id, i)),
                 );
             }
-            menu = menu.push(column);
+            menu = menu.push(
+                container(column)
+                    .width(Fill)
+                    .height(Length::Fixed(rows as f32 * LINE * unfolded))
+                    .clip(true),
+            );
         }
-        (menu.into(), total)
+        (menu.into(), width + 12.0)
     }
 
     fn panes_view(&self, size: Size) -> Element<'_, Msg> {
@@ -8121,21 +8336,6 @@ impl App {
             }
             // Drawn with the cards over the panes: pushed here into `layers` it lay under this
             // pane's own background and text.
-            if self.quick_menu == Some(id) {
-                let (menu, width) = self.quick_menu_view(id, r.w - 16.0);
-                floating.push(
-                    pin(iced::widget::opaque(
-                        container(crate::tokens::vscroll(menu).height(Length::Shrink))
-                            .padding(6)
-                            .width(width)
-                            .max_height((r.h - 16.0).max(40.0))
-                            .style(crate::tokens::raised),
-                    ))
-                    .x((r.x + r.w - width - 8.0).max(r.x))
-                    .y(r.y + 4.0)
-                    .into(),
-                );
-            }
             if let Some(card) = self.sftp.get(&id).and_then(sftp_panel::Panel::card) {
                 let fg = crate::tokens::Tokens::for_background(look.bg).text_primary;
                 let w = 380.0_f32.min(r.w - 20.0);

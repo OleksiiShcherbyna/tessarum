@@ -144,12 +144,28 @@
         }
       }
     },
+    "quick_categories": {
+      "description": "Categories of the Commands menu you added, renamed or removed (`[[quick_categories]]`).",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/QuickCategory"
+      }
+    },
     "quick_commands": {
       "description": "Commands you can send to a session from the pane bar (`[[quick_commands]]`).",
       "type": "array",
       "default": [],
       "items": {
         "$ref": "#/$defs/QuickCommand"
+      }
+    },
+    "quick_removed": {
+      "description": "Ready commands you removed or replaced with your own, as typed.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
       }
     },
     "sync_folder": {
@@ -765,6 +781,29 @@
       },
       "additionalProperties": false
     },
+    "QuickCategory": {
+      "description": "What you changed about a category of commands.",
+      "type": "object",
+      "properties": {
+        "hidden": {
+          "description": "Removed from the menu.",
+          "type": "boolean",
+          "default": false
+        },
+        "id": {
+          "description": "A ready category (`kubernetes`, `docker`, `linux`, `ansible`, `aws`, `azure`, `google`,\n`git`) or the id of your own one, which commands name in `group`.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The name shown. Empty: the ready category's own name, or the id.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ]
+    },
     "QuickCommand": {
       "description": "A command typed into the session for you.",
       "type": "object",
@@ -777,6 +816,10 @@
           "description": "Press Enter after it. Off leaves the command on the prompt for you to edit.",
           "type": "boolean",
           "default": true
+        },
+        "group": {
+          "description": "The category in the menu: `kubernetes`, `docker`, `linux`, `ansible`, `aws`, `azure`,\n`google`, `git` or a name of your own. Empty: chosen by the command.",
+          "type": "string"
         },
         "name": {
           "description": "Shown in the menu.",
