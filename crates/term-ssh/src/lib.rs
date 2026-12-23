@@ -18,5 +18,5 @@ pub use forward::{Forward, Kind as ForwardKind};
 pub use hosts::{HostStore, Verdict, fingerprint};
 pub use module::{SshModule, target_from};
 pub use prompt::{Fed, LineReader};
-pub use transport::{AsyncIo, ForwardStatus, SftpStream, SshTransport, Target, Tunnel};
+pub use transport::{AsyncIo, ForwardStatus, Later, SftpStream, SshTransport, Target, Tunnel};
 pub use x11::X11;

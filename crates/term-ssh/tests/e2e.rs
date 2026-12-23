@@ -10,7 +10,7 @@ use russh::keys::{Algorithm, PrivateKey};
 use russh::server::{self, Auth, Msg, Server as _, Session};
 use russh::{Channel, ChannelId};
 use term_api::Transport;
-use term_ssh::{HostStore, SshTransport, Target};
+use term_ssh::{HostStore, Later, SshTransport, Target};
 
 #[derive(Clone)]
 struct Echo {
@@ -360,6 +360,8 @@ fn host_key() -> PrivateKey {
 
 fn target(port: u16, user: &str) -> Target {
     Target {
+        password_later: None,
+        passphrase_later: None,
         host: "127.0.0.1".into(),
         port,
         user: user.into(),
@@ -870,6 +872,43 @@ fn a_password_from_the_vault_signs_in_without_asking() {
     t.password = Some(zeroize::Zeroizing::new("old-password".to_string()));
     let s = Screen::new(SshTransport::connect(t, store, 80, 24).expect("connect"));
     s.wait_for("was refused");
+    s.wait_for("password:");
+    s.type_line("secret");
+    s.wait_for("welcome");
+    s.t.close();
+}
+
+#[test]
+fn a_password_manager_is_asked_only_when_the_server_wants_it() {
+    let dir = tempfile::tempdir().expect("dir");
+    let store = HostStore::new(dir.path().join("known_hosts"), None);
+    let port = start_server(host_key());
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let manager = |answer: Result<&'static str, &'static str>| {
+        let asked = Arc::clone(&asked);
+        Later(Arc::new(move || {
+            asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            answer
+                .map(|a| zeroize::Zeroizing::new(a.to_string()))
+                .map_err(str::to_string)
+        }))
+    };
+    let mut t = target(port, "ann");
+    t.password_later = Some(manager(Ok("secret")));
+    let s = Screen::new(SshTransport::connect(t, store.clone(), 80, 24).expect("connect"));
+    s.wait_for("(yes/no)?");
+    assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 0);
+    s.type_line("yes");
+    s.wait_for("welcome");
+    assert!(!s.text().contains("password:"), "{}", s.text());
+    assert!(!s.text().contains("secret"));
+    s.t.close();
+
+    // A locked manager says so, and the terminal asks.
+    let mut t = target(port, "ann");
+    t.password_later = Some(manager(Err("vault is locked")));
+    let s = Screen::new(SshTransport::connect(t, store, 80, 24).expect("connect"));
+    s.wait_for("vault is locked");
     s.wait_for("password:");
     s.type_line("secret");
     s.wait_for("welcome");

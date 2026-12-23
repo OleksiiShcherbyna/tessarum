@@ -92,6 +92,7 @@ fn the_whole_start_through_ssh_works() {
                 cols: 80,
                 rows: 24,
                 secrets: Default::default(),
+                later: Default::default(),
             },
         )
         .expect("open");

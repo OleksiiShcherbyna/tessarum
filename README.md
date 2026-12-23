@@ -191,6 +191,8 @@ A program on the server can open its window on your screen. Turn it on in the SS
   <img src="assets/readme/commands.png" width="920" alt="The commands menu by category">
 </p>
 
+**Passwords from your manager** <code>next</code>. In a profile write `op://Work/web/password` (1Password) or `bw:web server` (Bitwarden) where a vault entry would go. The password is asked from `op` or `bw` only when the server wants it, and is not stored. Bitwarden needs an unlocked session: `BW_SESSION` in the environment, or in the vault under `bw_session`.
+
 **Branch and ports at a glance** <code>next</code>. An agent's tab says which git branch it works on and which ports its programs listen on, so you know where the development server came up.
 
 **Conversations survive a restart** <code>next</code>. An agent tab brought back at launch goes on where it was: Claude Code, Codex and opencode are resumed in their folder.

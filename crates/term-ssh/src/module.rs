@@ -8,7 +8,7 @@ use term_api::{Error, Module, OpenRequest, ProfileKind, Registry, Result, Transp
 
 use crate::forward::Forward;
 use crate::hosts::HostStore;
-use crate::transport::{SshTransport, Target};
+use crate::transport::{Later, SshTransport, Target};
 use crate::x11::X11;
 
 /// Adds `kind = "ssh"` profiles. Settings: `host` (required), `user`, `port`, `identity` (a key
@@ -133,6 +133,8 @@ pub fn target_from(req: &OpenRequest) -> Result<Target> {
             .filter(|c| !c.is_empty() && !c.contains(['\n', '\r'])),
         password: req.secrets.get("password").cloned(),
         key_passphrase: req.secrets.get("passphrase").cloned(),
+        password_later: req.later.get("password").cloned().map(Later),
+        passphrase_later: req.later.get("passphrase").cloned().map(Later),
     })
 }
 
@@ -172,6 +174,8 @@ fn jump_target(
         forwards: Vec::new(),
         password: None,
         key_passphrase: None,
+        password_later: None,
+        passphrase_later: None,
         jump: None,
         command: None,
         after_connect: None,
@@ -225,6 +229,7 @@ mod tests {
             cols: 80,
             rows: 24,
             secrets: Default::default(),
+            later: Default::default(),
         }
     }
 

@@ -561,6 +561,8 @@ pub struct Features {
     pub agent_resume: bool,
     /// Agent tabs show the git branch and the ports their programs listen on.
     pub agent_info: bool,
+    /// Passwords of profiles can come from 1Password or Bitwarden.
+    pub password_managers: bool,
 }
 
 impl Default for Features {
@@ -584,13 +586,14 @@ impl Default for Features {
             replay: true,
             agent_resume: true,
             agent_info: true,
+            password_managers: true,
         }
     }
 }
 
 impl Features {
     /// The ids of the switches, in the order the settings list them.
-    pub const IDS: [&'static str; 18] = [
+    pub const IDS: [&'static str; 19] = [
         "chat",
         "confirm_close",
         "keep_scrollback",
@@ -609,6 +612,7 @@ impl Features {
         "replay",
         "agent_resume",
         "agent_info",
+        "password_managers",
     ];
 
     /// Whether the feature with this id is on. An unknown id is off.
@@ -632,6 +636,7 @@ impl Features {
             "replay" => self.replay,
             "agent_resume" => self.agent_resume,
             "agent_info" => self.agent_info,
+            "password_managers" => self.password_managers,
             _ => false,
         }
     }
@@ -657,6 +662,7 @@ impl Features {
             "replay" => self.replay = on,
             "agent_resume" => self.agent_resume = on,
             "agent_info" => self.agent_info = on,
+            "password_managers" => self.password_managers = on,
             _ => {}
         }
     }

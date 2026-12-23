@@ -69,6 +69,9 @@ pub struct Target {
     pub password: Option<Zeroizing<String>>,
     /// The passphrase of the private key files (from the vault).
     pub key_passphrase: Option<Zeroizing<String>>,
+    /// The same two from a password manager: asked for when they are needed.
+    pub password_later: Option<Later>,
+    pub passphrase_later: Option<Later>,
     /// A server to go through first (a jump host). It may have a jump host of its own.
     pub jump: Option<Box<Target>>,
     /// A command to run instead of the login shell (still on a terminal, as `ssh -t` does).
@@ -592,12 +595,20 @@ async fn try_key_files(
     };
     for path in files.into_iter().filter(|p| p.is_file()) {
         let mut passphrase: Option<Zeroizing<String>> = target.key_passphrase.clone();
+        let mut manager = target.passphrase_later.as_ref();
         let mut attempts = 0;
         let key = loop {
             match russh::keys::load_secret_key(&path, passphrase.as_deref().map(String::as_str)) {
                 Ok(k) => break Some(k),
                 Err(russh::keys::Error::KeyIsEncrypted) if attempts < 3 => {
                     attempts += 1;
+                    if passphrase.is_none()
+                        && let Some(later) = manager.take()
+                        && let Some(found) = later.get(io).await
+                    {
+                        passphrase = Some(found);
+                        continue;
+                    }
                     let label = trf("Passphrase for {}: ", &[&path.display().to_string()]);
                     match io.ask(&label, false).await {
                         Some(p) => passphrase = Some(p),
@@ -707,9 +718,47 @@ async fn try_keyboard_interactive(
     false
 }
 
+/// A secret asked of a password manager at the moment it is needed.
+#[derive(Clone)]
+pub struct Later(pub term_api::Fetch);
+
+impl std::fmt::Debug for Later {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Later")
+    }
+}
+
+impl Later {
+    /// `None`, with the reason on screen, when the manager does not give it: the connection
+    /// then asks in the terminal.
+    async fn get(&self, io: &Io) -> Option<Zeroizing<String>> {
+        io.note(tr("Asking the password manager..."));
+        let fetch = Arc::clone(&self.0);
+        match tokio::task::spawn_blocking(move || fetch()).await {
+            Ok(Ok(secret)) => Some(secret),
+            Ok(Err(why)) => {
+                io.say(&format!(
+                    "{}: {why}\n",
+                    tr("The password manager did not give it")
+                ));
+                None
+            }
+            Err(_) => None,
+        }
+    }
+}
+
 async fn try_password(io: &Io, session: &mut client::Handle<Client>, target: &Target) -> bool {
-    if let Some(pw) = &target.password {
-        io.note(tr("Using the password from the vault."));
+    let mut known = target.password.clone();
+    let mut from = "Using the password from the vault.";
+    if known.is_none()
+        && let Some(later) = &target.password_later
+    {
+        known = later.get(io).await;
+        from = "Using the password from the password manager.";
+    }
+    if let Some(pw) = &known {
+        io.note(tr(from));
         if let Ok(res) = session
             .authenticate_password(&target.user, pw.as_str())
             .await
@@ -717,7 +766,7 @@ async fn try_password(io: &Io, session: &mut client::Handle<Client>, target: &Ta
         {
             return true;
         }
-        io.say(tr("The password from the vault was refused.\n"));
+        io.say(tr("The stored password was refused.\n"));
     }
     for _ in 0..3 {
         let label = trf("{}@{}'s password: ", &[&target.user, &target.host]);

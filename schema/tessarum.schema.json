@@ -72,6 +72,7 @@
         "kube_guard": true,
         "mcp": false,
         "one_time_codes": false,
+        "password_managers": true,
         "read_aloud": false,
         "record_production": false,
         "replay": true,
@@ -531,6 +532,11 @@
           "description": "Type the one-time code when a login asks for it, from the vault entry `totp:<profile>`.",
           "type": "boolean",
           "default": false
+        },
+        "password_managers": {
+          "description": "Passwords of profiles can come from 1Password or Bitwarden.",
+          "type": "boolean",
+          "default": true
         },
         "read_aloud": {
           "description": "Read selected terminal text aloud with the system's voice.",

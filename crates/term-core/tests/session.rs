@@ -302,6 +302,7 @@ mod transports {
             cols: 40,
             rows: 3,
             secrets: Default::default(),
+            later: Default::default(),
         };
         let transport = registry.open("local", &request).expect("open");
         let s = Session::with_transport(

@@ -29,7 +29,14 @@ pub struct OpenRequest {
     /// Secrets the window took from the vault for this connection, by role (`password`,
     /// `passphrase`). Never part of the settings and never printed.
     pub secrets: BTreeMap<String, Zeroizing<String>>,
+    /// Secrets that are asked for only if the connection needs them, by the same roles.
+    pub later: BTreeMap<String, Fetch>,
 }
+
+/// Gets a secret from somewhere that takes a while, such as a password manager. It blocks, so
+/// it is run on a thread of its own.
+pub type Fetch =
+    std::sync::Arc<dyn Fn() -> std::result::Result<Zeroizing<String>, String> + Send + Sync>;
 
 impl std::fmt::Debug for OpenRequest {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -225,6 +232,7 @@ mod tests {
             cols: 80,
             rows: 24,
             secrets: Default::default(),
+            later: Default::default(),
         }
     }
 

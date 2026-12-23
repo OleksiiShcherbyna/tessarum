@@ -23,6 +23,7 @@ mod mac;
 mod models;
 mod notify;
 mod palette;
+mod password_manager;
 mod persist;
 mod ports_panel;
 mod profile_form;

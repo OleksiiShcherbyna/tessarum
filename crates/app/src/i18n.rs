@@ -55,6 +55,36 @@ pub fn current() -> Lang {
 /// `(English, Russian, Ukrainian)`.
 const TABLE: &[(&str, &str, &str)] = &[
     (
+        "Asking the password manager...",
+        "Спрашиваю менеджер паролей...",
+        "Запитую менеджер паролів...",
+    ),
+    (
+        "Using the password from the password manager.",
+        "Использую пароль из менеджера паролей.",
+        "Використовую пароль із менеджера паролів.",
+    ),
+    (
+        "The password manager did not give it",
+        "Менеджер паролей его не отдал",
+        "Менеджер паролів його не віддав",
+    ),
+    (
+        "The stored password was refused.\n",
+        "Сохранённый пароль отклонён.\n",
+        "Збережений пароль відхилено.\n",
+    ),
+    (
+        "Password managers",
+        "Менеджеры паролей",
+        "Менеджери паролів",
+    ),
+    (
+        "A profile can take its password from 1Password (op://...) or Bitwarden (bw:name).",
+        "Профиль может брать пароль из 1Password (op://...) или Bitwarden (bw:имя).",
+        "Профіль може брати пароль із 1Password (op://...) або Bitwarden (bw:назва).",
+    ),
+    (
         "Delete the file `{}`? This cannot be undone.",
         "Удалить файл `{}`? Это нельзя отменить.",
         "Видалити файл `{}`? Це не можна скасувати.",
@@ -1527,7 +1557,7 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("User", "Пользователь", "Користувач"),
     ("Key files", "Файлы ключей", "Файли ключів"),
     (
-        "Vault entry for the password",
+        "Password: vault entry, op:// or bw:",
         "Запись хранилища с паролем",
         "Запис сховища з паролем",
     ),
@@ -1769,7 +1799,7 @@ const TABLE: &[(&str, &str, &str)] = &[
     ),
     ("General", "Основные", "Основні"),
     (
-        "Vault entry for the key passphrase",
+        "Key passphrase: vault entry, op:// or bw:",
         "Запись хранилища для фразы ключа",
         "Запис сховища для фрази ключа",
     ),
@@ -2424,11 +2454,6 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Using the password from the vault.",
         "Берётся пароль из сейфа.",
         "Береться пароль із сейфа.",
-    ),
-    (
-        "The password from the vault was refused.\n",
-        "Пароль из сейфа не принят.\n",
-        "Пароль із сейфа не прийнято.\n",
     ),
     ("{}@{}'s password: ", "Пароль {}@{}: ", "Пароль {}@{}: "),
     (

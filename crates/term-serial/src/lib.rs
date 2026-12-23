@@ -248,6 +248,7 @@ mod tests {
             cols: 80,
             rows: 24,
             secrets: Default::default(),
+            later: Default::default(),
         }
     }
 

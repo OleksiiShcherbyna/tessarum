@@ -11,6 +11,7 @@
 - A failed command offers to explain what went wrong; dangerous kubectl and helm commands in a production context ask first; sessions on production servers can be recorded by themselves.
 - Scrollbars are thinner, come softly when you scroll or point at a list, and fade away.
 - Buttons that sit in a row in the settings have room between them.
+- A profile can take its password or key passphrase from 1Password (`op://vault/item/field`) or Bitwarden (`bw:item`).
 - Agent tabs show the git branch of their folder and the ports their programs listen on.
 - Agent tabs restored at launch go on with their last conversation (Claude Code, Codex, opencode; `resume` in `[agents.<id>]` for others).
 - Session player: recordings play back in a tab (pause, speed, seeking), with a search through all of them and a summary by the model of what was done.

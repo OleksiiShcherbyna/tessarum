@@ -242,6 +242,8 @@ mod openssh {
                 forwards: Vec::new(),
                 password: None,
                 key_passphrase: None,
+                password_later: None,
+                passphrase_later: None,
                 jump: None,
                 after_connect: None,
             };

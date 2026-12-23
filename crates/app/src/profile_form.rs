@@ -188,8 +188,11 @@ impl ProfileForm {
         match self.kind.as_str() {
             "ssh" | "mosh" => k.extend([
                 (Key::Identity, "Key files"),
-                (Key::VaultPassword, "Vault entry for the password"),
-                (Key::VaultPassphrase, "Vault entry for the key passphrase"),
+                (Key::VaultPassword, "Password: vault entry, op:// or bw:"),
+                (
+                    Key::VaultPassphrase,
+                    "Key passphrase: vault entry, op:// or bw:",
+                ),
                 (Key::Jump, "Jump host"),
                 (Key::Forwards, "Port forwards"),
             ]),

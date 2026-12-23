@@ -140,6 +140,7 @@ fn settings_are_checked() {
         cols: 80,
         rows: 24,
         secrets: Default::default(),
+        later: Default::default(),
     };
     assert_eq!(
         target_from(&req("host = \"sw1\"")).expect("ok"),

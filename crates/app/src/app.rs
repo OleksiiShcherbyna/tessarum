@@ -2086,14 +2086,23 @@ impl App {
         if self.vault.is_some() {
             self.vault_used = std::time::Instant::now();
         }
-        if let Some(v) = &self.vault {
-            for (role, entry) in [
-                ("password", &cfg.vault_password),
-                ("passphrase", &cfg.vault_passphrase),
-            ] {
-                if let Some(secret) = entry.as_deref().and_then(|n| v.get(n)) {
-                    secrets.insert(role.to_string(), Zeroizing::new(secret.to_string()));
+        let mut later = std::collections::BTreeMap::new();
+        for (role, entry) in [
+            ("password", &cfg.vault_password),
+            ("passphrase", &cfg.vault_passphrase),
+        ] {
+            let Some(entry) = entry.as_deref() else {
+                continue;
+            };
+            if let Some(reference) = crate::password_manager::reference(entry) {
+                if self.settings.config.features.password_managers {
+                    let session = self.vault.as_ref().and_then(|v| v.get("bw_session"));
+                    let session = session.map(|s| Zeroizing::new(s.to_string()));
+                    let fetch = crate::password_manager::fetch(reference, session);
+                    later.insert(role.to_string(), fetch);
                 }
+            } else if let Some(secret) = self.vault.as_ref().and_then(|v| v.get(entry)) {
+                secrets.insert(role.to_string(), Zeroizing::new(secret.to_string()));
             }
         }
         if let Some(name) = &cfg.tmux {
@@ -2137,6 +2146,7 @@ impl App {
                     cols,
                     rows,
                     secrets,
+                    later,
                 },
             )
             .map_err(|e| e.to_string())?;
@@ -6091,9 +6101,13 @@ impl App {
     }
 
     fn profile_needs_vault(&self, profile: &str) -> bool {
-        self.settings
-            .profile(profile)
-            .is_some_and(|p| p.vault_password.is_some() || p.vault_passphrase.is_some())
+        self.settings.profile(profile).is_some_and(|p| {
+            [&p.vault_password, &p.vault_passphrase]
+                .into_iter()
+                .flatten()
+                // A password manager's entry is not in our vault.
+                .any(|e| crate::password_manager::reference(e).is_none())
+        })
     }
 
     fn vault_exists(&self) -> bool {
