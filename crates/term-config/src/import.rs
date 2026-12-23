@@ -41,7 +41,7 @@ impl Imported {
     }
 }
 
-fn blank() -> Profile {
+pub(crate) fn blank() -> Profile {
     Profile {
         kind: "local".into(),
         program: None,

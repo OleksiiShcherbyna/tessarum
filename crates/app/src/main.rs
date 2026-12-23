@@ -101,16 +101,18 @@ fn mcp_bridge() -> i32 {
     }
 }
 
-/// `tessarum --import config.yaml`: adds the profiles and shortcuts of another terminal's config
-/// to ours. Passwords are never imported.
+/// `tessarum --import <file>`: adds the servers of another program (a config.yaml, a PuTTY
+/// registry export, a MobaXterm sessions file or a CSV table). Passwords are never imported.
 fn import(path: Option<&str>) -> i32 {
     let Some(path) = path else {
-        eprintln!("usage: tessarum --import <config.yaml>");
+        eprintln!(
+            "usage: tessarum --import <config.yaml | putty.reg | sessions.mxtsessions | servers.csv>"
+        );
         return 2;
     };
     let run = || -> Result<(), String> {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-        let imported = term_config::import_yaml(&text).map_err(|e| e.to_string())?;
+        let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+        let imported = term_config::import_file(path, &bytes).map_err(|e| e.to_string())?;
         let paths = term_config::Paths::default_location().map_err(|e| e.to_string())?;
         let loaded = term_config::load(&paths, None);
         let mut config = loaded.settings.config.clone();

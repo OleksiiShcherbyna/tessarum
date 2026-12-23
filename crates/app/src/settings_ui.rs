@@ -258,6 +258,8 @@ pub enum Msg {
     GroupDelete(String),
     /// A new connection of a kind inside a group (group, kind).
     ProfileNewIn(String, String),
+    /// Pick a file of another program and take its servers.
+    ImportServers,
 }
 
 /// Page state that is not part of the config.
@@ -3062,6 +3064,14 @@ fn page_for<'a>(
                 )
                 .placeholder(format!("+ {}", crate::i18n::tr("New")))
                 .width(130),
+                crate::kit::hint(
+                    button(text(crate::i18n::tr("Import...")).size(13))
+                        .padding([8, 14])
+                        .style(kit::secondary)
+                        .on_press(Msg::ImportServers),
+                    "PuTTY (.reg), MobaXterm (.mxtsessions), CSV or config.yaml",
+                    None,
+                ),
             ]
             .spacing(10)
             .align_y(iced::Center);

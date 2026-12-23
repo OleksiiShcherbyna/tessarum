@@ -324,6 +324,8 @@ enum Msg {
     Sftp(PaneId, sftp_panel::Msg),
     /// The copy of a server file is ready to be edited.
     SftpEditReady(PaneId, Result<EditCopy, String>),
+    /// The file of another program to take servers from.
+    ImportPicked(Option<PathBuf>),
     /// How a delete, rename, new folder or permission change ended.
     SftpChanged(PaneId, String, Result<String, String>),
     /// The copy of the file at this path was saved.
@@ -3367,6 +3369,8 @@ impl App {
                         .map_err(|e| e.to_string())
                 });
             }
+            Msg::ImportPicked(None) => {}
+            Msg::ImportPicked(Some(path)) => self.notice = Some(self.import_from(&path)),
             Msg::Dropped(path) => return self.sftp_upload(path),
             Msg::OpenSettings => self.open_settings(),
             Msg::SettingsTabPress => self.settings_active = true,
@@ -3744,20 +3748,7 @@ impl App {
                 );
             }
             Act::Imported(Some(path)) => {
-                let done = std::fs::read_to_string(&path)
-                    .map_err(|e| e.to_string())
-                    .and_then(|t| term_config::import_yaml(&t).map_err(|e| e.to_string()))
-                    .map(|imported| imported.merge_into(&mut self.settings.config));
-                let text = match done {
-                    Ok((profiles, keys)) => {
-                        self.save_config();
-                        crate::i18n::trf(
-                            "Imported profiles: {}, shortcuts: {}.",
-                            &[&profiles.to_string(), &keys.to_string()],
-                        )
-                    }
-                    Err(why) => crate::i18n::trf("Cannot import: {}", &[&why]),
-                };
+                let text = self.import_from(&path);
                 if let Some(w) = &mut self.welcome {
                     *w = text;
                 }
@@ -3767,6 +3758,35 @@ impl App {
         Task::none()
     }
 
+    /// Adds the servers of a file from another program, and says how it went.
+    fn import_from(&mut self, path: &std::path::Path) -> String {
+        let done = std::fs::read(path)
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| {
+                term_config::import_file(&path.to_string_lossy(), &bytes).map_err(|e| e.to_string())
+            });
+        match done {
+            Ok(imported) => {
+                let (profiles, keys) = imported.merge_into(&mut self.settings.config);
+                self.save_config();
+                let mut text = crate::i18n::trf(
+                    "Imported profiles: {}, shortcuts: {}.",
+                    &[&profiles.to_string(), &keys.to_string()],
+                );
+                // The first few of what was left out; the rest are counted.
+                for note in imported.notes.iter().take(4) {
+                    text.push('\n');
+                    text.push_str(note);
+                }
+                if imported.notes.len() > 4 {
+                    text.push_str(&format!("\n+{}", imported.notes.len() - 4));
+                }
+                text
+            }
+            Err(why) => crate::i18n::trf("Cannot import: {}", &[&why]),
+        }
+    }
+
     /// The buttons that look for a newer version and install it.
     fn on_update_message(&mut self, m: &settings_ui::Msg) -> Option<Task<Msg>> {
         match m {
@@ -3774,6 +3794,15 @@ impl App {
                 self.update_state = settings_ui::Update::Checking;
                 Some(check_for_update(false))
             }
+            settings_ui::Msg::ImportServers => Some(Task::perform(
+                async {
+                    rfd::AsyncFileDialog::new()
+                        .pick_file()
+                        .await
+                        .map(|f| f.path().to_path_buf())
+                },
+                Msg::ImportPicked,
+            )),
             settings_ui::Msg::SyncNow(send) => {
                 self.sync_settings(*send);
                 Some(Task::none())

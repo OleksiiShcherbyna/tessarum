@@ -9,6 +9,7 @@ mod config;
 pub mod containers;
 mod error;
 mod import;
+mod import_other;
 mod paths;
 pub mod prompts;
 mod scheme;
@@ -30,6 +31,7 @@ pub use config::{
 };
 pub use error::{Error, Result};
 pub use import::{Imported, from_yaml as import_yaml};
+pub use import_other::from_file as import_file;
 pub use paths::Paths;
 pub use scheme::{
     Scheme, builtin_schemes, import_alacritty, import_iterm, import_windows_terminal,

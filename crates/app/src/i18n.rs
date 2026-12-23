@@ -54,6 +54,12 @@ pub fn current() -> Lang {
 
 /// `(English, Russian, Ukrainian)`.
 const TABLE: &[(&str, &str, &str)] = &[
+    ("Import...", "Импорт...", "Імпорт..."),
+    (
+        "PuTTY (.reg), MobaXterm (.mxtsessions), CSV or config.yaml",
+        "PuTTY (.reg), MobaXterm (.mxtsessions), CSV или config.yaml",
+        "PuTTY (.reg), MobaXterm (.mxtsessions), CSV або config.yaml",
+    ),
     ("{} left", "осталось {}", "лишилося {}"),
     ("Waiting: {}", "Ждут: {}", "Чекають: {}"),
     (

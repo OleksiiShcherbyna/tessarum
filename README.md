@@ -252,7 +252,7 @@ Point **Settings → Application** at a folder that Dropbox, iCloud Drive or Syn
 
 For AI help, sign in to [Claude Code](https://claude.com/claude-code) or Codex (`codex login`), or add an API key in **Settings → AI agents**.
 
-Coming from another terminal? `tessarum --import path/to/config.yaml` brings your profiles and shortcuts.
+Coming from another terminal? **Settings → Profiles → Import** (or `tessarum --import <file>`) takes a PuTTY registry export (`.reg`), a MobaXterm sessions file (`.mxtsessions`), a CSV table with columns such as `name,host,user,port,group,key,jump`, or a `config.yaml` with profiles and shortcuts. Passwords are never imported.
 
 **Updates.** From version 0.2.2 the app says when a new version is out and installs it when you click (**Settings → Application**). It accepts only releases signed with the project's key. The check at start asks GitHub and can be turned off.
 

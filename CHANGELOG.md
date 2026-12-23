@@ -11,6 +11,7 @@
 - A failed command offers to explain what went wrong; dangerous kubectl and helm commands in a production context ask first; sessions on production servers can be recorded by themselves.
 - Scrollbars are thinner, come softly when you scroll or point at a list, and fade away.
 - Buttons that sit in a row in the settings have room between them.
+- Import servers from PuTTY (registry export), MobaXterm (sessions file) and CSV: Settings, Profiles, Import.
 - File transfers wait in a queue instead of running over each other, and show their speed and the time left.
 - Files on the server can be edited in your editor (each save is sent back), renamed and given other permissions from the file panel.
 - Option-click (Alt-click) moves the cursor in the line you are typing.
