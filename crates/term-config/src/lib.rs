@@ -9,6 +9,7 @@ mod config;
 pub mod containers;
 mod error;
 mod import;
+mod import_ansible;
 mod import_cloud;
 mod import_other;
 mod paths;

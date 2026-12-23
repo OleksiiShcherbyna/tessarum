@@ -42,6 +42,8 @@ pub fn from_file(name: &str, bytes: &[u8]) -> Result<Imported> {
         Ok(from_moba(&text))
     } else if ending == "csv" {
         from_csv(&text)
+    } else if let Some(found) = crate::import_ansible::from_inventory(name, &text) {
+        Ok(found)
     } else {
         from_yaml(&text)
     }

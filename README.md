@@ -264,9 +264,9 @@ Point **Settings → Application** at a folder that Dropbox, iCloud Drive or Syn
 
 For AI help, sign in to [Claude Code](https://claude.com/claude-code) or Codex (`codex login`), or add an API key in **Settings → AI agents**.
 
-Coming from another terminal? **Settings → Profiles → Import** (or `tessarum --import <file>`) takes a PuTTY registry export (`.reg`), a MobaXterm sessions file (`.mxtsessions`), a CSV table with columns such as `name,host,user,port,group,key,jump`, or a `config.yaml` with profiles and shortcuts. Passwords are never imported.
+Coming from another terminal? **Settings → Profiles → Import** (or `tessarum --import <file>`) takes a PuTTY registry export (`.reg`), a MobaXterm sessions file (`.mxtsessions`), a CSV table with columns such as `name,host,user,port,group,key,jump`, an Ansible inventory (INI or YAML), or a `config.yaml` with profiles and shortcuts. Passwords are never imported.
 
-Machines in a cloud come from **Settings → Profiles → From a cloud**: AWS, Azure or Google Cloud, through their own command line tools (`aws`, `az`, `gcloud`) with the account and region they are set up for. **AWS (Session Manager)** makes tabs that run `aws ssm start-session`, which needs no open SSH port, only the Session Manager plugin.
+Machines in a cloud come from **Settings → Profiles → From a cloud**: AWS, Azure, Google Cloud or a Tailscale network, through their own command line tools (`aws`, `az`, `gcloud`, `tailscale`) with the account and region they are set up for. **AWS (Session Manager)** makes tabs that run `aws ssm start-session`, which needs no open SSH port, only the Session Manager plugin.
 
 **Updates.** From version 0.2.2 the app says when a new version is out and installs it when you click (**Settings → Application**). It accepts only releases signed with the project's key. The check at start asks GitHub and can be turned off.
 

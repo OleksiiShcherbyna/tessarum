@@ -18,11 +18,19 @@ pub enum Cloud {
     Azure,
     /// Google Compute Engine.
     Google,
+    /// The machines of a Tailscale network.
+    Tailscale,
 }
 
 impl Cloud {
     /// All of them, in the order they are offered.
-    pub const ALL: [Cloud; 4] = [Cloud::Aws, Cloud::AwsSession, Cloud::Azure, Cloud::Google];
+    pub const ALL: [Cloud; 5] = [
+        Cloud::Aws,
+        Cloud::AwsSession,
+        Cloud::Azure,
+        Cloud::Google,
+        Cloud::Tailscale,
+    ];
 
     /// The name shown.
     pub fn name(self) -> &'static str {
@@ -31,6 +39,7 @@ impl Cloud {
             Cloud::AwsSession => "AWS (Session Manager)",
             Cloud::Azure => "Azure",
             Cloud::Google => "Google Cloud",
+            Cloud::Tailscale => "Tailscale",
         }
     }
 
@@ -42,6 +51,7 @@ impl Cloud {
             }
             Cloud::Azure => ("az", &["vm", "list", "-d", "--output", "json"]),
             Cloud::Google => ("gcloud", &["compute", "instances", "list", "--format=json"]),
+            Cloud::Tailscale => ("tailscale", &["status", "--json"]),
         }
     }
 }
@@ -154,6 +164,36 @@ pub fn from_cloud(cloud: Cloud, json: &str, tool: &str, path: &str) -> Result<Im
                 add(&mut out, name, p);
             }
         }
+        Cloud::Tailscale => {
+            let peers = doc.get("Peer").and_then(Value::as_object);
+            for machine in peers.into_iter().flat_map(|p| p.values()) {
+                let system = str_at(machine, "/OS");
+                if system == "windows" {
+                    windows += 1;
+                    continue;
+                }
+                // Telephones and televisions take no SSH.
+                if matches!(system, "iOS" | "android" | "tvOS") {
+                    continue;
+                }
+                let full = str_at(machine, "/DNSName").trim_end_matches('.');
+                let address = [full, str_at(machine, "/TailscaleIPs/0")]
+                    .into_iter()
+                    .find(|a| !a.is_empty());
+                let name = full.split('.').next().unwrap_or_default();
+                let name = if name.is_empty() {
+                    str_at(machine, "/HostName")
+                } else {
+                    name
+                };
+                let (false, Some(address)) = (name.is_empty(), address) else {
+                    continue;
+                };
+                let mut p = server(address, "", None);
+                p.group = Some("Tailscale".into());
+                add(&mut out, name, p);
+            }
+        }
     }
     if windows > 0 {
         out.notes
@@ -203,6 +243,18 @@ mod tests {
             ]
         );
         assert_eq!(web.env["PATH"], "/x");
+    }
+
+    #[test]
+    fn tailscale_machines_by_their_names() {
+        let json = r#"{"Self":{"DNSName":"me.tail.ts.net."},"Peer":{
+            "a":{"DNSName":"web.tail.ts.net.","OS":"linux","TailscaleIPs":["100.1.1.1"]},
+            "b":{"HostName":"nas","OS":"linux","TailscaleIPs":["100.1.1.2"]},
+            "c":{"DNSName":"phone.tail.ts.net.","OS":"iOS"}}}"#;
+        let got = from_cloud(Cloud::Tailscale, json, "tailscale", "").expect("read");
+        assert_eq!(got.profiles.len(), 2);
+        assert_eq!(got.profiles["web"].host.as_deref(), Some("web.tail.ts.net"));
+        assert_eq!(got.profiles["nas"].host.as_deref(), Some("100.1.1.2"));
     }
 
     #[test]

@@ -3071,7 +3071,7 @@ fn page_for<'a>(
                         .padding([8, 14])
                         .style(kit::secondary)
                         .on_press(Msg::ImportServers),
-                    "PuTTY (.reg), MobaXterm (.mxtsessions), CSV or config.yaml",
+                    "PuTTY (.reg), MobaXterm (.mxtsessions), CSV, Ansible inventory or config.yaml",
                     None,
                 ),
                 pick_list(

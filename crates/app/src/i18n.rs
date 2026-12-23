@@ -69,9 +69,9 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("`{}` did not answer", "«{}» не ответил", "«{}» не відповів"),
     ("Import...", "Импорт...", "Імпорт..."),
     (
-        "PuTTY (.reg), MobaXterm (.mxtsessions), CSV or config.yaml",
-        "PuTTY (.reg), MobaXterm (.mxtsessions), CSV или config.yaml",
-        "PuTTY (.reg), MobaXterm (.mxtsessions), CSV або config.yaml",
+        "PuTTY (.reg), MobaXterm (.mxtsessions), CSV, Ansible inventory or config.yaml",
+        "PuTTY (.reg), MobaXterm (.mxtsessions), CSV, инвентарь Ansible или config.yaml",
+        "PuTTY (.reg), MobaXterm (.mxtsessions), CSV, інвентар Ansible або config.yaml",
     ),
     ("{} left", "осталось {}", "лишилося {}"),
     ("Waiting: {}", "Ждут: {}", "Чекають: {}"),

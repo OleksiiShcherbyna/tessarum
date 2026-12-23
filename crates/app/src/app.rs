@@ -221,6 +221,13 @@ async fn list_cloud(cloud: term_config::Cloud) -> Result<term_config::Imported, 
         path = std::env::join_paths(folders).unwrap_or(path);
     }
     let tool = term_config::find_program(program, Some(&path))
+        // The Mac application of Tailscale carries its tool inside itself.
+        .or_else(|| {
+            let inside = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
+            (program == "tailscale")
+                .then(|| term_config::find_program(inside, None))
+                .flatten()
+        })
         .ok_or_else(|| crate::i18n::trf("`{}` is not installed", &[program]))?;
     let mut command = tokio::process::Command::new(&tool);
     command
