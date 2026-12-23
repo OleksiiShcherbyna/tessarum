@@ -12,6 +12,14 @@
       },
       "default": {}
     },
+    "ai_chat": {
+      "description": "Who answers in the AI chat.",
+      "$ref": "#/$defs/AiChat",
+      "default": {
+        "model": "",
+        "provider": "auto"
+      }
+    },
     "appearance": {
       "description": "Look and fonts.",
       "$ref": "#/$defs/Appearance",
@@ -263,6 +271,23 @@
           "items": {
             "type": "string"
           }
+        }
+      },
+      "additionalProperties": false
+    },
+    "AiChat": {
+      "description": "Who answers in the AI chat.",
+      "type": "object",
+      "properties": {
+        "model": {
+          "description": "Model name. Empty: the program's or provider's own choice.",
+          "type": "string",
+          "default": ""
+        },
+        "provider": {
+          "description": "`auto` (whoever answers the other questions), `claude`, `codex`, `anthropic`, `openai`\nor `openrouter`.",
+          "type": "string",
+          "default": "auto"
         }
       },
       "additionalProperties": false

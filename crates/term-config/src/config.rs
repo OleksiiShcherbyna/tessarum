@@ -428,11 +428,34 @@ pub struct Config {
     /// Which model answers "Ask AI" in the command palette.
     #[serde(default)]
     pub ask_ai: AskAi,
+    /// Who answers in the AI chat.
+    #[serde(default)]
+    pub ai_chat: AiChat,
     /// A folder that a file-sync service keeps in step between your machines. "Sync: send" and
     /// "Sync: get" in the palette copy the settings, schemes and the (encrypted) vault there and
     /// back. Empty: off.
     #[serde(default)]
     pub sync_folder: Option<String>,
+}
+
+/// Who answers in the AI chat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct AiChat {
+    /// `auto` (whoever answers the other questions), `claude`, `codex`, `anthropic`, `openai`
+    /// or `openrouter`.
+    pub provider: String,
+    /// Model name. Empty: the program's or provider's own choice.
+    pub model: String,
+}
+
+impl Default for AiChat {
+    fn default() -> Self {
+        Self {
+            provider: "auto".into(),
+            model: String::new(),
+        }
+    }
 }
 
 /// The model behind "Ask AI".
@@ -499,6 +522,7 @@ impl Default for Features {
 impl Features {
     /// The ids of the switches, in the order the settings list them.
     pub const IDS: [&'static str; 9] = [
+        "chat",
         "confirm_close",
         "keep_scrollback",
         "auto_sudo",
@@ -507,7 +531,6 @@ impl Features {
         "backups",
         "mcp",
         "read_aloud",
-        "chat",
     ];
 
     /// Whether the feature with this id is on. An unknown id is off.
@@ -706,6 +729,7 @@ impl Default for Config {
             agents: BTreeMap::new(),
             features: Features::default(),
             ask_ai: AskAi::default(),
+            ai_chat: AiChat::default(),
             sync_folder: None,
         }
     }

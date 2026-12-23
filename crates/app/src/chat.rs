@@ -38,6 +38,29 @@ impl Backend {
         }
     }
 
+    /// The name in the settings file.
+    pub fn id(self) -> &'static str {
+        match self {
+            Backend::Claude => "claude",
+            Backend::Codex => "codex",
+            Backend::Anthropic => "anthropic",
+            Backend::OpenAi => "openai",
+            Backend::OpenRouter => "openrouter",
+        }
+    }
+
+    pub const ALL: [Backend; 5] = [
+        Backend::Claude,
+        Backend::Codex,
+        Backend::Anthropic,
+        Backend::OpenAi,
+        Backend::OpenRouter,
+    ];
+
+    pub fn from_id(id: &str) -> Option<Backend> {
+        Backend::ALL.into_iter().find(|b| b.id() == id)
+    }
+
     /// The models offered. The first leaves the choice to the program or provider.
     pub fn models(self) -> &'static [&'static str] {
         match self {
@@ -66,7 +89,20 @@ impl std::fmt::Display for Backend {
     }
 }
 
-const DEFAULT: &str = "default";
+pub const DEFAULT: &str = "default";
+
+/// Who answers, as chosen in the settings: somebody, or whoever answers the other questions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Choice(pub Option<Backend>);
+
+impl std::fmt::Display for Choice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            Some(b) => b.fmt(f),
+            None => f.write_str(crate::i18n::tr("Automatic")),
+        }
+    }
+}
 
 /// One message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,6 +170,25 @@ impl Chat {
             self.model = None;
         }
         self.backends = backends;
+    }
+
+    /// Takes the choice written in the settings. Who cannot answer on this computer is passed
+    /// over, and so is a model the one who answers does not have.
+    pub fn prefer(&mut self, provider: &str, model: &str) {
+        if let Some(b) = Backend::from_id(provider)
+            && self.backends.contains(&b)
+        {
+            self.backend = Some(b);
+        }
+        self.model = self
+            .backend
+            .and_then(|b| b.models().iter().copied().find(|m| *m == model));
+    }
+
+    /// What to write in the settings for the choice made in the panel.
+    pub fn choice(&self) -> Option<(&'static str, &'static str)> {
+        let model = self.model.filter(|m| *m != DEFAULT).unwrap_or_default();
+        Some((self.backend?.id(), model))
     }
 
     /// How much of a window this wide the panel takes.
@@ -469,6 +524,16 @@ mod tests {
         c.update(Msg::Clear);
         c.update(Msg::Answer(1, Ok("old".into())));
         assert!(c.turns.is_empty());
+    }
+
+    #[test]
+    fn the_choice_is_taken_from_the_settings_and_given_back_to_them() {
+        let mut c = ready();
+        c.prefer("anthropic", "claude-opus-5-6");
+        assert_eq!(c.choice(), Some(("anthropic", "claude-opus-5-6")));
+        // Codex is not on this computer: the choice stays, a model it lacks is dropped.
+        c.prefer("codex", "opus");
+        assert_eq!(c.choice(), Some(("anthropic", "")));
     }
 
     #[test]

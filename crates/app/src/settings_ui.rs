@@ -231,6 +231,8 @@ pub enum Msg {
     HotkeyReset(String),
     AskProvider(String),
     AskModel(String),
+    ChatProvider(crate::chat::Choice),
+    ChatModel(&'static str),
     /// Open one of the project's web pages in the browser.
     OpenUrl(String),
     /// Typing the name of a new group.
@@ -432,6 +434,18 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         }
         Msg::AskProvider(p) => config.ask_ai.provider = p.clone(),
         Msg::AskModel(m) => config.ask_ai.model = m.clone(),
+        Msg::ChatProvider(choice) => {
+            config.ai_chat.provider = choice.0.map_or("auto", |b| b.id()).to_string();
+            // A model of somebody else would not be known to this one.
+            config.ai_chat.model.clear();
+        }
+        Msg::ChatModel(m) => {
+            config.ai_chat.model = if *m == crate::chat::DEFAULT {
+                String::new()
+            } else {
+                (*m).to_string()
+            };
+        }
         Msg::GroupAdd => {}
         Msg::GroupDelete(name) => {
             config.groups.retain(|g| g != name);
@@ -793,6 +807,11 @@ fn shown_autolock(minutes: u32) -> String {
 /// `[features]`. What is always there is not listed: there is nothing to turn on.
 const CATALOG: [(&str, &str, &str); 9] = [
     (
+        "AI chat",
+        "A panel on the right, opened by the button beside the settings. Only what you write in it is sent.",
+        "chat",
+    ),
+    (
         "Server load",
         "Load, CPU, memory and disk of the SSH server in the status bar. Linux servers only.",
         "server_load",
@@ -831,11 +850,6 @@ const CATALOG: [(&str, &str, &str); 9] = [
         "Read aloud",
         "A Read button by selected text, and a palette command, speak it with the system's voice. Nothing leaves the computer.",
         "read_aloud",
-    ),
-    (
-        "AI chat",
-        "A panel on the right, opened by the button beside the settings. Only what you write in it is sent.",
-        "chat",
     ),
 ];
 
@@ -901,6 +915,37 @@ fn shell_colors(fg: Color) -> crate::tokens::Tokens {
         DAYLIGHT.surface_0
     };
     Tokens::for_background(page)
+}
+
+/// Under the switch of the AI chat: who answers there, and with which model.
+fn chat_options<'a>(col: Column<'a, Msg>, config: &Config, fg: Color) -> Column<'a, Msg> {
+    use crate::chat::{Backend, Choice, DEFAULT};
+    let chosen = Backend::from_id(&config.ai_chat.provider);
+    let mut everybody = vec![Choice(None)];
+    everybody.extend(Backend::ALL.map(|b| Choice(Some(b))));
+    let col = col.push(setting(
+        fg,
+        crate::i18n::tr("Who answers in the chat"),
+        crate::i18n::tr(
+            "Automatic is whoever answers the other questions. One that is not on this computer is passed over.",
+        ),
+        pick_list(everybody, Some(Choice(chosen)), Msg::ChatProvider).text_size(13),
+    ));
+    let Some(backend) = chosen else {
+        return col;
+    };
+    let model = backend
+        .models()
+        .iter()
+        .copied()
+        .find(|m| *m == config.ai_chat.model)
+        .unwrap_or(DEFAULT);
+    col.push(setting(
+        fg,
+        crate::i18n::tr("Chat model"),
+        crate::i18n::tr("default leaves the choice to the program or provider."),
+        pick_list(backend.models(), Some(model), Msg::ChatModel).text_size(13),
+    ))
 }
 
 /// Two parts of a row: side by side, or one under the other in a narrow window.
@@ -2503,6 +2548,9 @@ fn page_for<'a>(
                     crate::i18n::tr(hint),
                     toggler(config.features.get(id)).on_toggle(move |on| Msg::Feature(id, on)),
                 ));
+                if id == "chat" && config.features.chat {
+                    col = chat_options(col, config, fg);
+                }
             }
             col = col.push(group("Third-party plugins")).push(
                 text(crate::i18n::tr(

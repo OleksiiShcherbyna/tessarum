@@ -1399,6 +1399,8 @@ impl App {
             Who::Key { .. } => Backend::OpenRouter,
         });
         self.chat.offer(backends, usual);
+        let chosen = &self.settings.config.ai_chat;
+        self.chat.prefer(&chosen.provider, &chosen.model);
         self.chat.open = true;
         self.chat.focused = true;
         iced::widget::operation::focus(crate::chat::input_id())
@@ -1419,7 +1421,15 @@ impl App {
 
     fn on_chat(&mut self, msg: crate::chat::Msg) -> Task<Msg> {
         use crate::chat::Action;
-        match self.chat.update(msg) {
+        // A choice made in the panel is the one it opens with next time.
+        let picked = matches!(msg, crate::chat::Msg::Pick(_) | crate::chat::Msg::Model(_));
+        let action = self.chat.update(msg);
+        if picked && let Some((provider, model)) = self.chat.choice() {
+            let kept = &mut self.settings.config.ai_chat;
+            (kept.provider, kept.model) = (provider.into(), model.into());
+            self.save_config();
+        }
+        match action {
             Some(Action::Ask {
                 backend,
                 model,
