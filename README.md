@@ -78,6 +78,12 @@ Text leaves your computer only when you ask, with passwords, keys and tokens in 
 </tr>
 </table>
 
+**A chat beside the terminal** <code>next</code>. A panel on the right with Claude Code, Codex or a provider whose key you stored, and the model you pick. Only what you type there is sent.
+
+<p align="center">
+  <img src="assets/readme/chat.png" width="920" alt="The AI chat panel beside the terminal">
+</p>
+
 ## Agents that tell you when they need you
 
 Claude Code, Codex, Gemini CLI and others open in a tab with one click. A ring means the assistant is working, a **yellow dot** that it waits for your answer, a **green one** that it is done. `Shift+Enter` starts a new line, so long messages are easy to write.
@@ -161,6 +167,10 @@ A program on the server can open its window on your screen. Turn it on in the SS
 
 </details>
 
+<p align="center">
+  <img src="assets/readme/files.png" width="920" alt="The file panel: edit, rename and set permissions on the server">
+</p>
+
 ## Find it, run it
 
 **Search every tab at once.** Which window printed that error? Open the command palette, choose **Find in all tabs**, click the line, and you are there.
@@ -171,12 +181,14 @@ A program on the server can open its window on your screen. Turn it on in the SS
 
 **Commands by category** <code>next</code>. Kubernetes, Docker, Linux, Ansible, AWS, Azure, Google Cloud and Git, each with ready commands that only look and change nothing. Add your own categories, rename or remove any of them, change any command.
 
-**A chat beside the terminal** <code>next</code>. A panel on the right with Claude Code, Codex or a provider whose key you stored, and the model you pick. Only what you type there is sent.
-
 **Save the commands you keep retyping.** Run them with a click. Write `{?name}` where something changes, and Tessarum asks for it first and shows what will be typed.
 
 <p align="center">
   <img src="assets/readme/blanks.png" width="520" alt="A saved command asking for the number of lines and the container">
+</p>
+
+<p align="center">
+  <img src="assets/readme/commands.png" width="920" alt="The commands menu by category">
 </p>
 
 ## Keys worth knowing

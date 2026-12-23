@@ -358,3 +358,78 @@ fn a_press_outside_the_commands_menu_closes_it() {
         "{said:?}"
     );
 }
+
+/// Writes demonstration text into a pane's picture, after the window has settled. A line that
+/// starts with `$ ` is a prompt and its command.
+fn write_in(app: &mut App, pane: PaneId, lines: &[&str]) {
+    let rgb = |r, g, b| term_core::Rgb { r, g, b };
+    let (plain, green, blue) = (rgb(205, 214, 228), rgb(126, 211, 140), rgb(98, 172, 255));
+    let Some(p) = app.panes.get_mut(&pane) else {
+        return;
+    };
+    let snap = &mut p.snapshot;
+    let mut cell = term_core::Cell {
+        ch: ' ',
+        fg: plain,
+        bg: snap.background,
+        attrs: term_core::Attrs::default(),
+    };
+    snap.cells = vec![cell; snap.cols * snap.rows];
+    let prompt = "deploy@web-01:~$ ";
+    for (row, line) in lines.iter().take(snap.rows).enumerate() {
+        let command = line.strip_prefix("$ ");
+        let text = command.map_or_else(|| (*line).to_string(), |c| format!("{prompt}{c}"));
+        for (col, ch) in text.chars().take(snap.cols).enumerate() {
+            cell.ch = ch;
+            cell.fg = match command {
+                Some(_) if col < prompt.find(':').unwrap_or(0) => green,
+                Some(_) if col < prompt.len() - 2 => blue,
+                _ => plain,
+            };
+            snap.cells[row * snap.cols + col] = cell;
+        }
+    }
+    if let Some(cursor) = snap.cursor.as_mut() {
+        cursor.row = lines.len().saturating_sub(1).min(snap.rows - 1);
+        cursor.col = (lines.last().map_or(0, |l| l.len()) + prompt.len() - 2).min(snap.cols - 1);
+    }
+}
+
+/// The pictures of the README that show one window: run by hand, with a HOME that holds
+/// nothing of yours, so that no server of your own gets into them.
+#[test]
+#[ignore = "writes files; run by hand"]
+fn pictures_for_the_readme() {
+    let Some(out) = std::env::var_os("README_OUT") else {
+        return;
+    };
+    let out = std::path::PathBuf::from(out);
+    let terminal = [
+        "$ systemctl is-active nginx",
+        "active",
+        "$ df -h /",
+        "Filesystem      Size  Used Avail Use% Mounted on",
+        "/dev/vda1        80G   61G   16G  80% /",
+        "$ ",
+    ];
+    let wanted = ["chat", "commands-menu", "sftp-files", "settings"];
+    for (scene, set) in scenes() {
+        if !wanted.contains(&scene) {
+            continue;
+        }
+        let (mut app, pane) = fresh(Size::new(1280.0, 800.0));
+        crate::i18n::set(crate::i18n::Lang::En);
+        set(&mut app, pane);
+        settle(&mut app);
+        write_in(&mut app, pane, &terminal);
+        shoot(&app, &out.join(scene));
+    }
+    let (mut app, _) = fresh(Size::new(1000.0, 640.0));
+    crate::i18n::set(crate::i18n::Lang::En);
+    app.open_settings();
+    if let Some(page) = app.settings_page.as_mut() {
+        page.section = settings_ui::Section::ColorScheme;
+    }
+    settle(&mut app);
+    shoot(&app, &out.join("color-schemes"));
+}
