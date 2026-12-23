@@ -9528,7 +9528,7 @@ fn unlock_dialog(u: &Unlock) -> Element<'_, Msg> {
 /// The text of a dialog's preview: scrolls, and leaves room for the buttons under it.
 fn preview<'a>(shown: String, window: Size, taken: f32) -> Element<'a, Msg> {
     container(
-        iced::widget::scrollable(
+        crate::tokens::vscroll(
             container(text(shown).font(Font::MONOSPACE).size(13))
                 .padding(8)
                 .width(Fill),

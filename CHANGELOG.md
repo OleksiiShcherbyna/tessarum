@@ -9,6 +9,7 @@
 - Fixed: Claude Code started by the app still had the connectors of your account as tools; they are now switched off.
 - The Commands menu has a search, and on a server shows first the categories it has programs for.
 - A failed command offers to explain what went wrong; dangerous kubectl and helm commands in a production context ask first; sessions on production servers can be recorded by themselves.
+- Scrollbars are thinner, come softly when you scroll or point at a list, and fade away.
 - AI chat in a panel on the right (the button beside the settings, or "AI chat" in the command palette). Pick who answers, a signed-in Claude Code or Codex or a provider whose API key you stored, and the model. Only what you type there is sent; a command in an answer can be copied or typed at your prompt, never run by itself.
 - The menu of quick commands is as wide as what is in it, and a long list goes in two columns.
 - Resting the pointer on a button with only a picture now says what it is: the buttons above a pane (with a line on what each does), the tab bar, search, the list of servers and the delete buttons.

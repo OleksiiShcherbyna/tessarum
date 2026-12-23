@@ -310,20 +310,7 @@ pub fn contrast(a: Color, b: Color) -> f32 {
     ratio(a, b)
 }
 
-/// A vertical scroll area whose bar keeps its distance from the content, so nothing runs under
-/// it.
-pub fn vscroll<'a, M: 'a>(
-    content: impl Into<iced::Element<'a, M>>,
-) -> iced::widget::Scrollable<'a, M> {
-    use iced::widget::scrollable::{Direction, Scrollbar};
-    iced::widget::scrollable(content).direction(Direction::Vertical(
-        Scrollbar::new()
-            .width(6)
-            .scroller_width(6)
-            .margin(2)
-            .spacing(10),
-    ))
-}
+pub use crate::fade_scroll::vscroll;
 
 #[cfg(test)]
 mod tests {

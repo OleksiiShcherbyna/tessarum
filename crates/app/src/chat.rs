@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use iced::widget::{Column, column, container, rich_text, row, scrollable, text};
+use iced::widget::{Column, column, container, rich_text, row, text};
 use iced::{Background, Border, Color, Element, Fill, Font, Length, Theme};
 use term_ui::workspace::PaneId;
 
@@ -536,7 +536,7 @@ impl Chat {
         let body = column![
             head,
             choice,
-            scrollable(container(talk).padding(iced::Padding::ZERO.right(10)))
+            crate::tokens::vscroll(container(talk).padding(iced::Padding::ZERO.right(4)))
                 .anchor_bottom()
                 .height(Fill),
             from_terminal,

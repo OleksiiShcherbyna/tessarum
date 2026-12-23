@@ -9,6 +9,7 @@ mod anim;
 mod answer;
 mod app;
 mod chat;
+mod fade_scroll;
 mod fonts;
 mod gallery;
 mod guard;

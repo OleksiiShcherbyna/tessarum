@@ -2,7 +2,7 @@
 //! bullets and code blocks, with commands coloured like a shell would show them.
 
 use iced::widget::text::Span;
-use iced::widget::{button, column, container, rich_text, row, scrollable, span, text, text_input};
+use iced::widget::{button, column, container, rich_text, row, span, text, text_input};
 use iced::{Background, Border, Color, Element, Fill, Font, Length, Theme};
 use term_ui::workspace::PaneId;
 
@@ -308,7 +308,8 @@ pub fn view<'a, M: Clone + 'a>(
             }
         }
     }
-    let mut card_column = column![head, scrollable(body).height(Length::Shrink)].spacing(10);
+    let mut card_column =
+        column![head, crate::tokens::vscroll(body).height(Length::Shrink)].spacing(10);
     if matches!(card.body, Some(Ok(_))) {
         // One button until it is wanted: an open field would take the keys from the terminal.
         card_column = card_column.push(match follow {
