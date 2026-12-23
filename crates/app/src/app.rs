@@ -1766,6 +1766,7 @@ impl App {
         self.load.remove(&pane);
         self.progress.remove(&pane);
         self.alerts.remove(&pane);
+        self.told.remove(&pane);
         self.agent_working.remove(&pane);
         self.agent_stopped.remove(&pane);
         self.reconnects.remove(&pane);
