@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Starts the real program on a virtual display, types into it and checks what the shell did.
+set -u
+app=$1; out=$2; work=/tmp/gui
+mkdir -p "$out" "$work"; fail=0
+export DISPLAY=:9 SHELL=/bin/bash
+Xvfb :9 -screen 0 1280x800x24 >/dev/null 2>&1 & sleep 2
+openbox >/dev/null 2>&1 & sleep 2
+"$app" >"$out/app.log" 2>&1 & pid=$!
+sleep 12
+xdotool search --sync --name '^Tessarum$' windowactivate --sync
+shot() { sleep 1; import -window root "$out/$1.png"; }
+keys() { xdotool key --delay 80 "$@"; sleep 1; }
+line() { xdotool type --delay 60 "$1"; xdotool key Return; sleep 2; }
+check() { if [ -f "$work/$1" ]; then echo "ok: $2"; else echo "FAILED: $2"; fail=1; fi; }
+line "echo 1 > $work/typed"; check typed "typing reaches the shell"; shot 1-typed
+keys ctrl+shift+t; sleep 2; line "echo 1 > $work/tab"; check tab "a new tab takes input"; shot 2-tab
+keys ctrl+shift+d; sleep 2; line "echo 1 > $work/split"; check split "a split pane takes input"; shot 3-split
+line "sleep 60"
+setxkbmap ru,us; keys ctrl+54; setxkbmap us
+line "echo 1 > $work/interrupt"; check interrupt "Ctrl+C in the Russian layout"; shot 4-interrupt
+printf 'echo 1 > %s/pasted' "$work" | xclip -selection clipboard -i >/dev/null 2>&1
+keys ctrl+shift+v; keys Return; check pasted "paste"; shot 5-paste
+keys ctrl+shift+p; shot 6-palette; keys Escape
+kill -0 $pid 2>/dev/null || { echo "FAILED: the program is no longer running"; fail=1; }
+keys alt+F4; sleep 4
+if kill -0 $pid 2>/dev/null; then echo "FAILED: the window did not close"; fail=1; kill $pid; else echo "ok: closes"; fi
+if grep -q panicked "$out/app.log"; then echo "FAILED: panic"; grep -A3 panicked "$out/app.log"; fail=1; fi
+exit $fail
