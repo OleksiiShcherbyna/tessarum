@@ -55,6 +55,16 @@ pub fn current() -> Lang {
 /// `(English, Russian, Ukrainian)`.
 const TABLE: &[(&str, &str, &str)] = &[
     (
+        "Branch and ports on agent tabs",
+        "Ветка и порты на вкладках агентов",
+        "Гілка й порти на вкладках агентів",
+    ),
+    (
+        "An agent's tab shows the git branch of its folder and the ports its programs listen on.",
+        "На вкладке агента видны ветка git его папки и порты, которые слушают его программы.",
+        "На вкладці агента видно гілку git його теки та порти, які слухають його програми.",
+    ),
+    (
         "Continue agent conversations",
         "Продолжать разговоры агентов",
         "Продовжувати розмови агентів",

@@ -25,6 +25,11 @@ pub trait Transport: Send + Sync {
         None
     }
 
+    /// The process on this computer the terminal belongs to, when there is one.
+    fn process_id(&self) -> Option<u32> {
+        None
+    }
+
     /// The working directory of the far side, when it is known (a local shell).
     fn cwd(&self) -> Option<PathBuf> {
         None

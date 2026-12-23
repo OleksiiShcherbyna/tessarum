@@ -905,6 +905,11 @@ impl Session {
         Ok(())
     }
 
+    /// The process on this computer the terminal belongs to.
+    pub fn process_id(&self) -> Option<u32> {
+        self.transport.process_id()
+    }
+
     /// Where the program is working now (the shell's current directory), if known.
     pub fn cwd(&self) -> Option<std::path::PathBuf> {
         self.transport.cwd()

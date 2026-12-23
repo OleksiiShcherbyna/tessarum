@@ -323,6 +323,9 @@ fn scenes() -> Vec<Scene> {
                 ..Default::default()
             });
         }),
+        ("agent-tab", |app, pane| {
+            app.agent_facts.insert(pane, "feature/login  :3000".into());
+        }),
         ("ports", |app, pane| {
             app.ports.insert(pane, ports_panel::Panel::default());
         }),

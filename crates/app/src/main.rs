@@ -3,6 +3,7 @@
 // Without this Windows opens a console window beside the program. Debug builds keep it for logs.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod agent_info;
 mod agent_state;
 mod ai_ask;
 mod anim;

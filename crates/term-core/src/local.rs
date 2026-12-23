@@ -262,6 +262,10 @@ impl Transport for LocalPty {
             .map(|s| s.exit_code())
     }
 
+    fn process_id(&self) -> Option<u32> {
+        self.pid
+    }
+
     fn cwd(&self) -> Option<PathBuf> {
         use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
         let pid = Pid::from_u32(self.pid?);

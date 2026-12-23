@@ -863,7 +863,7 @@ fn shown_autolock(minutes: u32) -> String {
 /// A switch: a quiet track with a grey knob when off, the accent with a white knob when on.
 /// The extra features of the Plugins page: title, what it does, and the id of its switch under
 /// `[features]`. What is always there is not listed: there is nothing to turn on.
-const CATALOG: [(&str, &str, &str); 17] = [
+const CATALOG: [(&str, &str, &str); 18] = [
     (
         "AI chat",
         "A panel on the right, opened by the button beside the settings. Only what you write in it is sent.",
@@ -893,6 +893,11 @@ const CATALOG: [(&str, &str, &str); 17] = [
         "Continue agent conversations",
         "An agent tab brought back at launch goes on where it was, in the same folder.",
         "agent_resume",
+    ),
+    (
+        "Branch and ports on agent tabs",
+        "An agent's tab shows the git branch of its folder and the ports its programs listen on.",
+        "agent_info",
     ),
     (
         "Confirm before closing",

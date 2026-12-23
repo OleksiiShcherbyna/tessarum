@@ -458,6 +458,9 @@ enum Msg {
     Tick,
     /// Time to ask the server of the active tab for its load.
     PollLoad,
+    /// Time to look at the folders and ports of the agents.
+    PollAgents,
+    AgentFacts(Vec<(PaneId, String)>),
     /// Look for panes tmux has opened.
     TmuxPoll,
     /// An agent asked something over MCP.
@@ -1060,6 +1063,8 @@ struct App {
     over_dock: bool,
     /// Arguments for the panes about to be restored.
     resuming: HashMap<PaneId, Vec<String>>,
+    /// The branch and ports written on agent tabs.
+    agent_facts: HashMap<PaneId, String>,
     /// The window with the recordings, while it is open.
     library: Option<crate::replay::Library>,
     /// The tabs that play one.
@@ -1278,6 +1283,7 @@ impl App {
             runbooks: Default::default(),
             over_dock: false,
             resuming: Default::default(),
+            agent_facts: Default::default(),
             library: None,
             players: Default::default(),
             over_player: false,
@@ -2294,6 +2300,18 @@ impl App {
     }
 
     /// The agent a profile name stands for (`agent:claude`), if it is one.
+    /// The panes with an agent running on this computer: their folder and process.
+    fn agent_panes(&self) -> Vec<(PaneId, Option<PathBuf>, u32)> {
+        if !self.settings.config.features.agent_info {
+            return Vec::new();
+        }
+        self.panes
+            .iter()
+            .filter(|(_, p)| !p.ended && self.agent_of(&p.profile).is_some())
+            .filter_map(|(id, p)| Some((*id, p.session.cwd(), p.session.process_id()?)))
+            .collect()
+    }
+
     fn agent_of(&self, profile: &str) -> Option<&term_config::Agent> {
         let id = profile.strip_prefix(term_config::AGENT_PROFILE_PREFIX)?;
         self.settings.agents.iter().find(|a| a.id == id)
@@ -3123,6 +3141,21 @@ impl App {
                     let _ = send.reply.send(answer);
                 }
             }
+            Msg::PollAgents => {
+                let panes = self.agent_panes();
+                if !panes.is_empty() {
+                    return Task::perform(
+                        async move {
+                            tokio::task::spawn_blocking(move || crate::agent_info::gather(panes))
+                                .await
+                                .unwrap_or_default()
+                        },
+                        Msg::AgentFacts,
+                    );
+                }
+                self.agent_facts.clear();
+            }
+            Msg::AgentFacts(found) => self.agent_facts = found.into_iter().collect(),
             Msg::PollLoad => {
                 if let Some(pane) = self.workspace.active_pane()
                     && let Some(t) = self.ssh_transport(pane)
@@ -7905,11 +7938,29 @@ impl App {
                         )),
                         ..container::Style::default()
                     });
+            let facts = tab
+                .root
+                .panes()
+                .iter()
+                .find_map(|p| self.agent_facts.get(p))
+                .filter(|f| self.settings.config.features.agent_info && !f.is_empty())
+                .map(|f| {
+                    text(f.as_str())
+                        .size(11)
+                        .color(dim)
+                        .wrapping(iced::widget::text::Wrapping::None)
+                });
             let title_text = container(
-                text(title.clone())
-                    .size(13)
-                    .color(if selected { fg } else { Color { a: 0.7, ..fg } })
-                    .wrapping(iced::widget::text::Wrapping::None),
+                Row::new()
+                    .spacing(8)
+                    .align_y(iced::Center)
+                    .push(
+                        text(title.clone())
+                            .size(13)
+                            .color(if selected { fg } else { Color { a: 0.7, ..fg } })
+                            .wrapping(iced::widget::text::Wrapping::None),
+                    )
+                    .push(facts),
             )
             .width(Fill)
             .clip(true);
@@ -9756,6 +9807,16 @@ impl App {
         }
         if !self.tmux.is_empty() {
             subs.push(iced::time::every(Duration::from_millis(500)).map(|_| Msg::TmuxPoll));
+        }
+        if self.settings.config.features.agent_info
+            && self
+                .panes
+                .values()
+                .any(|p| self.agent_of(&p.profile).is_some())
+        {
+            // Listing the processes is not free, on Windows least of all.
+            let every = Duration::from_secs(if cfg!(windows) { 10 } else { 4 });
+            subs.push(iced::time::every(every).map(|_| Msg::PollAgents));
         }
         if self.settings.config.features.server_load {
             subs.push(iced::time::every(Duration::from_secs(5)).map(|_| Msg::PollLoad));

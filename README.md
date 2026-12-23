@@ -191,6 +191,8 @@ A program on the server can open its window on your screen. Turn it on in the SS
   <img src="assets/readme/commands.png" width="920" alt="The commands menu by category">
 </p>
 
+**Branch and ports at a glance** <code>next</code>. An agent's tab says which git branch it works on and which ports its programs listen on, so you know where the development server came up.
+
 **Conversations survive a restart** <code>next</code>. An agent tab brought back at launch goes on where it was: Claude Code, Codex and opencode are resumed in their folder.
 
 **Session player** <code>next</code>. The recordings of your sessions play back in a tab, with long pauses cut short: space pauses, arrows step, up to 16x; speed, the longest pause and the folder are set in Settings, and the player can be switched off there. Search all of them for a command or an error and start playing at that line. One button asks your model what was done on the machine; secrets are blanked out before anything is sent.

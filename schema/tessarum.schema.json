@@ -60,6 +60,7 @@
       "description": "Extra features that are off until you switch them on (`[features]`).",
       "$ref": "#/$defs/Features",
       "default": {
+        "agent_info": true,
         "agent_resume": true,
         "auto_sudo": false,
         "backups": false,
@@ -471,6 +472,11 @@
       "description": "Extra features. Every one is off by default but the AI chat, which sends nothing until you\nwrite in it.",
       "type": "object",
       "properties": {
+        "agent_info": {
+          "description": "Agent tabs show the git branch and the ports their programs listen on.",
+          "type": "boolean",
+          "default": true
+        },
         "agent_resume": {
           "description": "Agent tabs brought back at launch go on with their last conversation.",
           "type": "boolean",

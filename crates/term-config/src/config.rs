@@ -559,6 +559,8 @@ pub struct Features {
     pub replay: bool,
     /// Agent tabs brought back at launch go on with their last conversation.
     pub agent_resume: bool,
+    /// Agent tabs show the git branch and the ports their programs listen on.
+    pub agent_info: bool,
 }
 
 impl Default for Features {
@@ -581,13 +583,14 @@ impl Default for Features {
             runbooks: true,
             replay: true,
             agent_resume: true,
+            agent_info: true,
         }
     }
 }
 
 impl Features {
     /// The ids of the switches, in the order the settings list them.
-    pub const IDS: [&'static str; 17] = [
+    pub const IDS: [&'static str; 18] = [
         "chat",
         "confirm_close",
         "keep_scrollback",
@@ -605,6 +608,7 @@ impl Features {
         "runbooks",
         "replay",
         "agent_resume",
+        "agent_info",
     ];
 
     /// Whether the feature with this id is on. An unknown id is off.
@@ -627,6 +631,7 @@ impl Features {
             "runbooks" => self.runbooks,
             "replay" => self.replay,
             "agent_resume" => self.agent_resume,
+            "agent_info" => self.agent_info,
             _ => false,
         }
     }
@@ -651,6 +656,7 @@ impl Features {
             "runbooks" => self.runbooks = on,
             "replay" => self.replay = on,
             "agent_resume" => self.agent_resume = on,
+            "agent_info" => self.agent_info = on,
             _ => {}
         }
     }
