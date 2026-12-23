@@ -6171,6 +6171,15 @@ impl App {
                     self.send(pane, &bytes);
                 }
             }
+            TermMessage::MoveCursor(row, col) => {
+                if let Some(keys) = self
+                    .panes
+                    .get(&pane)
+                    .and_then(|p| arrows_to(&p.snapshot, row, col))
+                {
+                    self.send(pane, &keys);
+                }
+            }
             TermMessage::OpenLink(line, col) => {
                 let url = self
                     .panes
@@ -9620,6 +9629,33 @@ first, and for each thing one command that looks into it further. If nothing is 
 in one line. The text below was read from the server.";
 
 /// The text of the line the cursor is on.
+/// The arrow keys that take the cursor of a line editor to the cell at `row` and `col`. The
+/// shell stops at the ends of what was typed, so a press past them does no harm; a press far
+/// from the line being typed is left alone.
+fn arrows_to(snapshot: &Snapshot, row: usize, col: usize) -> Option<Vec<u8>> {
+    const ROWS: usize = 4;
+    let cursor = snapshot.cursor.as_ref()?;
+    if snapshot.display_offset > 0 || row.abs_diff(cursor.row) > ROWS || col >= snapshot.cols {
+        return None;
+    }
+    let from = cursor.row * snapshot.cols + cursor.col;
+    let to = row * snapshot.cols + col;
+    // The second half of a wide character is not a step of its own.
+    let steps = snapshot
+        .cells
+        .get(from.min(to)..from.max(to))?
+        .iter()
+        .filter(|c| !c.attrs.spacer)
+        .count();
+    let key: &[u8] = match (to > from, snapshot.modes.app_cursor) {
+        (true, true) => b"\x1bOC",
+        (true, false) => b"\x1b[C",
+        (false, true) => b"\x1bOD",
+        (false, false) => b"\x1b[D",
+    };
+    (steps > 0).then(|| key.repeat(steps))
+}
+
 fn cursor_line(snapshot: &Snapshot) -> String {
     let Some(cursor) = snapshot.cursor.as_ref() else {
         return String::new();
@@ -10819,5 +10855,34 @@ pub(super) mod tests {
         assert_eq!(prepare_paste(" a\n", &t), " a\n");
         t.paste_newlines_as_spaces = true;
         assert_eq!(prepare_paste("a\r\nb\nc", &t), "a b c");
+    }
+
+    #[test]
+    fn a_press_at_the_prompt_becomes_arrow_keys() {
+        use term_core::{Attrs, Cell, Cursor, CursorShape};
+        let (mut app, _) = App::boot();
+        let pane = app.workspace.active_pane().expect("a pane");
+        let mut snap = app.panes[&pane].snapshot.clone();
+        app.panes.clear();
+        let cell = Cell {
+            ch: 'x',
+            fg: snap.background,
+            bg: snap.background,
+            attrs: Attrs::default(),
+        };
+        (snap.cols, snap.rows, snap.display_offset) = (10, 3, 0);
+        snap.cells = vec![cell; 30];
+        snap.modes.app_cursor = false;
+        snap.cursor = Some(Cursor {
+            row: 1,
+            col: 6,
+            shape: CursorShape::Block,
+        });
+        assert_eq!(arrows_to(&snap, 1, 4), Some(b"\x1b[D".repeat(2)));
+        assert_eq!(arrows_to(&snap, 2, 1), Some(b"\x1b[C".repeat(5)));
+        // A wide character is one step over its two cells.
+        snap.cells[14].attrs.spacer = true;
+        assert_eq!(arrows_to(&snap, 1, 4), Some(b"\x1b[D".to_vec()));
+        assert_eq!(arrows_to(&snap, 1, 6), None, "already there");
     }
 }

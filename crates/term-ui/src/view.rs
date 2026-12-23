@@ -35,6 +35,8 @@ pub enum Message {
     Focus,
     /// A click with Cmd (Ctrl elsewhere) held: open the link at this line and column, if any.
     OpenLink(i32, usize),
+    /// A click with Alt (Option) held at the prompt: move the cursor to this row and column.
+    MoveCursor(usize, usize),
     /// An application shortcut was pressed (new tab, split, copy, paste, ...).
     Command(Command),
 }
@@ -300,6 +302,13 @@ impl Program<Message> for TerminalView<'_> {
                 if button == MouseButton::Left && link_key {
                     let (line, col) = self.point_of(row, col);
                     return Some(Action::publish(Message::OpenLink(line, col)).and_capture());
+                }
+                if button == MouseButton::Left
+                    && state.modifiers.alt()
+                    && !modes.mouse_report
+                    && !modes.alt_screen
+                {
+                    return Some(Action::publish(Message::MoveCursor(row, col)).and_capture());
                 }
                 if modes.mouse_report && !state.modifiers.shift() {
                     state.pressed_button = Some(button);

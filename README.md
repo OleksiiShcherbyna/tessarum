@@ -189,6 +189,7 @@ A program on the server can open its window on your screen. Turn it on in the SS
 | Split top and bottom | `Cmd+Shift+D` | `Ctrl+Shift+E` |
 | Find | `Cmd+F` | `Ctrl+Shift+F` |
 | Type in all panes | `Cmd+Shift+I` | `Ctrl+Shift+I` |
+| Move the cursor to the mouse | `Option`-click | `Alt`-click |
 
 All of them can be changed in **Settings → Hotkeys**.
 
