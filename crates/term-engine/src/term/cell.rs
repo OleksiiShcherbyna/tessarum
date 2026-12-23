@@ -1,5 +1,6 @@
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use bitflags::bitflags;
 #[cfg(feature = "serde")]
@@ -235,21 +236,6 @@ static BLANK: Cell = Cell {
 };
 
 /// Code points below this are shared plain cells of text lines in the history.
-const PLAIN_LEN: usize = 0x530;
-
-static PLAIN: [Cell; PLAIN_LEN] = {
-    let mut t = [BLANK_CELL; PLAIN_LEN];
-    let mut i = 0;
-    while i < PLAIN_LEN {
-        t[i].c = match char::from_u32(i as u32) {
-            Some(c) => c,
-            None => ' ',
-        };
-        i += 1;
-    }
-    t
-};
-
 const BLANK_CELL: Cell = Cell {
     c: ' ',
     fg: Color::Named(NamedColor::Foreground),
@@ -258,165 +244,211 @@ const BLANK_CELL: Cell = Cell {
     extra: None,
 };
 
-/// Marks the second half of a wide character in a text line.
-const SPACER_MARK: u16 = 0xFFFF;
+/// Styles of the packed lines. A line with one that does not fit is not packed.
+const STYLES: usize = 1024;
+/// Most tables of shared cells (6 KB each) made for styled text.
+const PAGES: usize = 4096;
 
-static SPACER: Cell = Cell {
-    c: ' ',
-    fg: Color::Named(NamedColor::Foreground),
-    bg: Color::Named(NamedColor::Background),
-    flags: Flags::WIDE_CHAR_SPACER,
-    extra: None,
-};
+/// The shared cells of one style: tables of 256 code points, made when first needed.
+struct StyleCells {
+    fg: Color,
+    bg: Color,
+    flags: Flags,
+    pages: [OnceLock<Box<[Cell]>>; 256],
+}
 
-/// Shared cells for every character of the basic plane: narrow ones first, then wide ones.
-/// Built the first time a text line holding such a character is read.
-fn bmp_cells() -> &'static [Cell] {
-    static TABLE: std::sync::OnceLock<Box<[Cell]>> = std::sync::OnceLock::new();
-    TABLE.get_or_init(|| {
-        (0..0x2_0000u32)
-            .map(|i| Cell {
-                c: char::from_u32(i & 0xFFFF).unwrap_or(' '),
-                flags: if i >= 0x1_0000 {
-                    Flags::WIDE_CHAR
-                } else {
-                    Flags::empty()
-                },
-                ..BLANK_CELL
-            })
-            .collect()
+impl StyleCells {
+    fn new(fg: Color, bg: Color, flags: Flags) -> Box<Self> {
+        Box::new(StyleCells {
+            fg,
+            bg,
+            flags,
+            pages: [const { OnceLock::new() }; 256],
+        })
+    }
+
+    fn page(&self, high: u16) -> &[Cell] {
+        self.pages[usize::from(high)].get_or_init(|| {
+            (0..256u32)
+                .map(|low| Cell {
+                    c: char::from_u32(u32::from(high) << 8 | low).unwrap_or(' '),
+                    fg: self.fg,
+                    bg: self.bg,
+                    flags: self.flags,
+                    extra: None,
+                })
+                .collect()
+        })
+    }
+}
+
+static SHARED: [OnceLock<Box<StyleCells>>; STYLES] = [const { OnceLock::new() }; STYLES];
+
+/// Style 0: the default one.
+fn default_cells() -> &'static StyleCells {
+    SHARED[0].get_or_init(|| {
+        StyleCells::new(
+            Color::Named(NamedColor::Foreground),
+            Color::Named(NamedColor::Background),
+            Flags::empty(),
+        )
     })
 }
 
-/// Cells with plain characters and default colours (or wide ones with their second halves) as
-/// their code points.
-fn plain_codes(cells: &[Cell]) -> Option<Box<[u16]>> {
-    let mut text: Vec<u16> = Vec::with_capacity(cells.len());
-    let mut i = 0;
-    while i < cells.len() {
-        let cell = &cells[i];
-        let cp = cell.c as u32;
-        if cell.extra.is_some()
-            || cell.bg != Color::Named(NamedColor::Background)
-            || cell.fg != Color::Named(NamedColor::Foreground)
-            || !(0x20..SPACER_MARK as u32).contains(&cp)
-        {
-            return None;
-        }
-        if cell.flags.is_empty() {
-            text.push(cp as u16);
-            i += 1;
-        } else if cell.flags == Flags::WIDE_CHAR
-            && cells.get(i + 1).is_some_and(|n| {
-                n.flags == Flags::WIDE_CHAR_SPACER
-                    && n.c == ' '
-                    && n.extra.is_none()
-                    && n.bg == Color::Named(NamedColor::Background)
-                    && n.fg == Color::Named(NamedColor::Foreground)
-            })
-        {
-            text.push(cp as u16);
-            text.push(SPACER_MARK);
-            i += 2;
-        } else {
-            return None;
-        }
-    }
-    Some(text.into_boxed_slice())
+fn shared_cell(style: u16, code: u16) -> &'static Cell {
+    let cells = if style == 0 {
+        Some(default_cells())
+    } else {
+        SHARED[usize::from(style)].get().map(|b| &**b)
+    };
+    // A number is only ever handed out after its cells are made.
+    cells.map_or(&BLANK_CELL, |c| {
+        &c.page(code >> 8)[usize::from(code & 0xFF)]
+    })
 }
 
-/// Styles of the packed lines: at most this many, so that a number fits beside a character.
-const STYLES: usize = 512;
-
-type Style = (Color, Color, Flags);
-
-/// The shared cells of each style, one for every character of ASCII; made when first packed.
-static STYLED: [std::sync::OnceLock<Box<[Cell]>>; STYLES] =
-    [const { std::sync::OnceLock::new() }; STYLES];
+fn color_key(color: Color) -> u32 {
+    match color {
+        Color::Named(n) => n as u32,
+        Color::Spec(rgb) => {
+            1 << 24 | u32::from(rgb.r) << 16 | u32::from(rgb.g) << 8 | u32::from(rgb.b)
+        }
+        Color::Indexed(i) => 2 << 24 | u32::from(i),
+    }
+}
 
 /// The number of a style; `None` when the table is full and it is not in it.
-fn style_number(style: Style) -> Option<u16> {
-    static KNOWN: std::sync::Mutex<Vec<Style>> = std::sync::Mutex::new(Vec::new());
-    let mut known = KNOWN
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(at) = known.iter().position(|s| *s == style) {
-        return Some(at as u16);
+fn style_number(fg: Color, bg: Color, flags: Flags) -> Option<u16> {
+    static KNOWN: Mutex<Option<HashMap<(u32, u32, u16), u16>>> = Mutex::new(None);
+    let key = (color_key(fg), color_key(bg), flags.bits());
+    let plain = default_cells();
+    if key == (color_key(plain.fg), color_key(plain.bg), 0) {
+        return Some(0);
     }
-    let at = known.len();
-    if at >= STYLES {
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    let known = known.get_or_insert_with(|| {
+        // Numbers 1 and 2 are the two halves of a wide character in the default style.
+        let (fg, bg) = (plain.fg, plain.bg);
+        [(1, Flags::WIDE_CHAR), (2, Flags::WIDE_CHAR_SPACER)]
+            .into_iter()
+            .map(|(number, flags)| {
+                SHARED[usize::from(number)].get_or_init(|| StyleCells::new(fg, bg, flags));
+                ((color_key(fg), color_key(bg), flags.bits()), number)
+            })
+            .collect::<HashMap<_, _>>()
+    });
+    if let Some(number) = known.get(&key) {
+        return Some(*number);
+    }
+    let number = known.len() + 1;
+    if number >= STYLES {
         return None;
     }
-    let (fg, bg, flags) = style;
-    STYLED[at].get_or_init(|| {
-        (0..128u8)
-            .map(|c| Cell {
-                c: char::from(c),
-                fg,
-                bg,
-                flags,
-                extra: None,
-            })
-            .collect()
-    });
-    known.push(style);
-    Some(at as u16)
+    SHARED[number].get_or_init(|| StyleCells::new(fg, bg, flags));
+    known.insert(key, number as u16);
+    Some(number as u16)
 }
 
-/// Printable ASCII with colours and attributes, each cell as its style and character.
-fn styled_codes(cells: &[Cell]) -> Option<Packed> {
-    let wide = Flags::WIDE_CHAR | Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER;
+/// Text of the default style given as code points of the basic plane, each wide character
+/// followed by 0xFFFF for its second half.
+pub fn packed_text(codes: &[u16]) -> Packed {
+    if !codes.contains(&0xFFFF) {
+        return Packed::plain(codes);
+    }
+    let plain = default_cells();
+    // Registers the two styles of wide characters on the first use.
+    let _ = style_number(plain.fg, plain.bg, Flags::WIDE_CHAR);
+    let mut runs: Vec<(u16, u16)> = Vec::new();
+    let codes: Vec<u16> = codes
+        .iter()
+        .enumerate()
+        .map(|(i, &code)| {
+            let (style, code) = if code == 0xFFFF {
+                (2, 0x20)
+            } else if codes.get(i + 1) == Some(&0xFFFF) {
+                (1, code)
+            } else {
+                (0, code)
+            };
+            let end = u16::try_from(i + 1).unwrap_or(u16::MAX);
+            match runs.last_mut() {
+                Some(run) if run.0 == style => run.1 = end,
+                _ => runs.push((style, end)),
+            }
+            code
+        })
+        .collect();
+    Packed::new(&codes, runs)
+}
+
+/// Makes the table a code of a style is read from; `false` when there are too many already.
+fn prepare(style: u16, high: u16) -> bool {
+    static MADE: AtomicUsize = AtomicUsize::new(0);
+    // Plain text has 256 tables a style at most and needs no limit.
+    if style <= 2 {
+        return true;
+    }
+    let Some(cells) = SHARED[usize::from(style)].get() else {
+        return false;
+    };
+    if cells.pages[usize::from(high)].get().is_some() {
+        return true;
+    }
+    if MADE.fetch_add(1, Ordering::Relaxed) >= PAGES {
+        return false;
+    }
+    cells.page(high);
+    true
+}
+
+/// A line without emoji of the upper planes, links or combining marks, packed.
+fn pack_cells(cells: &[Cell]) -> Option<Packed> {
     let mut codes = Vec::with_capacity(cells.len());
-    let mut last: Option<(Style, u16)> = None;
-    for cell in cells {
-        if cell.extra.is_some() || !(' '..='~').contains(&cell.c) || cell.flags.intersects(wide) {
+    let mut runs: Vec<(u16, u16)> = Vec::new();
+    let mut last: Option<(&Cell, u16)> = None;
+    for (i, cell) in cells.iter().enumerate() {
+        if cell.extra.is_some() {
             return None;
         }
-        let style = (cell.fg, cell.bg, cell.flags);
-        let number = match last {
-            Some((same, number)) if same == style => number,
-            _ => style_number(style)?,
+        let code = u16::try_from(u32::from(cell.c)).ok()?;
+        let style = match last {
+            Some((same, style))
+                if same.fg == cell.fg && same.bg == cell.bg && same.flags == cell.flags =>
+            {
+                // The same style and table as the cell before needs no looking up.
+                if u32::from(same.c) >> 8 != u32::from(code >> 8) && !prepare(style, code >> 8) {
+                    return None;
+                }
+                style
+            }
+            _ => {
+                let style = style_number(cell.fg, cell.bg, cell.flags)?;
+                if !prepare(style, code >> 8) {
+                    return None;
+                }
+                style
+            }
         };
-        last = Some((style, number));
-        codes.push(number << 7 | cell.c as u16);
+        last = Some((cell, style));
+        let end = u16::try_from(i + 1).ok()?;
+        match runs.last_mut() {
+            Some(run) if run.0 == style => run.1 = end,
+            _ => runs.push((style, end)),
+        }
+        codes.push(code);
     }
-    Some(Packed {
-        codes: codes.into_boxed_slice(),
-        styled: true,
-    })
-}
-
-fn styled_cell(code: u16) -> &'static Cell {
-    STYLED[usize::from(code >> 7)]
-        .get()
-        .and_then(|table| table.get(usize::from(code & 0x7F)))
-        // A code is only ever made after its table.
-        .unwrap_or(&BLANK_CELL)
+    Some(Packed::new(&codes, runs))
 }
 
 impl GridCell for Cell {
     #[inline]
     fn packed_at(line: &Packed, at: usize) -> &'static Self {
-        let code = line.codes[at];
-        if line.styled {
-            return styled_cell(code);
-        }
-        if usize::from(code) < PLAIN_LEN {
-            return &PLAIN[usize::from(code)];
-        }
-        if code == SPACER_MARK {
-            return &SPACER;
-        }
-        let wide = line.codes.get(at + 1) == Some(&SPACER_MARK);
-        let table = bmp_cells();
-        &table[usize::from(code) + if wide { 0x1_0000 } else { 0 }]
+        shared_cell(line.style(at), line.code(at))
     }
 
     #[inline]
     fn pack(cells: &[Self]) -> Option<Packed> {
-        plain_codes(cells)
-            .map(Packed::plain)
-            .or_else(|| styled_codes(cells))
+        pack_cells(cells)
     }
 
     #[inline]
@@ -505,8 +537,8 @@ impl LineLength for grid::Row<Cell> {
         let mut length = Column(0);
 
         // A line of plain text: the length is up to the last character that is not a space.
-        if let Some(text) = self.plain_text() {
-            return Column(text.iter().rposition(|cp| *cp != 0x20).map_or(0, |i| i + 1));
+        if let Some(length) = self.plain_length() {
+            return Column(length);
         }
         // A line of the history may hold fewer cells than the screen is wide.
         let Some(last) = self.last() else {

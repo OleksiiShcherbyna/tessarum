@@ -11,9 +11,9 @@
 use std::ops::Range;
 
 use alacritty_terminal::event::EventListener;
-use alacritty_terminal::grid::{Dimensions, GridCell, Packed};
+use alacritty_terminal::grid::{Dimensions, GridCell};
 use alacritty_terminal::index::{Column, Line, Point};
-use alacritty_terminal::term::cell::{Cell, Flags};
+use alacritty_terminal::term::cell::{Cell, Flags, packed_text};
 use alacritty_terminal::term::{Term, TermMode};
 use alacritty_terminal::vte::ansi::{
     Attr, CharsetIndex, Color, Handler, NamedColor, Processor, Rgb, StandardCharset,
@@ -300,7 +300,7 @@ impl Fast {
         let mut plain = true;
         for scanned in &self.lines[..direct] {
             if plain && !scanned.styled {
-                term.push_history_text(Packed::plain(Box::from(&self.text[scanned.text.clone()])));
+                term.push_history_text(packed_text(&self.text[scanned.text.clone()]));
                 continue;
             }
             self.cells.clear();

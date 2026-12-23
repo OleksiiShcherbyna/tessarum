@@ -241,7 +241,12 @@ fn coloured_lines_take_less_room_and_read_back_the_same() {
     for n in 0..3_000 {
         // Short, exactly full and wrapped lines, with colours and attributes.
         let pad = "y".repeat(n % 100);
-        let line = format!("\x1b[32m{n}\x1b[0m GET \x1b[1;33;44m{pad}\x1b[0m ok\r\n");
+        // Cyrillic, box drawing, wide characters and many true colours as well.
+        let other = ["ok", "готово ✓", "├── lib", "日本語 text", "🎉 done"][n % 5];
+        let line = format!(
+            "\x1b[32m{n}\x1b[0m GET \x1b[1;33;44m{pad}\x1b[0m \x1b[38;2;{};9;9m{other}\x1b[0m\r\n",
+            n % 2000
+        );
         p.advance(&mut a, line.as_bytes());
         q.advance(&mut b, line.as_bytes());
     }

@@ -17,10 +17,9 @@ use crate::term::cell::ResetDiscriminant;
 pub struct Row<T> {
     inner: Vec<T>,
 
-    /// A line of the history that holds nothing but plain text, or ASCII with colours, is kept
-    /// packed, 2 bytes a cell instead of 24; `inner` is empty then. Reading a cell gives a shared
-    /// one from a table; writing, or asking for a slice of cells, turns the row back into
-    /// ordinary cells first.
+    /// A line of the history is kept packed when it can be: a byte or two a cell instead of 24;
+    /// `inner` is empty then. Reading a cell gives a shared one from a table; writing, or asking
+    /// for a slice of cells, turns the row back into ordinary cells first.
     text: Option<Box<Packed>>,
 
     /// Maximum number of occupied entries.
@@ -180,7 +179,7 @@ impl<T: GridCell + Clone + Default> Row<T> {
         bottom.occ = 0;
         // What `bottom` had (a small buffer, or nothing) is not needed any more.
         top.inner = Vec::new();
-        top.occ = text.codes.len();
+        top.occ = text.len();
         top.text = Some(Box::new(text));
     }
 
@@ -210,7 +209,7 @@ impl<T: GridCell + Clone + Default> Row<T> {
             std::mem::swap(&mut top.inner, &mut bottom.inner);
             std::mem::swap(&mut top.occ, &mut bottom.occ);
             top.inner = Vec::new();
-            top.occ = line.codes.len();
+            top.occ = line.len();
             top.text = Some(Box::new(line));
             return;
         }
@@ -244,13 +243,10 @@ impl<T: GridCell + Clone + Default> Row<T> {
 
 #[allow(clippy::len_without_is_empty)]
 impl<T: GridCell> Row<T> {
-    /// The code points of a line that is kept as plain text.
+    /// The length of a line kept packed in the default style, up to its last character.
     #[inline]
-    pub fn plain_text(&self) -> Option<&[u16]> {
-        match &self.text {
-            Some(line) if !line.styled => Some(&line.codes),
-            _ => None,
-        }
+    pub(crate) fn plain_length(&self) -> Option<usize> {
+        self.text.as_ref()?.plain_length()
     }
 
     /// Whether the line is kept packed, so that its cells cannot be taken as a slice.
@@ -263,7 +259,7 @@ impl<T: GridCell> Row<T> {
     #[cold]
     pub fn materialize(&mut self) {
         if let Some(text) = self.text.take() {
-            self.inner = (0..text.codes.len())
+            self.inner = (0..text.len())
                 .map(|i| T::packed_at(&text, i).clone())
                 .collect();
             self.occ = self.inner.len();
@@ -282,7 +278,7 @@ impl<T: GridCell> Row<T> {
     #[inline]
     pub fn len(&self) -> usize {
         match &self.text {
-            Some(t) => t.codes.len(),
+            Some(t) => t.len(),
             None => self.inner.len(),
         }
     }
@@ -291,7 +287,7 @@ impl<T: GridCell> Row<T> {
     pub fn capacity(&self) -> usize {
         match &self.text {
             // Two bytes a cell, counted in cells of the usual size.
-            Some(t) => t.codes.len() / 12,
+            Some(t) => t.len() / 12,
             None => self.inner.capacity(),
         }
     }
@@ -299,7 +295,7 @@ impl<T: GridCell> Row<T> {
     #[inline]
     pub fn last(&self) -> Option<&T> {
         match &self.text {
-            Some(t) if !t.codes.is_empty() => Some(T::packed_at(t, t.codes.len() - 1)),
+            Some(t) if !t.is_empty() => Some(T::packed_at(t, t.len() - 1)),
             Some(_) => None,
             None => self.inner.last(),
         }
@@ -332,7 +328,7 @@ impl<T: GridCell> Row<T> {
     #[inline]
     pub fn is_clear(&self) -> bool {
         if let Some(t) = &self.text {
-            return (0..t.codes.len()).all(|i| T::packed_at(t, i).is_empty());
+            return (0..t.len()).all(|i| T::packed_at(t, i).is_empty());
         }
         self.inner.iter().all(GridCell::is_empty)
     }
@@ -381,7 +377,7 @@ impl<T: GridCell> Index<Column> for Row<T> {
     fn index(&self, index: Column) -> &T {
         // A row of the history stores only its cells up to the last one with something in it.
         if let Some(text) = &self.text {
-            return if index.0 < text.codes.len() {
+            return if index.0 < text.len() {
                 T::packed_at(text, index.0)
             } else {
                 T::blank()

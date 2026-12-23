@@ -12,34 +12,16 @@ use crate::vte::ansi::{CharsetIndex, StandardCharset};
 
 #[cfg(test)]
 mod compact_tests;
+mod packed;
 pub mod resize;
 mod row;
 mod storage;
 #[cfg(test)]
 mod tests;
 
+pub use self::packed::Packed;
 pub use self::row::Row;
 use self::storage::Storage;
-
-/// A line of the history kept as two bytes a cell. Reading a cell gives a shared one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct Packed {
-    pub codes: Box<[u16]>,
-    /// Plain text (`false`): a code is a code point with default colours, `0xFFFF` the second
-    /// half of a wide character. Styled (`true`): a code is the number of a style and a
-    /// character of ASCII.
-    pub styled: bool,
-}
-
-impl Packed {
-    pub fn plain(codes: Box<[u16]>) -> Self {
-        Packed {
-            codes,
-            styled: false,
-        }
-    }
-}
 
 pub trait GridCell: Sized + Clone + Default + 'static {
     /// Check if the cell contains any content.
@@ -62,7 +44,7 @@ pub trait GridCell: Sized + Clone + Default + 'static {
         Self::blank()
     }
 
-    /// A line of cells in two bytes each, when its cells allow it.
+    /// The cells of a line in little room, when they allow it.
     fn pack(_cells: &[Self]) -> Option<Packed> {
         None
     }
