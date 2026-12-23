@@ -112,6 +112,39 @@ pub fn danger(theme: &Theme, status: iced_button::Status) -> iced_button::Style 
     }
 }
 
+/// What a button says when the pointer rests on it: its name, and under it what it does.
+pub fn hint<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    title: &'static str,
+    detail: Option<&'static str>,
+) -> Element<'a, M> {
+    let mut words = iced::widget::Column::new().spacing(2).push(
+        iced::widget::text(crate::i18n::tr(title))
+            .size(12)
+            .style(|theme: &Theme| iced::widget::text::Style {
+                color: Some(tk(theme).text_primary),
+            }),
+    );
+    if let Some(detail) = detail {
+        words = words.push(iced::widget::text(crate::i18n::tr(detail)).size(11).style(
+            |theme: &Theme| iced::widget::text::Style {
+                color: Some(tk(theme).text_muted),
+            },
+        ));
+    }
+    iced::widget::tooltip(
+        content,
+        iced::widget::container(words)
+            .padding([6, 10])
+            .style(crate::tokens::raised),
+        iced::widget::tooltip::Position::Bottom,
+    )
+    .gap(6)
+    // Not at once: moving across a row of buttons should not flicker.
+    .delay(std::time::Duration::from_millis(250))
+    .into()
+}
+
 /// A text field.
 pub fn text_input<'a, M: Clone + 'a>(placeholder: &str, value: &str) -> TextInput<'a, M> {
     iced_text_input(placeholder, value)

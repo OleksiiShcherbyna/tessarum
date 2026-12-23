@@ -774,7 +774,7 @@ async fn start_forward(
                     }
                     Err(e) => io.note(&trf(
                         "Forward to {}:{} failed: {}",
-                        &[&host, &port.to_string(), &e.to_string()],
+                        &[&host, &port.to_string(), &reason(&e)],
                     )),
                 }
             });
@@ -808,7 +808,7 @@ async fn start_remote(
     let port = session
         .tcpip_forward(f.bind.as_str(), u32::from(f.listen))
         .await
-        .map_err(|e| trf("the server refused: {}", &[&e.to_string()]))?;
+        .map_err(|e| trf("the server refused: {}", &[&reason(&e)]))?;
     // A port of 0 asks the server to choose; otherwise it is the one asked for.
     let port = if port == 0 { u32::from(f.listen) } else { port };
     io.tunnels
@@ -1122,7 +1122,7 @@ fn open_session<'a>(
                             &jump.port.to_string(),
                             &target.host,
                             &target.port.to_string(),
-                            &e.to_string(),
+                            &reason(&e),
                         ],
                     )
                 })?;
@@ -1190,27 +1190,48 @@ fn cannot_connect(host: &str, port: u16, error: &russh::Error) -> String {
     )
 }
 
-/// The usual ways a connection fails, in words; anything else as the library puts it.
+/// The usual ways a connection fails, in words. What is rare keeps the library's own text after
+/// a translated start.
 fn reason(error: &russh::Error) -> String {
+    use russh::Error as E;
     use std::io::ErrorKind as Kind;
     let words = match error {
-        russh::Error::IO(e) => match e.kind() {
+        E::IO(e) => match e.kind() {
             Kind::ConnectionRefused => tr("the server refused the connection"),
             Kind::HostUnreachable | Kind::NetworkUnreachable => {
                 tr("the network or the server cannot be reached")
             }
-            Kind::ConnectionReset | Kind::ConnectionAborted => {
+            Kind::ConnectionReset | Kind::ConnectionAborted | Kind::BrokenPipe => {
                 tr("the server broke off the connection")
             }
+            Kind::UnexpectedEof => tr("the server broke off the connection"),
             Kind::TimedOut => tr("the server did not answer"),
+            Kind::PermissionDenied => tr("the system did not allow the connection"),
             _ if e.to_string().contains("lookup address") => {
                 tr("no server with this name was found")
             }
-            _ => return e.to_string(),
+            _ => return trf("network error: {}", &[&e.to_string()]),
         },
-        russh::Error::Disconnect | russh::Error::HUP => tr("the server broke off the connection"),
-        russh::Error::UnknownKey => tr("the server's key was not accepted"),
-        other => return other.to_string(),
+        E::Disconnect | E::HUP => tr("the server broke off the connection"),
+        E::ConnectionTimeout | E::KeepaliveTimeout | E::InactivityTimeout | E::Elapsed(_) => {
+            tr("the server did not answer")
+        }
+        E::UnknownKey => tr("the server's key was not accepted"),
+        E::WrongServerSig => tr("the server's signature does not match its key"),
+        E::Version => tr("the other end does not speak SSH"),
+        E::KexInit | E::Kex | E::StrictKeyExchangeViolation { .. } => {
+            tr("the key exchange with the server failed")
+        }
+        E::NoCommonAlgo { theirs, .. } => {
+            return trf(
+                "the server offers no algorithm this program accepts (it offers: {})",
+                &[&theirs.join(", ")],
+            );
+        }
+        E::PacketAuth | E::DecryptionError => tr("the data from the server arrived damaged"),
+        E::ChannelOpenFailure(_) => tr("the server did not open a channel"),
+        E::RequestDenied => tr("the server rejected the request"),
+        other => return trf("SSH error: {}", &[&other.to_string()]),
     };
     words.to_string()
 }
@@ -1223,7 +1244,7 @@ async fn add_tunnel(
     let port = session
         .tcpip_forward("127.0.0.1", 0)
         .await
-        .map_err(|e| trf("the server refused the tunnel: {}", &[&e.to_string()]))?;
+        .map_err(|e| trf("the server refused the tunnel: {}", &[&reason(&e)]))?;
     let port16 = u16::try_from(port)
         .ok()
         .filter(|p| *p != 0)

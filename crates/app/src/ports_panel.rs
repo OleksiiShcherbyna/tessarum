@@ -281,10 +281,14 @@ pub fn view<'a>(
                         ..container::Style::default()
                     }),
                 container(label).width(Fill),
-                button(icon(Icon::Trash, 12.0).center())
-                    .padding([4, 8])
-                    .style(kit::ghost)
-                    .on_press(Msg::Remove(i)),
+                crate::kit::hint(
+                    button(icon(Icon::Trash, 12.0).center())
+                        .padding([4, 8])
+                        .style(kit::ghost)
+                        .on_press(Msg::Remove(i)),
+                    "Delete",
+                    None
+                ),
             ]
             .spacing(10)
             .align_y(iced::Center),

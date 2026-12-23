@@ -2096,10 +2096,10 @@ fn page_for<'a>(
                         text(if r.bold { crate::i18n::tr("bold") } else { "" })
                             .size(12)
                             .color(muted(fg)),
-                        button(icon(Icon::Trash, 12.0).center())
+                        crate::kit::hint(button(icon(Icon::Trash, 12.0).center())
                             .padding([4, 8])
                             .style(kit::secondary)
-                            .on_press(Msg::HighlightRemove(i)),
+                            .on_press(Msg::HighlightRemove(i)), "Delete", None),
                     ]
                     .spacing(12)
                     .align_y(iced::Center),
@@ -2182,10 +2182,10 @@ fn page_for<'a>(
                         text(if q.enter { "" } else { crate::i18n::tr("no Enter") })
                             .size(12)
                             .color(muted(fg)),
-                        button(icon(Icon::Trash, 12.0).center())
+                        crate::kit::hint(button(icon(Icon::Trash, 12.0).center())
                             .padding([4, 8])
                             .style(kit::secondary)
-                            .on_press(Msg::QcRemove(i)),
+                            .on_press(Msg::QcRemove(i)), "Delete", None),
                     ]
                     .spacing(12)
                     .align_y(iced::Center),
@@ -2242,10 +2242,10 @@ fn page_for<'a>(
                         button(text(crate::i18n::tr("Open")).size(13)).style(crate::kit::primary)
                             .padding([4, 12])
                             .on_press(Msg::WsOpen(name.clone())),
-                        button(icon(Icon::Trash, 12.0).center())
+                        crate::kit::hint(button(icon(Icon::Trash, 12.0).center())
                             .padding([4, 8])
                             .style(kit::secondary)
-                            .on_press(Msg::WsDelete(name.clone())),
+                            .on_press(Msg::WsDelete(name.clone())), "Delete", None),
                     ]
                     .spacing(10)
                     .align_y(iced::Center),
@@ -2457,11 +2457,10 @@ fn page_for<'a>(
                             save = save.on_press(Msg::AiKeySave(id.clone()));
                         }
                         let remove: Element<'_, Msg> = if has {
-                            button(icon(Icon::Trash, 13.0).center())
+                            crate::kit::hint(button(icon(Icon::Trash, 13.0).center())
                                 .style(kit::danger)
                                 .padding([8, 11])
-                                .on_press(Msg::AiKeyRemove(id.clone()))
-                                .into()
+                                .on_press(Msg::AiKeyRemove(id.clone())), "Delete", None)
                         } else {
                             container(text("")).width(36).into()
                         };
@@ -2648,10 +2647,10 @@ fn page_for<'a>(
                         .width(150),
                     );
                     r = r.push(
-                        button(icon(Icon::Trash, 12.0).center())
+                        crate::kit::hint(button(icon(Icon::Trash, 12.0).center())
                             .padding(6)
                             .style(kit::ghost)
-                            .on_press(Msg::GroupDelete(title)),
+                            .on_press(Msg::GroupDelete(title)), "Delete", None),
                     );
                 }
                 r.into()
@@ -2862,9 +2861,9 @@ fn page_for<'a>(
                             row![
                                 text(name.clone()).size(14).width(Fill),
                                 text(kind.clone()).size(12).color(muted(fg)),
-                                button(icon(Icon::Trash, 12.0).center())
+                                crate::kit::hint(button(icon(Icon::Trash, 12.0).center())
                                     .style(kit::ghost)
-                                    .on_press(Msg::VaultDelete(name.clone())),
+                                    .on_press(Msg::VaultDelete(name.clone())), "Delete", None),
                             ]
                             .spacing(10)
                             .align_y(iced::Center),

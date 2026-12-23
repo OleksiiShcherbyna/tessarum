@@ -6405,22 +6405,34 @@ impl App {
         }
         let header = row![
             text(crate::i18n::tr("Servers")).size(15).width(Fill),
-            button(icon(Icon::Plus, 12.0).center())
-                .width(26)
-                .height(26)
-                .padding(0)
-                .style(flat(fg))
-                .on_press(Msg::SidebarNew),
-            button(icon(Icon::Pin, 12.0).center())
-                .width(26)
-                .height(26)
-                .padding(0)
-                .style(flat(if self.sidebar_pinned {
-                    crate::tokens::Tokens::for_background(look.bg).accent
-                } else {
-                    fg
-                }))
-                .on_press(Msg::SidebarToggle),
+            crate::kit::hint(
+                button(icon(Icon::Plus, 12.0).center())
+                    .width(26)
+                    .height(26)
+                    .padding(0)
+                    .style(flat(fg))
+                    .on_press(Msg::SidebarNew),
+                "New connection",
+                None
+            ),
+            crate::kit::hint(
+                crate::kit::hint(
+                    button(icon(Icon::Pin, 12.0).center())
+                        .width(26)
+                        .height(26)
+                        .padding(0)
+                        .style(flat(if self.sidebar_pinned {
+                            crate::tokens::Tokens::for_background(look.bg).accent
+                        } else {
+                            fg
+                        }))
+                        .on_press(Msg::SidebarToggle),
+                    "Keep the list open",
+                    None
+                ),
+                "Servers",
+                None
+            ),
         ]
         .spacing(2)
         .align_y(iced::Center);
@@ -6888,25 +6900,37 @@ impl App {
                     .into(),
             );
         }
-        let gear = button(icon(Icon::Gear, 15.0).center())
-            .width(32)
-            .height(28)
-            .padding(0)
-            .style(flat(fg))
-            .on_press(Msg::OpenSettings);
+        let gear = crate::kit::hint(
+            button(icon(Icon::Gear, 15.0).center())
+                .width(32)
+                .height(28)
+                .padding(0)
+                .style(flat(fg))
+                .on_press(Msg::OpenSettings),
+            "Settings",
+            None,
+        );
         let controls = row![
-            button(icon(Icon::Plus, 13.0).center())
-                .width(30)
-                .height(28)
-                .padding(0)
-                .style(flat(fg))
-                .on_press(Msg::NewTab),
-            button(icon(Icon::ChevronDown, 11.0).center())
-                .width(24)
-                .height(28)
-                .padding(0)
-                .style(flat(fg))
-                .on_press(Msg::ProfileMenu),
+            crate::kit::hint(
+                button(icon(Icon::Plus, 13.0).center())
+                    .width(30)
+                    .height(28)
+                    .padding(0)
+                    .style(flat(fg))
+                    .on_press(Msg::NewTab),
+                "New tab",
+                None
+            ),
+            crate::kit::hint(
+                button(icon(Icon::ChevronDown, 11.0).center())
+                    .width(24)
+                    .height(28)
+                    .padding(0)
+                    .style(flat(fg))
+                    .on_press(Msg::ProfileMenu),
+                "New with profile",
+                None
+            ),
         ]
         .spacing(2)
         .padding([0, 6])
@@ -7511,21 +7535,28 @@ impl App {
             );
         // Only once there is something to run: an empty menu is a button that does nothing.
         if !self.settings.config.quick_commands.is_empty() {
-            r = r.push(
-                button(
-                    Row::new()
-                        .push(icon(Icon::Play, 11.0))
-                        .push(word("Commands"))
-                        .spacing(6)
-                        .align_y(iced::Center),
+            let commands = button(
+                Row::new()
+                    .push(icon(Icon::Play, 11.0))
+                    .push(word("Commands"))
+                    .spacing(6)
+                    .align_y(iced::Center),
+            )
+            .padding([3, 8])
+            .style(flat(fg))
+            .on_press(Msg::QuickMenu(id));
+            r = r.push(if self.quick_menu == Some(id) {
+                commands.into()
+            } else {
+                crate::kit::hint(
+                    commands,
+                    "Commands",
+                    Some("Send a saved command to this pane"),
                 )
-                .padding([3, 8])
-                .style(flat(fg))
-                .on_press(Msg::QuickMenu(id)),
-            );
+            });
         }
         if p.ended {
-            r = r.push(
+            r = r.push(crate::kit::hint(
                 button(
                     Row::new()
                         .push(icon(Icon::Refresh, 11.0))
@@ -7536,7 +7567,9 @@ impl App {
                 .padding([3, 8])
                 .style(flat(fg))
                 .on_press(Msg::Reconnect(id)),
-            );
+                "Reconnect",
+                Some("Open the connection again"),
+            ));
         }
         if self.is_production(id) {
             r = r.push(
@@ -7546,7 +7579,7 @@ impl App {
             );
         }
         if p.kind == "ssh" && !p.ended {
-            r = r.push(
+            r = r.push(crate::kit::hint(
                 button(
                     Row::new()
                         .push(icon(Icon::Terminal, 11.0))
@@ -7557,10 +7590,12 @@ impl App {
                 .padding([3, 10])
                 .style(flat(fg))
                 .on_press(Msg::ServerAgentOpen(id)),
-            );
+                "Agent",
+                Some("Give the model a task on this server"),
+            ));
         }
         if p.kind == "ssh" && !p.ended {
-            r = r.push(
+            r = r.push(crate::kit::hint(
                 button(
                     Row::new()
                         .push(icon(Icon::Agent, 11.0))
@@ -7571,11 +7606,13 @@ impl App {
                 .padding([3, 8])
                 .style(flat(fg))
                 .on_press(Msg::ServerCheck(id)),
-            );
+                "Check server",
+                Some("Look over its state and ask the model what is wrong"),
+            ));
         }
         if p.kind == "ssh" && !p.ended {
             let open = self.sftp.contains_key(&id);
-            r = r.push(
+            r = r.push(crate::kit::hint(
                 button(
                     Row::new()
                         .push(icon(Icon::Folder, 11.0))
@@ -7592,11 +7629,13 @@ impl App {
                     st
                 })
                 .on_press(Msg::SftpToggle(id)),
-            );
+                "SFTP",
+                Some("Files on the server"),
+            ));
         }
         if p.kind == "ssh" && !p.ended {
             let open = self.ports.contains_key(&id);
-            r = r.push(
+            r = r.push(crate::kit::hint(
                 button(
                     Row::new()
                         .push(icon(Icon::Plug, 11.0))
@@ -7613,14 +7652,16 @@ impl App {
                     st
                 })
                 .on_press(Msg::PortsToggle(id)),
-            );
+                "Ports",
+                Some("Forward ports through this connection"),
+            ));
         }
         let pinned = self
             .workspace
             .tabs()
             .iter()
             .any(|t| t.pinned && t.root.panes().contains(&id));
-        r = r.push(
+        r = r.push(crate::kit::hint(
             button(
                 Row::new()
                     .push(icon(Icon::Pin, 11.0))
@@ -7631,7 +7672,9 @@ impl App {
             .padding([3, 8])
             .style(flat(fg))
             .on_press(Msg::TogglePinPane(id)),
-        );
+            if pinned { "Unpin" } else { "Pin" },
+            Some("A pinned tab stays at the front and is not closed by accident"),
+        ));
         container(r)
             .width(Length::Fixed(width))
             .height(Length::Fixed(CONN_BAR))
@@ -7717,7 +7760,10 @@ impl App {
                 let mut buttons = vec![
                     (label("Explain"), Msg::AiScreen(id, false)),
                     (label("Fix"), Msg::AiScreen(id, true)),
-                    (icon(Icon::ChevronDown, 12.0).into(), Msg::AiDetail(id)),
+                    (
+                        crate::kit::hint(icon(Icon::ChevronDown, 12.0), "More detail", None),
+                        Msg::AiDetail(id),
+                    ),
                 ];
                 if self.settings.config.features.read_aloud {
                     buttons.push((
@@ -8105,24 +8151,48 @@ impl App {
                     .size(13)
                     .width(96)
                     .wrapping(iced::widget::text::Wrapping::None),
-                button(icon(Icon::ArrowUp, 12.0).center())
-                    .style(crate::kit::ghost)
-                    .on_press(Msg::SearchPrev),
-                button(icon(Icon::ArrowDown, 12.0).center())
-                    .style(crate::kit::ghost)
-                    .on_press(Msg::SearchNext),
-                button(text("Aa").size(13))
-                    .style(switch_style(s.case_sensitive))
-                    .on_press(Msg::SearchCase),
-                button(text("W").size(13))
-                    .style(switch_style(s.whole_word))
-                    .on_press(Msg::SearchWord),
-                button(text(".*").size(13))
-                    .style(switch_style(s.regex))
-                    .on_press(Msg::SearchRegex),
-                button(icon(Icon::Close, 11.0).center())
-                    .style(button::text)
-                    .on_press(Msg::SearchClose),
+                crate::kit::hint(
+                    button(icon(Icon::ArrowUp, 12.0).center())
+                        .style(crate::kit::ghost)
+                        .on_press(Msg::SearchPrev),
+                    "Previous match",
+                    None
+                ),
+                crate::kit::hint(
+                    button(icon(Icon::ArrowDown, 12.0).center())
+                        .style(crate::kit::ghost)
+                        .on_press(Msg::SearchNext),
+                    "Next match",
+                    None
+                ),
+                crate::kit::hint(
+                    button(text("Aa").size(13))
+                        .style(switch_style(s.case_sensitive))
+                        .on_press(Msg::SearchCase),
+                    "Match case",
+                    None
+                ),
+                crate::kit::hint(
+                    button(text("W").size(13))
+                        .style(switch_style(s.whole_word))
+                        .on_press(Msg::SearchWord),
+                    "Whole words",
+                    None
+                ),
+                crate::kit::hint(
+                    button(text(".*").size(13))
+                        .style(switch_style(s.regex))
+                        .on_press(Msg::SearchRegex),
+                    "Regular expression",
+                    None
+                ),
+                crate::kit::hint(
+                    button(icon(Icon::Close, 11.0).center())
+                        .style(button::text)
+                        .on_press(Msg::SearchClose),
+                    "Close",
+                    None
+                ),
             ]
             .spacing(6)
             .align_y(iced::Center),
