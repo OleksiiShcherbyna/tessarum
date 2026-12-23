@@ -116,7 +116,7 @@ fn scenes() -> Vec<Scene> {
             app.chat.open = true;
             let _ = app.chat.update(Msg::Model(crate::models::Model::new(
                 "claude-sonnet-5-6",
-                "Claude Sonnet 5.6",
+                "Sonnet 5.6",
             )));
             app.chat.turns = vec![
                 Turn {

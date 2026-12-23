@@ -346,7 +346,7 @@ impl Chat {
         .spacing(2)
         .align_y(iced::Center);
         let choice = self.backend.map(|backend| {
-            column![
+            row![
                 kit::pick_list(self.backends.clone(), Some(backend), Msg::Pick)
                     .text_size(12)
                     .width(Fill),

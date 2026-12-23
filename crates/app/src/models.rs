@@ -37,11 +37,12 @@ impl std::fmt::Display for Model {
     }
 }
 
+/// Named without "Claude": the list beside it already says who answers, and the name has to fit.
 const CLAUDE: [(&str, &str); 4] = [
-    ("claude-fable-5-2", "Claude Fable 5.2"),
-    ("claude-opus-5-6", "Claude Opus 5.6"),
-    ("claude-sonnet-5-6", "Claude Sonnet 5.6"),
-    ("claude-haiku-5-5", "Claude Haiku 5.5"),
+    ("claude-fable-5-2", "Fable 5.2"),
+    ("claude-opus-5-6", "Opus 5.6"),
+    ("claude-sonnet-5-6", "Sonnet 5.6"),
+    ("claude-haiku-5-5", "Haiku 5.5"),
 ];
 
 /// What is known without asking anybody over the network.
@@ -101,6 +102,7 @@ pub fn from_provider(backend: Backend, json: &serde_json::Value) -> Vec<Model> {
                 .as_str()
                 .or_else(|| m["name"].as_str())
                 .unwrap_or(id);
+            let name = name.strip_prefix("Claude ").unwrap_or(name);
             Some((m["created"].as_i64().unwrap_or(0), Model::new(id, name)))
         })
         .collect();
