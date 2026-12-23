@@ -224,12 +224,14 @@ impl Program<Message> for TerminalView<'_> {
                 key,
                 text,
                 modifiers,
+                physical_key,
                 ..
             }) => {
                 state.modifiers = *modifiers;
                 if !self.focused {
                     return None;
                 }
+                let key = &input::shortcut_key(key, *physical_key, *modifiers);
                 if let Some(cmd) = self
                     .bindings
                     .lookup(key, *modifiers, cfg!(target_os = "macos"))

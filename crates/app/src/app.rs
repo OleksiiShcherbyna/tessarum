@@ -8181,7 +8181,13 @@ impl App {
             .is_some_and(|p| p.capturing.is_some())
         {
             subs.push(iced::event::listen_with(|event, _, _| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key,
+                    physical_key,
+                    modifiers,
+                    ..
+                }) => {
+                    let key = term_ui::input::shortcut_key(&key, physical_key, modifiers);
                     Some(Msg::HotkeyKey(key, modifiers))
                 }
                 _ => None,

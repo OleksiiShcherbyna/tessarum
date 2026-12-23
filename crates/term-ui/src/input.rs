@@ -1,6 +1,6 @@
 //! Keyboard and mouse input turned into the bytes a terminal program expects (xterm style).
 
-use iced::keyboard::key::Named;
+use iced::keyboard::key::{Named, Physical};
 use iced::keyboard::{Key, Modifiers};
 use term_core::Modes;
 
@@ -126,6 +126,18 @@ fn control_byte(c: char) -> Option<u8> {
     }
 }
 
+/// The key a shortcut is looked up by. With Ctrl, Alt or Cmd held, a key of a layout that is not
+/// Latin stands for the Latin letter at the same place: Ctrl+С in the Russian layout is Ctrl+C.
+/// Without them the key is what it types.
+pub fn shortcut_key(key: &Key, physical: Physical, m: Modifiers) -> Key {
+    if (m.control() || m.alt() || m.logo())
+        && let Some(latin) = key.to_latin(physical)
+    {
+        return Key::Character(latin.to_string().into());
+    }
+    key.clone()
+}
+
 /// The bytes to send for a key press, or `None` if the key sends nothing (a bare modifier, or a
 /// shortcut the app handles itself such as Cmd+C).
 ///
@@ -232,6 +244,19 @@ mod tests {
 
     fn bytes(key: Key, text: Option<&str>, m: Modifiers) -> Option<Vec<u8>> {
         key_bytes(&key, text, m, &Modes::default())
+    }
+
+    #[test]
+    fn a_shortcut_in_a_layout_that_is_not_latin_is_the_letter_at_the_same_place() {
+        use iced::keyboard::key::{Code, Physical};
+        let es = Key::Character("с".into());
+        let c = Physical::Code(Code::KeyC);
+        assert_eq!(
+            shortcut_key(&es, c, Modifiers::CTRL),
+            Key::Character("c".into())
+        );
+        // Typing is not touched.
+        assert_eq!(shortcut_key(&es, c, Modifiers::empty()), es);
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed (Linux and others): with a Russian, Ukrainian or other non-Latin layout active, shortcuts did nothing, Ctrl+C among them.
 - Security (Windows): a file name from a server such as `C:name` can no longer place a download outside the Downloads folder.
 - Fixed: an AI answer that arrived after its question was cancelled could still be shown, or its command typed at the prompt. In the server agent, an answer about an earlier task could appear under a new one.
 - Fixed: with "Confirm before closing" on, a tab whose shell ended while the question was open shifted the others, and "Close" then closed a different tab.
