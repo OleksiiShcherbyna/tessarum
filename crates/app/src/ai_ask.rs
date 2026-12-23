@@ -209,7 +209,11 @@ pub async fn ask_cli(
         use std::process::{Command, Stdio};
         // In a folder of its own, with nothing in it to read.
         let folder = tempfile::tempdir().map_err(|e| e.to_string())?;
-        let mut child = Command::new(program)
+        let mut command = Command::new(program);
+        // No console window of its own on Windows.
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+        let mut child = command
             .args(cli.args())
             .current_dir(folder.path())
             .stdin(Stdio::piped())

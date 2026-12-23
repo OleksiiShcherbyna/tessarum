@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed (Windows): a console window opened beside the program, and closing it closed the program.
 - Fixed: in a narrow window a long quick command in the settings was squeezed into a thin column; it now sits under its name.
 - Fixed: a quick click or a tap on a touchpad could leave one cell selected.
 - Fixed (Linux and others): with a Russian, Ukrainian or other non-Latin layout active, shortcuts did nothing, Ctrl+C among them.

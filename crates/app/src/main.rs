@@ -1,5 +1,7 @@
 //! Tessarum: tabs, split panes, SSH, serial and SFTP in one window.
 #![cfg_attr(test, allow(clippy::expect_used))]
+// Without this Windows opens a console window beside the program. Debug builds keep it for logs.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod agent_state;
 mod ai_ask;
@@ -32,7 +34,21 @@ mod vars;
 mod welcome;
 mod worktree;
 
+/// A program of the window subsystem has no console of its own. Commands that print
+/// (`--version`, `--schema`, `--import`) borrow the one they were typed in.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn use_parent_console() {
+    use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+    // SAFETY: takes no pointers. It fails harmlessly when there is no console to attach to.
+    unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+}
+
 fn main() -> iced::Result {
+    #[cfg(windows)]
+    if std::env::args().len() > 1 {
+        use_parent_console();
+    }
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();

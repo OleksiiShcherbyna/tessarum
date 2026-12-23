@@ -5,6 +5,13 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $work = 'C:\gui'
 New-Item -ItemType Directory -Force $out, $work | Out-Null
 $script:fail = 0
+# 2 is the window subsystem: with 3 a console window opens beside the program.
+$bytes = [System.IO.File]::ReadAllBytes($app)
+$pe = [System.BitConverter]::ToInt32($bytes, 0x3c)
+if ([System.BitConverter]::ToUInt16($bytes, $pe + 0x5c) -eq 2) { 'ok: no console window' }
+else { 'FAILED: built as a console program'; $script:fail = 1 }
+$version = & $app --version | Out-String
+if ($version -match 'Tessarum') { 'ok: --version prints' } else { 'FAILED: --version prints nothing'; $script:fail = 1 }
 $p = Start-Process $app -PassThru -RedirectStandardError "$out\app.log"
 $shell = New-Object -ComObject WScript.Shell
 Start-Sleep 15

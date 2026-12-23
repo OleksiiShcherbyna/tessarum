@@ -9,7 +9,12 @@ openbox >/dev/null 2>&1 & sleep 2
 "$app" >"$out/app.log" 2>&1 & pid=$!
 sleep 12
 if ! timeout 60 xdotool search --sync --name '^Tessarum$' windowactivate --sync; then
-  echo "FAILED: the window did not appear"; cat "$out/app.log"; kill $pid; exit 1
+  echo "FAILED: the window did not appear"; cat "$out/app.log"
+  # What is there instead: whether the program still runs, and every window with a name.
+  ps -o pid,stat,wchan:30,time,args -p $pid
+  for w in $(timeout 5 xdotool search --name .); do timeout 5 xdotool getwindowname "$w"; done
+  timeout 10 import -window root "$out/no-window.png"
+  kill $pid; exit 1
 fi
 shot() { sleep 1; import -window root "$out/$1.png"; }
 keys() { xdotool key --delay 80 "$@"; sleep 1; }

@@ -71,7 +71,11 @@ pub fn kube_profiles(output: &str) -> BTreeMap<String, Profile> {
 fn run(program: &str, args: &[&str]) -> Option<String> {
     let path = std::env::var_os("PATH");
     let exe = crate::find_program(program, path.as_deref())?;
-    let mut child = Command::new(exe)
+    let mut command = Command::new(exe);
+    // No console window of its own on Windows.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    let mut child = command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

@@ -118,7 +118,11 @@ fn local_cookie(display: &str) -> Option<Vec<u8>> {
         .into_iter()
         .find(|p| std::path::Path::new(p).is_file())
         .unwrap_or("xauth");
-    let out = std::process::Command::new(program)
+    let mut command = std::process::Command::new(program);
+    // No console window of its own on Windows.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    let out = command
         .args(["list", display])
         .stdin(std::process::Stdio::null())
         .output()

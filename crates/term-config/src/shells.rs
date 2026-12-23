@@ -133,7 +133,10 @@ pub fn windows_shells(
 pub fn detect() -> BTreeMap<String, Profile> {
     #[cfg(windows)]
     let shells = {
-        let wsl = std::process::Command::new("wsl.exe")
+        let mut command = std::process::Command::new("wsl.exe");
+        // No console window of its own.
+        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+        let wsl = command
             .args(["-l", "-q"])
             .output()
             .ok()
