@@ -1008,7 +1008,7 @@ async fn add_forward(
 }
 
 /// The most output of a one-off command that is kept.
-const EXEC_LIMIT: usize = 64 * 1024;
+const EXEC_LIMIT: usize = 1024 * 1024;
 
 /// Starts `command` on a new channel. What it prints is sent to `reply` when it ends, on a task
 /// of its own, so the shell on the main channel is not held up.

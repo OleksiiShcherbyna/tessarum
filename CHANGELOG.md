@@ -11,8 +11,8 @@
 - A failed command offers to explain what went wrong; dangerous kubectl and helm commands in a production context ask first; sessions on production servers can be recorded by themselves.
 - Scrollbars are thinner, come softly when you scroll or point at a list, and fade away.
 - Buttons that sit in a row in the settings have room between them.
-- Coloured lines take a tenth of the memory they did in the scrollback (about 45 MB instead of 400 MB for 100,000 long log lines), and floods of them are faster.
-- A panel of changes: what differs from the last commit in the folder of the tab, file by file, kept up to date while an agent works.
+- Coloured lines take about a tenth of the memory they did in the scrollback (35-50 MB instead of 330-400 MB for 100,000 long log lines, whatever their alphabet), and floods of them are faster.
+- A panel of changes: what differs from the last commit in the folder of the tab (on this computer, or on the server over SSH), file by file, kept up to date while an agent works.
 - A profile can take its password or key passphrase from 1Password (`op://vault/item/field`) or Bitwarden (`bw:item`).
 - Agent tabs show the git branch of their folder and the ports their programs listen on.
 - Agent tabs restored at launch go on with their last conversation (Claude Code, Codex, opencode; `resume` in `[agents.<id>]` for others).

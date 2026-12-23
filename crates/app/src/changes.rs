@@ -21,6 +21,8 @@ const MAX_LINES: usize = 1500;
 
 pub const NOT_A_REPOSITORY: &str = "This folder is not in a git repository.";
 pub const NO_GIT: &str = "Git is not installed.";
+pub const NO_FOLDER: &str = "The folder of the shell on the server cannot be told.";
+pub const NOT_HERE: &str = "Changes are shown for folders on this computer and over SSH.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -184,6 +186,60 @@ pub fn read(folder: &Path, program: &Path) -> Result<(PathBuf, Vec<FileDiff>), S
     Ok((top, files))
 }
 
+/// Run on a server over its own channel. It finds the folder of the shell in the tab (the
+/// process with a terminal under the same `sshd` as this command), then asks git there. Nothing
+/// the repository configures is started. No single quotes: the whole is quoted with them.
+const SCRIPT: &str = r##"
+s=${TESSARUM_SESSION:-$$}
+while [ -z "$TESSARUM_SESSION" ] && [ "$s" -gt 1 ]; do
+  s=$(ps -o ppid= -p "$s" | tr -d " ")
+  case $(ps -o comm= -p "$s") in *sshd*) break ;; esac
+done
+pid=$(ps -A -o pid= -o ppid= -o tty= | while read -r p parent tty; do
+  [ "$parent" = "$s" ] && [ "${tty#\?}" = "$tty" ] && echo "$p"
+done | tail -n 1)
+d=
+case $(ps -o comm= -p "${pid:-0}" 2>/dev/null) in
+  *tmux*) d=$(tmux display-message -p "#{pane_current_path}" 2>/dev/null) ;;
+esac
+if [ -z "$d" ] && [ -n "$pid" ]; then
+  d=$(readlink "/proc/$pid/cwd" 2>/dev/null)
+  [ -n "$d" ] || d=$(lsof -a -d cwd -p "$pid" -Fn 2>/dev/null | sed -n "s/^n//p")
+fi
+if [ -z "$d" ] || ! cd "$d"; then echo NOCWD; exit; fi
+command -v git >/dev/null || { echo NOGIT; exit; }
+g() { git -c core.fsmonitor=false -c core.quotePath=false --no-optional-locks "$@"; }
+top=$(g rev-parse --show-toplevel 2>/dev/null) || { echo "NOREPO $d"; exit; }
+cd "$top" || exit
+echo "TOP $top"
+a=HEAD
+g rev-parse --verify -q HEAD >/dev/null 2>&1 || a=--cached
+{
+  g diff --no-ext-diff --no-textconv --no-color -M $a
+  g ls-files --others --exclude-standard | head -n 100 | while IFS= read -r f; do
+    [ -f "$f" ] && [ ! -L "$f" ] && g diff --no-ext-diff --no-textconv --no-color --no-index -- /dev/null "$f"
+  done
+} 2>/dev/null | head -c 900000
+"##;
+
+/// The command line that runs [`SCRIPT`] whatever the login shell of the server is.
+pub fn remote_command() -> String {
+    format!("sh -c '{SCRIPT}'")
+}
+
+/// What [`remote_command`] printed, in the shape [`read`] answers in.
+pub fn parse_remote(out: &str) -> Result<(PathBuf, Vec<FileDiff>), String> {
+    let (first, rest) = out.split_once('\n').unwrap_or((out, ""));
+    if let Some(top) = first.strip_prefix("TOP ") {
+        return Ok((PathBuf::from(top), parse(rest)));
+    }
+    Err(match first.split_once(' ').unwrap_or((first, "")) {
+        ("NOREPO", folder) => format!("{}\n{folder}", crate::i18n::tr(NOT_A_REPOSITORY)),
+        ("NOGIT", _) => NO_GIT.to_string(),
+        _ => NO_FOLDER.to_string(),
+    })
+}
+
 #[derive(Debug, Clone)]
 pub enum Msg {
     Close,
@@ -202,6 +258,8 @@ pub struct Changes {
     pub folder: Option<PathBuf>,
     pub top: Option<PathBuf>,
     pub files: Vec<FileDiff>,
+    /// The folder is on a server: its files cannot be opened here.
+    pub remote: bool,
     pub unfolded: BTreeSet<String>,
     pub message: Option<String>,
     /// Git is being run.
@@ -259,6 +317,14 @@ impl Changes {
             .push(tool(Icon::Close, "Close", Msg::Close));
 
         let mut body = Column::new().spacing(4).width(Fill);
+        // Which repository it is: on a server there is no other way to tell.
+        if let Some(top) = &self.top {
+            body = body.push(
+                text(top.display().to_string())
+                    .size(11)
+                    .color(tk.text_secondary),
+            );
+        }
         for file in &self.files {
             let open = self.unfolded.contains(&file.path);
             let chevron = if open {
@@ -297,7 +363,7 @@ impl Changes {
             ]
             .spacing(2)
             .align_y(iced::Center);
-            if file.what != "deleted" {
+            if file.what != "deleted" && !self.remote {
                 line = line.push(tool(Icon::Pencil, "Edit", Msg::Edit(file.path.clone())));
             }
             body = body.push(line);
@@ -308,7 +374,7 @@ impl Changes {
         // The messages of our own are translated; what else comes is shown as it is.
         let words = match self.message.as_deref() {
             Some(NOT_A_REPOSITORY) => Some(crate::i18n::tr(NOT_A_REPOSITORY).to_string()),
-            Some(NO_GIT) => Some(crate::i18n::tr(NO_GIT).to_string()),
+            Some(known @ (NO_GIT | NO_FOLDER | NOT_HERE)) => Some(tr_known(known)),
             Some(why) => Some(why.to_string()),
             None if self.files.is_empty() && self.top.is_some() => {
                 Some(crate::i18n::tr("Nothing has changed since the last commit.").to_string())
@@ -337,6 +403,13 @@ impl Changes {
         })
         .into()
     }
+}
+
+fn tr_known(message: &str) -> String {
+    [NO_GIT, NO_FOLDER, NOT_HERE]
+        .into_iter()
+        .find(|k| *k == message)
+        .map_or_else(|| message.to_string(), |k| crate::i18n::tr(k).to_string())
 }
 
 fn lines_view<'a>(file: &'a FileDiff, tk: crate::tokens::Tokens, mono: Font) -> Element<'a, Msg> {
@@ -439,5 +512,50 @@ mod tests {
             .map(|f| (f.path.as_str(), f.added, f.what))
             .collect();
         assert_eq!(found, [("kept.txt", 1, ""), ("new.txt", 1, "new")]);
+    }
+
+    /// The script of the server run here, with this process standing for `sshd`: the shell in a
+    /// terminal under it is in a repository.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_script_for_servers_finds_the_folder_of_the_shell() {
+        let dir = tempfile::tempdir().expect("dir");
+        let root = dir.path().canonicalize().expect("path");
+        let git = |args: &[&str]| Command::new("git").arg("-C").arg(&root).args(args).output();
+        if git(&["init", "-q"]).is_err() {
+            return;
+        }
+        std::fs::write(root.join("new file.txt"), "fresh\n").expect("write");
+        // A program with a terminal of its own, in that folder, as a login shell has.
+        let config = term_core::SessionConfig {
+            program: Some("sleep".into()),
+            args: vec!["30".into()],
+            cwd: Some(root.clone()),
+            ..term_core::SessionConfig::default()
+        };
+        let _shell = term_core::Session::spawn(config).expect("shell");
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let out = Command::new("sh")
+            .args(["-c", &remote_command()])
+            .env("TESSARUM_SESSION", std::process::id().to_string())
+            .output()
+            .expect("sh");
+        let out = String::from_utf8_lossy(&out.stdout);
+        // Another test's program may have a terminal under this process too.
+        if let Ok((top, files)) = parse_remote(&out)
+            && top == root
+        {
+            assert_eq!(files.len(), 1, "{out}");
+            assert_eq!(
+                (files[0].path.as_str(), files[0].added),
+                ("new file.txt", 1)
+            );
+        } else {
+            assert!(
+                out.starts_with("TOP ") || out.starts_with("NOREPO "),
+                "{out}"
+            );
+        }
+        assert_eq!(parse_remote("NOCWD\n"), Err(NO_FOLDER.to_string()));
     }
 }

@@ -1553,16 +1553,46 @@ impl App {
         if !self.changes.open || self.changes.busy {
             return Task::none();
         }
-        let folder = self.project_folder();
+        let pane = self.workspace.active_pane();
+        let server = pane.and_then(|p| Some((p, self.ssh_transport(p)?)));
+        let elsewhere = pane
+            .and_then(|p| self.panes.get(&p))
+            .is_some_and(|p| matches!(p.kind.as_str(), "mosh" | "telnet" | "serial" | "replay"));
+        // A server is known by its tab: its shell may move about.
+        let folder = match &server {
+            Some((p, _)) => Some(PathBuf::from(format!("ssh:{p}"))),
+            None => self.project_folder(),
+        };
+        self.changes.remote = server.is_some();
         if folder != self.changes.folder {
             self.changes.folder.clone_from(&folder);
             (self.changes.top, self.changes.files) = (None, Vec::new());
             self.changes.message = None;
         }
         let Some(folder) = folder else {
-            self.changes.message = Some(crate::changes::NOT_A_REPOSITORY.to_string());
+            let why = if elsewhere {
+                crate::changes::NOT_HERE
+            } else {
+                crate::changes::NOT_A_REPOSITORY
+            };
+            self.changes.message = Some(why.to_string());
             return Task::none();
         };
+        if let Some((_, t)) = server {
+            self.changes.busy = true;
+            return Task::perform(
+                blocking(move || {
+                    t.as_any()
+                        .and_then(|a| a.downcast_ref::<term_ssh::SshTransport>())
+                        .ok_or_else(String::new)?
+                        .exec(&crate::changes::remote_command())
+                }),
+                move |out| {
+                    let found = out.and_then(|o| crate::changes::parse_remote(&o));
+                    Msg::Changes(crate::changes::Msg::Read(folder.clone(), found))
+                },
+            );
+        }
         let own = std::env::var_os("PATH");
         let path = term_config::search_path(own.as_deref(), dirs::home_dir().as_deref()).or(own);
         let Some(git) = term_config::find_program("git", path.as_deref()) else {
@@ -10007,7 +10037,9 @@ impl App {
             }));
         }
         if self.changes.open && self.settings.config.features.changes && !self.away {
-            subs.push(iced::time::every(Duration::from_secs(3)).map(|_| Msg::PollChanges));
+            // Over a connection it costs a channel each time.
+            let every = Duration::from_secs(if self.changes.remote { 6 } else { 3 });
+            subs.push(iced::time::every(every).map(|_| Msg::PollChanges));
         }
         if self.players.values().any(|p| p.replay.playing()) {
             subs.push(iced::time::every(Duration::from_millis(200)).map(|_| Msg::Tick));

@@ -54,6 +54,16 @@ pub fn current() -> Lang {
 
 /// `(English, Russian, Ukrainian)`.
 const TABLE: &[(&str, &str, &str)] = &[
+    (
+        "The folder of the shell on the server cannot be told.",
+        "Не удаётся определить папку оболочки на сервере.",
+        "Не вдається визначити теку оболонки на сервері.",
+    ),
+    (
+        "Changes are shown for folders on this computer and over SSH.",
+        "Изменения показываются для папок на этом компьютере и по SSH.",
+        "Зміни показуються для тек на цьому комп'ютері та через SSH.",
+    ),
     ("Changes panel", "Панель изменений", "Панель змін"),
     (
         "What changed in the folder of the tab since the last commit, file by file, on the right.",
