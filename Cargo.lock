@@ -6216,6 +6216,7 @@ version = "0.2.3"
 dependencies = [
  "russh-sftp",
  "tempfile",
+ "term-api",
  "thiserror 2.0.21",
  "tokio",
 ]

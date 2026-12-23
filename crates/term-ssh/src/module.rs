@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use term_api::i18n::tr;
 
 use term_api::{Error, Module, OpenRequest, ProfileKind, Registry, Result, Transport};
 
@@ -38,21 +39,21 @@ pub fn target_from(req: &OpenRequest) -> Result<Target> {
         .str("host")?
         .map(str::trim)
         .filter(|h| !h.is_empty())
-        .ok_or_else(|| setting("host", "a host name is required"))?
+        .ok_or_else(|| setting("host", tr("a host name is required")))?
         .to_string();
     let port = match req.settings.get("port") {
         None => 22,
         Some(toml::Value::Integer(p)) => u16::try_from(*p)
             .ok()
             .filter(|p| *p > 0)
-            .ok_or_else(|| setting("port", "must be between 1 and 65535"))?,
-        Some(_) => return Err(setting("port", "expected a number")),
+            .ok_or_else(|| setting("port", tr("must be between 1 and 65535")))?,
+        Some(_) => return Err(setting("port", tr("expected a number"))),
     };
     let user = match req.str("user")? {
         Some(u) if !u.trim().is_empty() => u.trim().to_string(),
         _ => std::env::var("USER")
             .or_else(|_| std::env::var("USERNAME"))
-            .map_err(|_| setting("user", "no user given and none in the environment"))?,
+            .map_err(|_| setting("user", tr("no user given and none in the environment")))?,
     };
     let identities = match req.settings.get("identity") {
         None => Vec::new(),
@@ -61,23 +62,28 @@ pub fn target_from(req: &OpenRequest) -> Result<Target> {
             .iter()
             .map(|v| v.as_str().map(expand))
             .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| setting("identity", "expected a path or a list of paths"))?,
-        Some(_) => return Err(setting("identity", "expected a path or a list of paths")),
+            .ok_or_else(|| setting("identity", tr("expected a path or a list of paths")))?,
+        Some(_) => {
+            return Err(setting(
+                "identity",
+                tr("expected a path or a list of paths"),
+            ));
+        }
     };
     let use_agent = match req.settings.get("agent") {
         None => true,
         Some(toml::Value::Boolean(b)) => *b,
-        Some(_) => return Err(setting("agent", "expected true or false")),
+        Some(_) => return Err(setting("agent", tr("expected true or false"))),
     };
     let forward_agent = match req.settings.get("forward_agent") {
         None => false,
         Some(toml::Value::Boolean(b)) => *b,
-        Some(_) => return Err(setting("forward_agent", "expected true or false")),
+        Some(_) => return Err(setting("forward_agent", tr("expected true or false"))),
     };
     let x11 = match req.settings.get("forward_x11") {
         None => None,
         Some(toml::Value::Boolean(b)) => b.then_some(X11::Local),
-        Some(_) => return Err(setting("forward_x11", "expected true or false")),
+        Some(_) => return Err(setting("forward_x11", tr("expected true or false"))),
     };
     let identity_agent = req
         .str("identity_agent")?
@@ -90,11 +96,11 @@ pub fn target_from(req: &OpenRequest) -> Result<Target> {
             .map(|v| {
                 let s = v
                     .as_str()
-                    .ok_or_else(|| setting("forwards", "expected a list of text"))?;
+                    .ok_or_else(|| setting("forwards", tr("expected a list of text")))?;
                 Forward::parse(s).map_err(|why| setting("forwards", &why))
             })
             .collect::<Result<Vec<_>>>()?,
-        Some(_) => return Err(setting("forwards", "expected a list of text")),
+        Some(_) => return Err(setting("forwards", tr("expected a list of text"))),
     };
     let jump = match req.str("jump")? {
         Some(j) if !j.trim().is_empty() => Some(Box::new(jump_target(
@@ -146,12 +152,12 @@ fn jump_target(
             p.parse::<u16>()
                 .ok()
                 .filter(|p| *p > 0)
-                .ok_or_else(|| setting("jump", "the port must be between 1 and 65535"))?,
+                .ok_or_else(|| setting("jump", tr("the port must be between 1 and 65535")))?,
         ),
         None => (rest, 22),
     };
     if host.is_empty() || user.is_empty() || host.contains(char::is_whitespace) {
-        return Err(setting("jump", "expected [user@]host[:port]"));
+        return Err(setting("jump", tr("expected [user@]host[:port]")));
     }
     Ok(Target {
         host: host.to_string(),

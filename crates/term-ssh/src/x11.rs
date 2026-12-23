@@ -4,6 +4,7 @@
 //! connection has to show it, and only then is it swapped for the real one and passed on.
 
 use std::io;
+use term_api::i18n::{tr, trf};
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
@@ -92,15 +93,17 @@ impl X11 {
                 let display = std::env::var("DISPLAY")
                     .ok()
                     .filter(|d| !d.is_empty())
-                    .ok_or("there is no DISPLAY (on macOS, install XQuartz and log in again)")?;
+                    .ok_or_else(|| {
+                        tr("there is no DISPLAY (on macOS, install XQuartz and log in again)")
+                    })?;
                 // Some displays have no key (XWayland of several Wayland compositors): they let
                 // the local user in by itself. The server still has to show the made-up one.
                 let cookie = local_cookie(&display).unwrap_or_default();
                 (display, cookie)
             }
         };
-        let (address, screen) =
-            parse_display(&display).ok_or_else(|| format!("DISPLAY {display:?} not understood"))?;
+        let (address, screen) = parse_display(&display)
+            .ok_or_else(|| trf("DISPLAY {} not understood", &[&format!("{display:?}")]))?;
         let mut fake = [0u8; 16];
         getrandom::fill(&mut fake).map_err(|e| e.to_string())?;
         Ok(Forwarding {

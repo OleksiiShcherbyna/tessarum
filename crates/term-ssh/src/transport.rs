@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use term_api::i18n::{tr, trf};
 
 use russh::client::{self, Handler};
 use russh::keys::{PrivateKeyWithHashAlg, PublicKeyOrCertificate};
@@ -154,17 +155,17 @@ impl Io {
                     }
                 }
                 Cmd::Sftp(reply) => {
-                    let _ = reply.send(Err("still signing in".to_string()));
+                    let _ = reply.send(Err(tr("still signing in").to_string()));
                 }
                 Cmd::AddForward(_, reply) => {
-                    let _ = reply.send(Err("still signing in".to_string()));
+                    let _ = reply.send(Err(tr("still signing in").to_string()));
                 }
                 Cmd::RemoveForward(_) => {}
                 Cmd::Exec(_, reply) => {
-                    let _ = reply.send(Err("still signing in".to_string()));
+                    let _ = reply.send(Err(tr("still signing in").to_string()));
                 }
                 Cmd::AddTunnel(_, reply) => {
-                    let _ = reply.send(Err("still signing in".to_string()));
+                    let _ = reply.send(Err(tr("still signing in").to_string()));
                 }
                 Cmd::Resize(c, r) => {
                     if let Ok(mut s) = self.size.lock() {
@@ -303,9 +304,10 @@ impl Handler for Client {
                 match check_host_certificate(cert, &self.host, &self.authorities, now) {
                     Ok(()) => return Ok(true),
                     // As OpenSSH does: the key inside is then judged like any other key.
-                    Err(why) => self
-                        .io
-                        .note(&format!("The server's certificate is not accepted: {why}.")),
+                    Err(why) => self.io.note(&trf(
+                        "The server's certificate is not accepted: {}.",
+                        &[why],
+                    )),
                 }
                 inner = russh::keys::PublicKey::new(cert.public_key().clone(), "");
                 &inner
@@ -315,36 +317,40 @@ impl Handler for Client {
         match self.store.verdict(&self.host, self.port, key) {
             Verdict::Known => Ok(true),
             Verdict::Changed => {
-                self.io.fail(&format!(
-                    "WARNING: THE KEY OF {}:{} HAS CHANGED.\nSomeone may be intercepting the connection, or the server was reinstalled.\nNew fingerprint: {fp}\nConnection refused. If you are sure, remove the old line from the known hosts file and connect again.",
-                    self.host, self.port
+                self.io.fail(&trf(
+                    "WARNING: THE KEY OF {}:{} HAS CHANGED.\nSomeone may be intercepting the connection, or the server was reinstalled.\nNew fingerprint: {}\nConnection refused. If you are sure, remove the old line from the known hosts file and connect again.",
+                    &[&self.host, &self.port.to_string(), &fp.to_string()],
                 ));
                 Ok(false)
             }
             verdict @ (Verdict::Unknown | Verdict::OtherType) => {
                 let label = if verdict == Verdict::OtherType {
-                    format!(
-                        "WARNING: {}:{} IS KNOWN, BUT WITH A KEY OF ANOTHER TYPE.\nThe server may have added a key, or someone may be intercepting the connection.\nNew {} fingerprint: {fp}\nContinue only if you can check it. Continue connecting (yes/no)? ",
-                        self.host,
-                        self.port,
-                        key.algorithm()
+                    trf(
+                        "WARNING: {}:{} IS KNOWN, BUT WITH A KEY OF ANOTHER TYPE.\nThe server may have added a key, or someone may be intercepting the connection.\nNew {} fingerprint: {}\nContinue only if you can check it. Continue connecting (yes/no)? ",
+                        &[
+                            &self.host,
+                            &self.port.to_string(),
+                            key.algorithm().as_str(),
+                            &fp.to_string(),
+                        ],
                     )
                 } else {
-                    format!(
-                        "The authenticity of host {}:{} cannot be established.\nKey fingerprint: {fp}\nContinue connecting (yes/no)? ",
-                        self.host, self.port
+                    trf(
+                        "The authenticity of host {}:{} cannot be established.\nKey fingerprint: {}\nContinue connecting (yes/no)? ",
+                        &[&self.host, &self.port.to_string(), &fp.to_string()],
                     )
                 };
                 let accepted = loop {
                     match self.io.ask(&label, true).await {
                         Some(a) if a.trim().eq_ignore_ascii_case("yes") => break true,
                         Some(a) if a.trim().eq_ignore_ascii_case("no") => break false,
-                        Some(_) => self.io.say("Please type yes or no.\n"),
+                        Some(_) => self.io.say(tr("Please type yes or no.\n")),
                         None => break false,
                     }
                 };
                 if accepted && let Err(e) = self.store.learn(&self.host, self.port, key) {
-                    self.io.note(&format!("Could not remember this host: {e}"));
+                    self.io
+                        .note(&trf("Could not remember this host: {}", &[&e.to_string()]));
                 }
                 Ok(accepted)
             }
@@ -441,9 +447,9 @@ async fn sign_in_with_security_key(
 ) -> bool {
     let through_agent = format!("ssh-add {}", path.display());
     let Some(sk) = security_key::SkKey::of(key).filter(|_| security_key::DIRECT) else {
-        io.note(&format!(
-            "{} is a key on a security key. Add it to the SSH agent ({through_agent}) and connect again.",
-            path.display()
+        io.note(&trf(
+            "{} is a key on a security key. Add it to the SSH agent ({}) and connect again.",
+            &[&path.display().to_string(), &through_agent],
         ));
         return false;
     };
@@ -460,7 +466,7 @@ async fn sign_in_with_security_key(
     }
     let signed_in = answer.is_ok_and(|a| a.success());
     if signed_in {
-        io.note("Signed in with a security key.");
+        io.note(tr("Signed in with a security key."));
     }
     signed_in
 }
@@ -496,7 +502,9 @@ macro_rules! sign_in_with_agent {
                 }
             };
             if answer.is_ok_and(|res| res.success()) {
-                $io.note("Signed in with a key from the SSH agent.");
+                $io.note(term_api::i18n::tr(
+                    "Signed in with a key from the SSH agent.",
+                ));
                 return true;
             }
         }
@@ -590,7 +598,7 @@ async fn try_key_files(
                 Ok(k) => break Some(k),
                 Err(russh::keys::Error::KeyIsEncrypted) if attempts < 3 => {
                     attempts += 1;
-                    let label = format!("Passphrase for {}: ", path.display());
+                    let label = trf("Passphrase for {}: ", &[&path.display().to_string()]);
                     match io.ask(&label, false).await {
                         Some(p) => passphrase = Some(p),
                         None => break None,
@@ -620,7 +628,7 @@ async fn try_key_files(
                 .await
             && res.success()
         {
-            io.note("Signed in with a certificate.");
+            io.note(tr("Signed in with a certificate."));
             return true;
         }
         if let Ok(res) = session
@@ -701,7 +709,7 @@ async fn try_keyboard_interactive(
 
 async fn try_password(io: &Io, session: &mut client::Handle<Client>, target: &Target) -> bool {
     if let Some(pw) = &target.password {
-        io.note("Using the password from the vault.");
+        io.note(tr("Using the password from the vault."));
         if let Ok(res) = session
             .authenticate_password(&target.user, pw.as_str())
             .await
@@ -709,10 +717,10 @@ async fn try_password(io: &Io, session: &mut client::Handle<Client>, target: &Ta
         {
             return true;
         }
-        io.say("The password from the vault was refused.\n");
+        io.say(tr("The password from the vault was refused.\n"));
     }
     for _ in 0..3 {
-        let label = format!("{}@{}'s password: ", target.user, target.host);
+        let label = trf("{}@{}'s password: ", &[&target.user, &target.host]);
         let Some(pw) = io.ask(&label, false).await else {
             return false;
         };
@@ -723,7 +731,7 @@ async fn try_password(io: &Io, session: &mut client::Handle<Client>, target: &Ta
         {
             return true;
         }
-        io.say("Permission denied, please try again.\n");
+        io.say(tr("Permission denied, please try again.\n"));
     }
     false
 }
@@ -764,7 +772,10 @@ async fn start_forward(
                         let mut stream = channel.into_stream();
                         let _ = tokio::io::copy_bidirectional(&mut socket, &mut stream).await;
                     }
-                    Err(e) => io.note(&format!("Forward to {host}:{port} failed: {e}")),
+                    Err(e) => io.note(&trf(
+                        "Forward to {}:{} failed: {}",
+                        &[&host, &port.to_string(), &e.to_string()],
+                    )),
                 }
             });
         }
@@ -797,7 +808,7 @@ async fn start_remote(
     let port = session
         .tcpip_forward(f.bind.as_str(), u32::from(f.listen))
         .await
-        .map_err(|e| format!("the server refused: {e}"))?;
+        .map_err(|e| trf("the server refused: {}", &[&e.to_string()]))?;
     // A port of 0 asks the server to choose; otherwise it is the one asked for.
     let port = if port == 0 { u32::from(f.listen) } else { port };
     io.tunnels
@@ -833,7 +844,7 @@ async fn start_socks(
             let io = Arc::clone(&io);
             tokio::spawn(async move {
                 if let Err(e) = socks_connection(socket, peer, &session).await {
-                    io.note(&format!("SOCKS connection failed: {e}"));
+                    io.note(&trf("SOCKS connection failed: {}", &[&e]));
                 }
             });
         }
@@ -858,7 +869,7 @@ async fn socks_connection(
     socket.read_exact(&mut methods).await.map_err(e)?;
     if !methods.contains(&0) {
         socket.write_all(&[5, 0xFF]).await.map_err(e)?;
-        return Err("the client wants a login".into());
+        return Err(tr("the client wants a login").into());
     }
     socket.write_all(&[5, 0]).await.map_err(e)?;
     // Request: version, command, reserved, address type, address, port.
@@ -867,7 +878,7 @@ async fn socks_connection(
     let refuse = |code: u8| [5, code, 0, 1, 0, 0, 0, 0, 0, 0];
     if req[1] != 1 {
         socket.write_all(&refuse(7)).await.map_err(e)?;
-        return Err("only CONNECT is supported".into());
+        return Err(tr("only CONNECT is supported").into());
     }
     let host = match req[3] {
         1 => {
@@ -885,11 +896,11 @@ async fn socks_connection(
             socket.read_exact(&mut n).await.map_err(e)?;
             let mut name = vec![0u8; usize::from(n[0])];
             socket.read_exact(&mut name).await.map_err(e)?;
-            String::from_utf8(name).map_err(|_| "a host name that is not text".to_string())?
+            String::from_utf8(name).map_err(|_| tr("a host name that is not text").to_string())?
         }
         _ => {
             socket.write_all(&refuse(8)).await.map_err(e)?;
-            return Err("unknown address type".into());
+            return Err(tr("unknown address type").into());
         }
     };
     let mut p = [0u8; 2];
@@ -926,11 +937,11 @@ async fn add_forward(
     let started = start_forward(Arc::clone(io), Arc::clone(session), f.clone()).await;
     let (stop, error) = match started {
         Ok(handle) => {
-            io.note(&format!("Forwarding {f}"));
+            io.note(&trf("Forwarding {}", &[&f.to_string()]));
             (Some(handle), None)
         }
         Err(e) => {
-            io.fail(&format!("Cannot forward {f}: {e}"));
+            io.fail(&trf("Cannot forward {}: {}", &[&f.to_string(), &e]));
             (None, Some(e))
         }
     };
@@ -985,7 +996,7 @@ async fn start_exec(
         let _ = channel.close().await;
         let _ = reply.send(match ended {
             Ok(()) => Ok(String::from_utf8_lossy(&out).into_owned()),
-            Err(_) => Err("the command took too long".to_string()),
+            Err(_) => Err(tr("the command took too long").to_string()),
         });
     });
 }
@@ -1081,7 +1092,7 @@ fn open_session<'a>(
                     Ok(f) => Some(Arc::new(f)),
                     Err(why) => {
                         // The shell is still wanted.
-                        io.note(&format!("X11 forwarding is off: {why}."));
+                        io.note(&trf("X11 forwarding is off: {}.", &[&why]));
                         None
                     }
                 },
@@ -1090,9 +1101,9 @@ fn open_session<'a>(
         };
         let x11 = handler.x11.clone();
         let (mut session, jumps) = if let Some(jump) = &target.jump {
-            io.note(&format!(
+            io.note(&trf(
                 "Going through {}@{}:{} ...",
-                jump.user, jump.host, jump.port
+                &[&jump.user, &jump.host, &jump.port.to_string()],
             ));
             let (via, mut jumps, _) = open_session(io, jump, store, config).await?;
             let channel = via
@@ -1104,9 +1115,15 @@ fn open_session<'a>(
                 )
                 .await
                 .map_err(|e| {
-                    format!(
-                        "{}:{} did not let us reach {}:{}: {e}",
-                        jump.host, jump.port, target.host, target.port
+                    trf(
+                        "{}:{} did not let us reach {}:{}: {}",
+                        &[
+                            &jump.host,
+                            &jump.port.to_string(),
+                            &target.host,
+                            &target.port.to_string(),
+                            &e.to_string(),
+                        ],
                     )
                 })?;
             let session = tokio::time::timeout(
@@ -1114,8 +1131,8 @@ fn open_session<'a>(
                 client::connect_stream(Arc::clone(&own), channel.into_stream(), handler),
             )
             .await
-            .map_err(|_| format!("Timed out connecting to {}:{}", target.host, target.port))?
-            .map_err(|e| format!("Cannot connect to {}:{}: {e}", target.host, target.port))?;
+            .map_err(|_| timed_out(&target.host, target.port))?
+            .map_err(|e| cannot_connect(&target.host, target.port, &e))?;
             jumps.push(via);
             (session, jumps)
         } else {
@@ -1128,8 +1145,8 @@ fn open_session<'a>(
                 ),
             )
             .await
-            .map_err(|_| format!("Timed out connecting to {}:{}", target.host, target.port))?
-            .map_err(|e| format!("Cannot connect to {}:{}: {e}", target.host, target.port))?;
+            .map_err(|_| timed_out(&target.host, target.port))?
+            .map_err(|e| cannot_connect(&target.host, target.port, &e))?;
             (session, Vec::new())
         };
         let mut signed_in = (target.use_agent
@@ -1153,13 +1170,49 @@ fn open_session<'a>(
             }
         }
         if !signed_in {
-            return Err(format!(
+            return Err(trf(
                 "Authentication failed. ({}:{})",
-                target.host, target.port
+                &[&target.host, &target.port.to_string()],
             ));
         }
         Ok((session, jumps, x11))
     })
+}
+
+fn timed_out(host: &str, port: u16) -> String {
+    trf("Timed out connecting to {}:{}", &[host, &port.to_string()])
+}
+
+fn cannot_connect(host: &str, port: u16, error: &russh::Error) -> String {
+    trf(
+        "Cannot connect to {}:{}: {}",
+        &[host, &port.to_string(), &reason(error)],
+    )
+}
+
+/// The usual ways a connection fails, in words; anything else as the library puts it.
+fn reason(error: &russh::Error) -> String {
+    use std::io::ErrorKind as Kind;
+    let words = match error {
+        russh::Error::IO(e) => match e.kind() {
+            Kind::ConnectionRefused => tr("the server refused the connection"),
+            Kind::HostUnreachable | Kind::NetworkUnreachable => {
+                tr("the network or the server cannot be reached")
+            }
+            Kind::ConnectionReset | Kind::ConnectionAborted => {
+                tr("the server broke off the connection")
+            }
+            Kind::TimedOut => tr("the server did not answer"),
+            _ if e.to_string().contains("lookup address") => {
+                tr("no server with this name was found")
+            }
+            _ => return e.to_string(),
+        },
+        russh::Error::Disconnect | russh::Error::HUP => tr("the server broke off the connection"),
+        russh::Error::UnknownKey => tr("the server's key was not accepted"),
+        other => return other.to_string(),
+    };
+    words.to_string()
 }
 
 async fn add_tunnel(
@@ -1170,11 +1223,11 @@ async fn add_tunnel(
     let port = session
         .tcpip_forward("127.0.0.1", 0)
         .await
-        .map_err(|e| format!("the server refused the tunnel: {e}"))?;
+        .map_err(|e| trf("the server refused the tunnel: {}", &[&e.to_string()]))?;
     let port16 = u16::try_from(port)
         .ok()
         .filter(|p| *p != 0)
-        .ok_or_else(|| "the server did not say which port it listens on".to_string())?;
+        .ok_or_else(|| tr("the server did not say which port it listens on").to_string())?;
     io.tunnels
         .lock()
         .map_err(|_| "poisoned lock".to_string())?
@@ -1188,9 +1241,9 @@ async fn run(
     store: HostStore,
     exit: Arc<Mutex<Option<u32>>>,
 ) -> Result<(), String> {
-    io.note(&format!(
+    io.note(&trf(
         "Connecting to {}:{} ...",
-        target.host, target.port
+        &[&target.host, &target.port.to_string()],
     ));
     let config = Arc::new(client_config(false, &[]));
     // Held for as long as the connection lives: the tunnel runs through these.
@@ -1341,13 +1394,16 @@ impl SshTransport {
                 {
                     Ok(r) => r,
                     Err(e) => {
-                        io.fail(&format!("Cannot start the network runtime: {e}"));
+                        io.fail(&trf(
+                            "Cannot start the network runtime: {}",
+                            &[&e.to_string()],
+                        ));
                         return;
                     }
                 };
                 let result = runtime.block_on(run(Arc::clone(&io), target, store, worker_exit));
                 match result {
-                    Ok(()) => io.note("\nConnection closed."),
+                    Ok(()) => io.note(&format!("\n{}", tr("Connection closed."))),
                     Err(e) => io.fail(&format!("\n{e}")),
                 }
                 // Dropping `io` ends the output stream, which tells the window the session is over.
@@ -1366,7 +1422,7 @@ impl SshTransport {
         let (tx, rx) = std::sync::mpsc::channel();
         self.send(Cmd::Sftp(tx)).map_err(|e| e.to_string())?;
         rx.recv_timeout(Duration::from_secs(20))
-            .map_err(|_| "the server did not answer".to_string())?
+            .map_err(|_| tr("the server did not answer").to_string())?
     }
 
     /// Runs one command on the server, on a channel of its own, and returns what it printed.
@@ -1376,7 +1432,7 @@ impl SshTransport {
         self.send(Cmd::Exec(command.to_string(), tx))
             .map_err(|e| e.to_string())?;
         rx.recv_timeout(Duration::from_secs(20))
-            .map_err(|_| "the server did not answer".to_string())?
+            .map_err(|_| tr("the server did not answer").to_string())?
     }
 
     /// Asks the server to listen on a port of its own (on its loopback address only) and send
@@ -1387,7 +1443,7 @@ impl SshTransport {
         self.send(Cmd::AddTunnel(tunnel, tx))
             .map_err(|e| e.to_string())?;
         rx.recv_timeout(Duration::from_secs(15))
-            .map_err(|_| "the server did not answer".to_string())?
+            .map_err(|_| tr("the server did not answer").to_string())?
     }
 
     /// The forwards of this connection and whether each is listening.
@@ -1404,7 +1460,7 @@ impl SshTransport {
         self.send(Cmd::AddForward(forward, tx))
             .map_err(|e| e.to_string())?;
         rx.recv_timeout(Duration::from_secs(10))
-            .map_err(|_| "the connection did not answer".to_string())?
+            .map_err(|_| tr("the connection did not answer").to_string())?
     }
 
     /// Stops listening for the forward at this position in [`SshTransport::forwards`]. Transfers
@@ -1417,7 +1473,7 @@ impl SshTransport {
     fn send(&self, cmd: Cmd) -> io::Result<()> {
         self.commands
             .send(cmd)
-            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "the connection is closed"))
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, tr("the connection is closed")))
     }
 }
 

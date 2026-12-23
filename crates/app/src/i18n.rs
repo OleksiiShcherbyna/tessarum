@@ -1971,6 +1971,450 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("15 minutes", "15 минут", "15 хвилин"),
     ("30 minutes", "30 минут", "30 хвилин"),
     ("60 minutes", "60 минут", "60 хвилин"),
+    (
+        "there is no DISPLAY (on macOS, install XQuartz and log in again)",
+        "нет DISPLAY (на macOS установите XQuartz и войдите в систему заново)",
+        "немає DISPLAY (на macOS встановіть XQuartz і увійдіть у систему знову)",
+    ),
+    (
+        "DISPLAY {} not understood",
+        "не удалось разобрать DISPLAY {}",
+        "не вдалося розібрати DISPLAY {}",
+    ),
+    (
+        "the security key's PIN is blocked",
+        "PIN ключа безопасности заблокирован",
+        "PIN ключа безпеки заблоковано",
+    ),
+    (
+        "too many wrong PINs: take the security key out and put it back",
+        "слишком много неверных PIN: выньте ключ безопасности и вставьте снова",
+        "забагато хибних PIN: вийміть ключ безпеки та вставте знову",
+    ),
+    (
+        "the security key has no PIN set",
+        "на ключе безопасности не задан PIN",
+        "на ключі безпеки не задано PIN",
+    ),
+    (
+        "the security key asks for its PIN",
+        "ключ безопасности просит свой PIN",
+        "ключ безпеки просить свій PIN",
+    ),
+    (
+        "the security key refused",
+        "ключ безопасности отказал",
+        "ключ безпеки відмовив",
+    ),
+    (
+        "the security key was not touched in time",
+        "ключа безопасности не коснулись вовремя",
+        "ключа безпеки не торкнулися вчасно",
+    ),
+    (
+        "the security key answered with error {}",
+        "ключ безопасности ответил ошибкой {}",
+        "ключ безпеки відповів помилкою {}",
+    ),
+    (
+        "the security key in the port does not hold this key",
+        "на вставленном ключе безопасности нет этого ключа",
+        "на вставленому ключі безпеки немає цього ключа",
+    ),
+    ("wrong PIN", "неверный PIN", "хибний PIN"),
+    (
+        "this security key is too old (it does not speak FIDO2)",
+        "этот ключ безопасности слишком старый (не поддерживает FIDO2)",
+        "цей ключ безпеки застарий (не підтримує FIDO2)",
+    ),
+    (
+        "the security key did not answer",
+        "ключ безопасности не ответил",
+        "ключ безпеки не відповів",
+    ),
+    (
+        "the request is too long for a security key",
+        "запрос слишком длинный для ключа безопасности",
+        "запит задовгий для ключа безпеки",
+    ),
+    (
+        "the security key reported a transport error {}",
+        "ключ безопасности сообщил об ошибке связи {}",
+        "ключ безпеки повідомив про помилку зв’язку {}",
+    ),
+    (
+        "the security key's answer came out of order",
+        "ответ ключа безопасности пришёл не по порядку",
+        "відповідь ключа безпеки надійшла не по порядку",
+    ),
+    (
+        "the security key's answer was not understood",
+        "не удалось разобрать ответ ключа безопасности",
+        "не вдалося розібрати відповідь ключа безпеки",
+    ),
+    (
+        "the security key sent nothing",
+        "ключ безопасности ничего не прислал",
+        "ключ безпеки нічого не надіслав",
+    ),
+    (
+        "the security key's answer was not complete",
+        "ответ ключа безопасности неполный",
+        "відповідь ключа безпеки неповна",
+    ),
+    (
+        "the security key signed for something else",
+        "ключ безопасности подписал другое",
+        "ключ безпеки підписав інше",
+    ),
+    (
+        "the security key's signature was not understood",
+        "не удалось разобрать подпись ключа безопасности",
+        "не вдалося розібрати підпис ключа безпеки",
+    ),
+    (
+        "no security key is plugged in",
+        "ключ безопасности не вставлен",
+        "ключ безпеки не вставлено",
+    ),
+    (
+        "none of the security keys could be asked: leave only the one with this key",
+        "не удалось опросить ни один ключ безопасности: оставьте только тот, на котором этот ключ",
+        "не вдалося опитати жоден ключ безпеки: залиште лише той, на якому цей ключ",
+    ),
+    (
+        "PIN of the security key: ",
+        "PIN ключа безопасности: ",
+        "PIN ключа безпеки: ",
+    ),
+    ("no PIN was given", "PIN не введён", "PIN не введено"),
+    ("Wrong PIN.", "Неверный PIN.", "Хибний PIN."),
+    (
+        "the security key's token was not understood",
+        "не удалось разобрать токен ключа безопасности",
+        "не вдалося розібрати токен ключа безпеки",
+    ),
+    (
+        "Touch your security key...",
+        "Коснитесь ключа безопасности...",
+        "Торкніться ключа безпеки...",
+    ),
+    (
+        "the security key took too long",
+        "ключ безопасности отвечал слишком долго",
+        "ключ безпеки відповідав занадто довго",
+    ),
+    (
+        "a host name is required",
+        "нужно имя сервера",
+        "потрібне ім’я сервера",
+    ),
+    (
+        "must be between 1 and 65535",
+        "должно быть от 1 до 65535",
+        "має бути від 1 до 65535",
+    ),
+    ("expected a number", "ожидается число", "очікується число"),
+    (
+        "no user given and none in the environment",
+        "пользователь не указан, и в окружении его нет",
+        "користувача не вказано, і в оточенні його немає",
+    ),
+    (
+        "expected a path or a list of paths",
+        "ожидается путь или список путей",
+        "очікується шлях або список шляхів",
+    ),
+    (
+        "expected true or false",
+        "ожидается true или false",
+        "очікується true або false",
+    ),
+    (
+        "expected a list of text",
+        "ожидается список строк",
+        "очікується список рядків",
+    ),
+    (
+        "the port must be between 1 and 65535",
+        "порт должен быть от 1 до 65535",
+        "порт має бути від 1 до 65535",
+    ),
+    (
+        "expected [user@]host[:port]",
+        "ожидается [user@]host[:port]",
+        "очікується [user@]host[:port]",
+    ),
+    (
+        "still signing in",
+        "вход ещё не выполнен",
+        "вхід ще не виконано",
+    ),
+    (
+        "The server's certificate is not accepted: {}.",
+        "Сертификат сервера не принят: {}.",
+        "Сертифікат сервера не прийнято: {}.",
+    ),
+    (
+        "WARNING: THE KEY OF {}:{} HAS CHANGED.\nSomeone may be intercepting the connection, or the server was reinstalled.\nNew fingerprint: {}\nConnection refused. If you are sure, remove the old line from the known hosts file and connect again.",
+        "ВНИМАНИЕ: КЛЮЧ {}:{} ИЗМЕНИЛСЯ.\nВозможно, соединение перехватывают или сервер переустановили.\nНовый отпечаток: {}\nВ соединении отказано. Если вы уверены, удалите старую строку из файла known hosts и подключитесь снова.",
+        "УВАГА: КЛЮЧ {}:{} ЗМІНИВСЯ.\nМожливо, з’єднання перехоплюють або сервер перевстановили.\nНовий відбиток: {}\nУ з’єднанні відмовлено. Якщо ви впевнені, видаліть старий рядок із файлу known hosts і під’єднайтеся знову.",
+    ),
+    (
+        "WARNING: {}:{} IS KNOWN, BUT WITH A KEY OF ANOTHER TYPE.\nThe server may have added a key, or someone may be intercepting the connection.\nNew {} fingerprint: {}\nContinue only if you can check it. Continue connecting (yes/no)? ",
+        "ВНИМАНИЕ: СЕРВЕР {}:{} ИЗВЕСТЕН, НО С КЛЮЧОМ ДРУГОГО ТИПА.\nВозможно, на сервере добавили ключ или соединение перехватывают.\nНовый отпечаток {}: {}\nПродолжайте, только если можете его проверить. Продолжить подключение (yes/no)? ",
+        "УВАГА: СЕРВЕР {}:{} ВІДОМИЙ, АЛЕ З КЛЮЧЕМ ІНШОГО ТИПУ.\nМожливо, на сервері додали ключ або з’єднання перехоплюють.\nНовий відбиток {}: {}\nПродовжуйте, лише якщо можете його перевірити. Продовжити під’єднання (yes/no)? ",
+    ),
+    (
+        "The authenticity of host {}:{} cannot be established.\nKey fingerprint: {}\nContinue connecting (yes/no)? ",
+        "Подлинность сервера {}:{} проверить нельзя.\nОтпечаток ключа: {}\nПродолжить подключение (yes/no)? ",
+        "Справжність сервера {}:{} перевірити неможливо.\nВідбиток ключа: {}\nПродовжити під’єднання (yes/no)? ",
+    ),
+    (
+        "Please type yes or no.\n",
+        "Введите yes или no.\n",
+        "Введіть yes або no.\n",
+    ),
+    (
+        "Could not remember this host: {}",
+        "Не удалось запомнить этот сервер: {}",
+        "Не вдалося запам’ятати цей сервер: {}",
+    ),
+    (
+        "{} is a key on a security key. Add it to the SSH agent ({}) and connect again.",
+        "{}: это ключ на ключе безопасности. Добавьте его в SSH-агент ({}) и подключитесь снова.",
+        "{}: це ключ на ключі безпеки. Додайте його до SSH-агента ({}) і під’єднайтеся знову.",
+    ),
+    (
+        "Signed in with a security key.",
+        "Вход выполнен с ключом безопасности.",
+        "Вхід виконано з ключем безпеки.",
+    ),
+    (
+        "Signed in with a key from the SSH agent.",
+        "Вход выполнен с ключом из SSH-агента.",
+        "Вхід виконано з ключем із SSH-агента.",
+    ),
+    (
+        "Passphrase for {}: ",
+        "Пароль к ключу {}: ",
+        "Пароль до ключа {}: ",
+    ),
+    (
+        "Signed in with a certificate.",
+        "Вход выполнен по сертификату.",
+        "Вхід виконано за сертифікатом.",
+    ),
+    (
+        "Using the password from the vault.",
+        "Берётся пароль из сейфа.",
+        "Береться пароль із сейфа.",
+    ),
+    (
+        "The password from the vault was refused.\n",
+        "Пароль из сейфа не принят.\n",
+        "Пароль із сейфа не прийнято.\n",
+    ),
+    ("{}@{}'s password: ", "Пароль {}@{}: ", "Пароль {}@{}: "),
+    (
+        "Permission denied, please try again.\n",
+        "Доступ запрещён, попробуйте ещё раз.\n",
+        "Доступ заборонено, спробуйте ще раз.\n",
+    ),
+    (
+        "Forward to {}:{} failed: {}",
+        "Не удалось перенаправить на {}:{}: {}",
+        "Не вдалося переспрямувати на {}:{}: {}",
+    ),
+    (
+        "the server refused: {}",
+        "сервер отказал: {}",
+        "сервер відмовив: {}",
+    ),
+    (
+        "SOCKS connection failed: {}",
+        "Соединение SOCKS не удалось: {}",
+        "З’єднання SOCKS не вдалося: {}",
+    ),
+    (
+        "the client wants a login",
+        "клиент требует вход по паролю",
+        "клієнт вимагає вхід за паролем",
+    ),
+    (
+        "only CONNECT is supported",
+        "поддерживается только CONNECT",
+        "підтримується лише CONNECT",
+    ),
+    (
+        "a host name that is not text",
+        "имя сервера не является текстом",
+        "ім’я сервера не є текстом",
+    ),
+    (
+        "unknown address type",
+        "неизвестный тип адреса",
+        "невідомий тип адреси",
+    ),
+    ("Forwarding {}", "Перенаправление {}", "Переспрямування {}"),
+    (
+        "Cannot forward {}: {}",
+        "Не удалось перенаправить {}: {}",
+        "Не вдалося переспрямувати {}: {}",
+    ),
+    (
+        "the command took too long",
+        "команда выполнялась слишком долго",
+        "команда виконувалася занадто довго",
+    ),
+    (
+        "X11 forwarding is off: {}.",
+        "Перенаправление X11 выключено: {}.",
+        "Переспрямування X11 вимкнено: {}.",
+    ),
+    (
+        "Going through {}@{}:{} ...",
+        "Идём через {}@{}:{} ...",
+        "Ідемо через {}@{}:{} ...",
+    ),
+    (
+        "{}:{} did not let us reach {}:{}: {}",
+        "{}:{} не пропустил к {}:{}: {}",
+        "{}:{} не пропустив до {}:{}: {}",
+    ),
+    (
+        "Authentication failed. ({}:{})",
+        "Не удалось войти. ({}:{})",
+        "Не вдалося увійти. ({}:{})",
+    ),
+    (
+        "Timed out connecting to {}:{}",
+        "Истекло время подключения к {}:{}",
+        "Минув час під’єднання до {}:{}",
+    ),
+    (
+        "Cannot connect to {}:{}: {}",
+        "Не удалось подключиться к {}:{}: {}",
+        "Не вдалося під’єднатися до {}:{}: {}",
+    ),
+    (
+        "the server refused the connection",
+        "сервер отклонил соединение",
+        "сервер відхилив з’єднання",
+    ),
+    (
+        "the network or the server cannot be reached",
+        "сеть или сервер недоступны",
+        "мережа або сервер недоступні",
+    ),
+    (
+        "the server broke off the connection",
+        "сервер разорвал соединение",
+        "сервер розірвав з’єднання",
+    ),
+    (
+        "the server did not answer",
+        "сервер не ответил",
+        "сервер не відповів",
+    ),
+    (
+        "no server with this name was found",
+        "сервер с таким именем не найден",
+        "сервер із таким ім’ям не знайдено",
+    ),
+    (
+        "the server's key was not accepted",
+        "ключ сервера не принят",
+        "ключ сервера не прийнято",
+    ),
+    (
+        "the server refused the tunnel: {}",
+        "сервер отказал в туннеле: {}",
+        "сервер відмовив у тунелі: {}",
+    ),
+    (
+        "the server did not say which port it listens on",
+        "сервер не сообщил, какой порт слушает",
+        "сервер не повідомив, який порт слухає",
+    ),
+    (
+        "Connecting to {}:{} ...",
+        "Подключение к {}:{} ...",
+        "Під’єднання до {}:{} ...",
+    ),
+    (
+        "Cannot start the network runtime: {}",
+        "Не удалось запустить сетевую часть: {}",
+        "Не вдалося запустити мережеву частину: {}",
+    ),
+    (
+        "Connection closed.",
+        "Соединение закрыто.",
+        "З’єднання закрито.",
+    ),
+    (
+        "the connection did not answer",
+        "соединение не отвечает",
+        "з’єднання не відповідає",
+    ),
+    (
+        "the connection is closed",
+        "соединение закрыто",
+        "з’єднання закрито",
+    ),
+    (
+        "`{}`: {} (use [bind:]listen:host:port, e.g. 8080:localhost:80)",
+        "`{}`: {} (формат [bind:]listen:host:port, например 8080:localhost:80)",
+        "`{}`: {} (формат [bind:]listen:host:port, наприклад 8080:localhost:80)",
+    ),
+    (
+        "`{}` is not a port between 1 and 65535",
+        "`{}` — не порт от 1 до 65535",
+        "`{}` — не порт від 1 до 65535",
+    ),
+    (
+        "expected three or four parts separated by colons",
+        "нужны три или четыре части через двоеточие",
+        "потрібні три або чотири частини через двокрапку",
+    ),
+    ("the host is empty", "не указан сервер", "не вказано сервер"),
+    (
+        "it is not a host certificate",
+        "это не сертификат сервера",
+        "це не сертифікат сервера",
+    ),
+    (
+        "its authority is not trusted, or its time has passed or not yet come",
+        "его центр не доверенный, либо срок действия прошёл или ещё не наступил",
+        "його центр не довірений, або строк дії минув чи ще не настав",
+    ),
+    (
+        "it carries conditions this program does not know",
+        "в нём есть условия, незнакомые этой программе",
+        "у ньому є умови, незнайомі цій програмі",
+    ),
+    (
+        "it is made out for another name",
+        "он выписан на другое имя",
+        "його видано на інше ім’я",
+    ),
+    (
+        "cannot start SFTP: {}",
+        "не удалось запустить SFTP: {}",
+        "не вдалося запустити SFTP: {}",
+    ),
+    (
+        "`{}` is not a safe file name",
+        "`{}` — небезопасное имя файла",
+        "`{}` — небезпечна назва файлу",
+    ),
+    ("`{}` has no name", "у `{}` нет имени", "у `{}` немає назви"),
+    ("setting `{}`: {}", "параметр `{}`: {}", "параметр `{}`: {}"),
+    (
+        "cannot open `{}`: {}",
+        "не удалось открыть `{}`: {}",
+        "не вдалося відкрити `{}`: {}",
+    ),
 ];
 
 /// The text for `english` in the language in use.
@@ -2069,6 +2513,32 @@ mod tests {
             trf("Cannot open `{}`: {}", &["a", "boom"]),
             "Cannot open `a`: boom"
         );
+    }
+
+    /// The crates below the window say their words through `term_api::i18n`: every one of them
+    /// has a row here.
+    #[test]
+    fn everything_said_by_ssh_and_sftp_is_translated() {
+        let sources = [
+            include_str!("../../term-api/src/error.rs"),
+            include_str!("../../term-sftp/src/lib.rs"),
+            include_str!("../../term-ssh/src/forward.rs"),
+            include_str!("../../term-ssh/src/hosts.rs"),
+            include_str!("../../term-ssh/src/module.rs"),
+            include_str!("../../term-ssh/src/security_key.rs"),
+            include_str!("../../term-ssh/src/transport.rs"),
+            include_str!("../../term-ssh/src/x11.rs"),
+        ];
+        let call = regex::Regex::new(r#"\btrf?\(\s*"((?:[^"\\]|\\.)*)""#).expect("pattern");
+        let mut found = 0;
+        for source in sources {
+            for said in call.captures_iter(source) {
+                let english = said[1].replace("\\n", "\n");
+                assert!(TABLE.iter().any(|(en, _, _)| *en == english), "{english}");
+                found += 1;
+            }
+        }
+        assert!(found > 80, "only {found} were found");
     }
 
     #[test]

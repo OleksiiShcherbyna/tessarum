@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Messages of SSH and SFTP (connecting, passwords and questions about server keys, security keys, port forwarding, errors) are in Russian and Ukrainian too, and the common reasons a connection fails are said in words.
 - Fixed (Windows): a console window opened beside the program, and closing it closed the program.
 - Fixed: in a narrow window a long quick command in the settings was squeezed into a thin column; it now sits under its name.
 - Fixed: a quick click or a tap on a touchpad could leave one cell selected.

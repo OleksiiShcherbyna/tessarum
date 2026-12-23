@@ -2,6 +2,7 @@
 //! and a key of a type not seen for a known host is asked about with a warning.
 
 use std::path::PathBuf;
+use term_api::i18n::tr;
 
 use russh::keys::{Algorithm, Certificate, HashAlg, PublicKey, known_hosts};
 
@@ -166,23 +167,23 @@ pub fn check_host_certificate(
     now: u64,
 ) -> Result<(), &'static str> {
     if !cert.cert_type().is_host() {
-        return Err("it is not a host certificate");
+        return Err(tr("it is not a host certificate"));
     }
     let prints: Vec<_> = authorities
         .iter()
         .map(|k| k.fingerprint(HashAlg::Sha256))
         .collect();
     cert.validate_at(now, &prints)
-        .map_err(|_| "its authority is not trusted, or its time has passed or not yet come")?;
+        .map_err(|_| tr("its authority is not trusted, or its time has passed or not yet come"))?;
     if !cert.critical_options().is_empty() {
-        return Err("it carries conditions this program does not know");
+        return Err(tr("it carries conditions this program does not know"));
     }
     if !cert
         .valid_principals()
         .iter()
         .any(|p| p.eq_ignore_ascii_case(host))
     {
-        return Err("it is made out for another name");
+        return Err(tr("it is made out for another name"));
     }
     Ok(())
 }

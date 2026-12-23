@@ -12,6 +12,7 @@
 
 mod color;
 mod error;
+pub mod i18n;
 mod module;
 mod transport;
 

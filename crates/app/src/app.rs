@@ -226,6 +226,8 @@ fn reveal_in_file_manager(path: &std::path::Path) {
 
 pub fn run() -> iced::Result {
     crate::fonts::warm_up();
+    // SSH and SFTP speak the language of the window.
+    term_api::i18n::set_translator(crate::i18n::tr);
     iced::application(App::boot, App::update, App::view)
         .title(App::title)
         .subscription(App::subscription)

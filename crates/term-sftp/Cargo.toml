@@ -10,6 +10,7 @@ description = "SFTP file transfer for Tessarum"
 workspace = true
 
 [dependencies]
+term-api.workspace = true
 russh-sftp = "4"
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "fs"] }

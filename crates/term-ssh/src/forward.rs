@@ -1,6 +1,7 @@
 //! Port forwarding: a port on this machine that leads to a host and port as seen from the server.
 
 use std::fmt;
+use term_api::i18n::{tr, trf};
 
 /// One local forward, written `[bind:]listen:host:port`, for example `8080:localhost:80` or
 /// `0.0.0.0:5432:db.internal:5432`.
@@ -38,13 +39,16 @@ impl Forward {
     /// Parses the text form. The error says what is wrong.
     pub fn parse(text: &str) -> Result<Forward, String> {
         let bad = |why: &str| {
-            format!("`{text}`: {why} (use [bind:]listen:host:port, e.g. 8080:localhost:80)")
+            trf(
+                "`{}`: {} (use [bind:]listen:host:port, e.g. 8080:localhost:80)",
+                &[text, why],
+            )
         };
         let port = |s: &str| {
             s.parse::<u16>()
                 .ok()
                 .filter(|p| *p > 0)
-                .ok_or_else(|| bad(&format!("`{s}` is not a port between 1 and 65535")))
+                .ok_or_else(|| bad(&trf("`{}` is not a port between 1 and 65535", &[s])))
         };
         // The host may be an IPv6 address in brackets, which contains colons.
         let mut parts: Vec<String> = Vec::new();
@@ -67,10 +71,10 @@ impl Forward {
         let (bind, listen, host, remote) = match parts.as_slice() {
             [l, h, p] => ("127.0.0.1".to_string(), l, h, p),
             [b, l, h, p] if !b.is_empty() => (strip(b), l, h, p),
-            _ => return Err(bad("expected three or four parts separated by colons")),
+            _ => return Err(bad(tr("expected three or four parts separated by colons"))),
         };
         if host.is_empty() {
-            return Err(bad("the host is empty"));
+            return Err(bad(tr("the host is empty")));
         }
         Ok(Forward {
             kind: Kind::Local,

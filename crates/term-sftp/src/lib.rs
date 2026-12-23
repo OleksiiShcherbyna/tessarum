@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
+use term_api::i18n::trf;
 
 use russh_sftp::client::SftpSession;
 use russh_sftp::protocol::OpenFlags;
@@ -29,10 +30,10 @@ pub enum Error {
         source: std::io::Error,
     },
     /// The client could not start.
-    #[error("cannot start SFTP: {0}")]
+    #[error("{}", trf("cannot start SFTP: {}", &[_0]))]
     Start(String),
     /// A name is not safe to use as a local file name.
-    #[error("`{0}` is not a safe file name")]
+    #[error("{}", trf("`{}` is not a safe file name", &[_0]))]
     UnsafeName(String),
 }
 
@@ -467,10 +468,9 @@ impl SftpClient {
         let mut folders = Vec::new();
         let mut files = Vec::new();
         for path in paths {
-            let name = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .ok_or_else(|| Error::Remote(format!("`{}` has no name", path.display())))?;
+            let name = path.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
+                Error::Remote(trf("`{}` has no name", &[&path.display().to_string()]))
+            })?;
             let target = join(remote_dir, safe_name(name)?);
             if path.is_dir() {
                 folders.push(target.clone());

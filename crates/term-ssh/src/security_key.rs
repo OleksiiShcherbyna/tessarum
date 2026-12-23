@@ -8,6 +8,7 @@
 
 use std::future::Future;
 use std::time::Duration;
+use term_api::i18n::{tr, trf};
 
 use ciborium::Value;
 use hmac::{Hmac, KeyInit, Mac};
@@ -59,20 +60,25 @@ impl Refusal {
         match status {
             0x2e => Refusal::NotHere,
             0x31 => Refusal::WrongPin,
-            0x32 => other("the security key's PIN is blocked"),
-            0x34 => other("too many wrong PINs: take the security key out and put it back"),
-            0x35 => other("the security key has no PIN set"),
-            0x36 => other("the security key asks for its PIN"),
-            0x27 => other("the security key refused"),
-            0x2f | 0x3a => other("the security key was not touched in time"),
-            n => Refusal::Other(format!("the security key answered with error 0x{n:02x}")),
+            0x32 => other(tr("the security key's PIN is blocked")),
+            0x34 => other(tr(
+                "too many wrong PINs: take the security key out and put it back",
+            )),
+            0x35 => other(tr("the security key has no PIN set")),
+            0x36 => other(tr("the security key asks for its PIN")),
+            0x27 => other(tr("the security key refused")),
+            0x2f | 0x3a => other(tr("the security key was not touched in time")),
+            n => Refusal::Other(trf(
+                "the security key answered with error {}",
+                &[&format!("0x{n:02x}")],
+            )),
         }
     }
 
     pub(crate) fn words(&self) -> String {
         match self {
-            Refusal::NotHere => "the security key in the port does not hold this key".into(),
-            Refusal::WrongPin => "wrong PIN".into(),
+            Refusal::NotHere => tr("the security key in the port does not hold this key").into(),
+            Refusal::WrongPin => tr("wrong PIN").into(),
             Refusal::Other(s) => s.clone(),
         }
     }
@@ -135,20 +141,20 @@ impl<D: Reports> Channel<D> {
                 channel.id.copy_from_slice(&answer[8..12]);
                 if answer[16] & 0x04 == 0 {
                     return Err(Refusal::Other(
-                        "this security key is too old (it does not speak FIDO2)".into(),
+                        tr("this security key is too old (it does not speak FIDO2)").into(),
                     ));
                 }
                 return Ok(channel);
             }
         }
-        Err(Refusal::Other("the security key did not answer".into()))
+        Err(Refusal::Other(tr("the security key did not answer").into()))
     }
 
     async fn write(&mut self, command: u8, data: &[u8]) -> Result<(), Refusal> {
         let length = u16::try_from(data.len())
             .ok()
             .filter(|n| usize::from(*n) <= 7609)
-            .ok_or_else(|| "the request is too long for a security key".to_string())?;
+            .ok_or_else(|| tr("the request is too long for a security key").to_string())?;
         let mut report = [0u8; REPORT];
         report[..4].copy_from_slice(&self.id);
         report[4] = command;
@@ -190,9 +196,9 @@ impl<D: Reports> Channel<D> {
                 KEEPALIVE if report[7] == UP_NEEDED => waiting(),
                 KEEPALIVE => {}
                 ERROR => {
-                    return Err(Refusal::Other(format!(
-                        "the security key reported a transport error 0x{:02x}",
-                        report[7]
+                    return Err(Refusal::Other(trf(
+                        "the security key reported a transport error {}",
+                        &[&format!("0x{:02x}", report[7])],
                     )));
                 }
                 c if c == command => break report,
@@ -206,7 +212,7 @@ impl<D: Reports> Channel<D> {
             let report = self.report().await?;
             if report[4] != sequence {
                 return Err(Refusal::Other(
-                    "the security key's answer came out of order".into(),
+                    tr("the security key's answer came out of order").into(),
                 ));
             }
             sequence += 1;
@@ -228,10 +234,11 @@ impl<D: Reports> Channel<D> {
         self.write(CBOR, &request).await?;
         let answer = self.read(CBOR, waiting).await?;
         match answer.split_first() {
-            Some((0, rest)) => ciborium::from_reader(rest)
-                .map_err(|_| Refusal::Other("the security key's answer was not understood".into())),
+            Some((0, rest)) => ciborium::from_reader(rest).map_err(|_| {
+                Refusal::Other(tr("the security key's answer was not understood").into())
+            }),
             Some((status, _)) => Err(Refusal::of(*status)),
-            None => Err(Refusal::Other("the security key sent nothing".into())),
+            None => Err(Refusal::Other(tr("the security key sent nothing").into())),
         }
     }
 }
@@ -256,7 +263,7 @@ fn bytes_under(map: &Value, key: i64) -> Result<&[u8], Refusal> {
     under(map, key)
         .and_then(Value::as_bytes)
         .map(Vec::as_slice)
-        .ok_or_else(|| Refusal::Other("the security key's answer was not complete".into()))
+        .ok_or_else(|| Refusal::Other(tr("the security key's answer was not complete").into()))
 }
 
 /// What the device vouches with.
@@ -322,7 +329,7 @@ async fn pin_token<D: Reports>(
     channel: &mut Channel<D>,
     pin: &str,
 ) -> Result<Zeroizing<Vec<u8>>, Refusal> {
-    let bad = || Refusal::Other("the security key's answer was not understood".into());
+    let bad = || Refusal::Other(tr("the security key's answer was not understood").into());
     let answer = channel
         .call(
             CLIENT_PIN,
@@ -396,14 +403,14 @@ fn number(out: &mut Vec<u8>, data: &[u8]) {
 fn blob(key: &SkKey, made: &Assertion) -> Result<Vec<u8>, Refusal> {
     if made.data.len() < 37 || made.data[..32] != Sha256::digest(&key.application)[..] {
         return Err(Refusal::Other(
-            "the security key signed for something else".into(),
+            tr("the security key signed for something else").into(),
         ));
     }
     let mut out = Vec::new();
     string(&mut out, key.algorithm.as_bytes());
     if key.algorithm.starts_with("sk-ecdsa") {
         let signature = p256::ecdsa::Signature::from_der(&made.signature)
-            .map_err(|_| "the security key's signature was not understood".to_string())?;
+            .map_err(|_| tr("the security key's signature was not understood").to_string())?;
         let (r, s) = signature.split_bytes();
         let mut pair = Vec::new();
         number(&mut pair, &r);
@@ -426,7 +433,7 @@ pub(crate) async fn sign<D: Reports, P: Person>(
     data: &[u8],
 ) -> Result<Vec<u8>, Refusal> {
     if devices.is_empty() {
-        return Err(Refusal::Other("no security key is plugged in".into()));
+        return Err(Refusal::Other(tr("no security key is plugged in").into()));
     }
     let hash = Sha256::digest(data);
     let mut channel = None;
@@ -448,30 +455,31 @@ pub(crate) async fn sign<D: Reports, P: Person>(
     let Some(mut channel) = channel else {
         return Err(if several {
             Refusal::Other(
-                "none of the security keys could be asked: leave only the one with this key".into(),
+                tr("none of the security keys could be asked: leave only the one with this key")
+                    .into(),
             )
         } else {
-            Refusal::Other("the security key did not answer".into())
+            Refusal::Other(tr("the security key did not answer").into())
         });
     };
     let proof = if key.flags & WANTS_PIN != 0 {
         let mut tries = 0;
         let token = loop {
-            let Some(pin) = person.pin("PIN of the security key: ").await else {
-                return Err(Refusal::Other("no PIN was given".into()));
+            let Some(pin) = person.pin(tr("PIN of the security key: ")).await else {
+                return Err(Refusal::Other(tr("no PIN was given").into()));
             };
             if pin.is_empty() {
-                return Err(Refusal::Other("no PIN was given".into()));
+                return Err(Refusal::Other(tr("no PIN was given").into()));
             }
             tries += 1;
             match pin_token(&mut channel, &pin).await {
                 // The device counts wrong ones and locks itself: ask once more, no further.
-                Err(Refusal::WrongPin) if tries < 2 => person.tell("Wrong PIN."),
+                Err(Refusal::WrongPin) if tries < 2 => person.tell(tr("Wrong PIN.")),
                 other => break other?,
             }
         };
         let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&token)
-            .map_err(|_| "the security key's token was not understood".to_string())?;
+            .map_err(|_| tr("the security key's token was not understood").to_string())?;
         mac.update(&hash);
         Some(mac.finalize().into_bytes()[..16].to_vec())
     } else {
@@ -487,7 +495,7 @@ pub(crate) async fn sign<D: Reports, P: Person>(
         &mut || {
             if !told {
                 told = true;
-                person.tell("Touch your security key...");
+                person.tell(tr("Touch your security key..."));
             }
         },
     )
@@ -504,7 +512,7 @@ pub(crate) async fn sign_in_time<D: Reports, P: Person>(
 ) -> Result<Vec<u8>, Refusal> {
     tokio::time::timeout(Duration::from_secs(90), sign(devices, key, person, data))
         .await
-        .unwrap_or_else(|_| Err(Refusal::Other("the security key took too long".into())))
+        .unwrap_or_else(|_| Err(Refusal::Other(tr("the security key took too long").into())))
 }
 
 #[cfg(all(not(test), any(target_os = "linux", target_os = "macos")))]
