@@ -1,3 +1,5 @@
+// Changed by Tessarum: as a registry crate its warnings were not shown; here they would be.
+#![allow(warnings)]
 /*!
 A Rust interface for Objective-C blocks.
 
