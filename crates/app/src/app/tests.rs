@@ -425,8 +425,6 @@ pub(in crate::app) fn show(app: &mut App, pane: PaneId, size: (u16, u16), script
             selection: None,
             selection_done: false,
             suggestion: None,
-            blocks: Vec::new(),
-            above: None,
             profile: "shell".into(),
             kind: "local".into(),
             label: None,

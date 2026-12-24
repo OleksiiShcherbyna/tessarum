@@ -412,15 +412,6 @@ impl App {
                     self.refresh(pane);
                 }
             }
-            Msg::JumpToCommand(pane, index) => {
-                if let Some(p) = self.panes.get(&pane)
-                    && let Ok(blocks) = p.session.command_blocks()
-                    && let Some(b) = blocks.get(index)
-                {
-                    let _ = p.session.scroll_to_line(b.prompt);
-                    self.dirty.insert(pane);
-                }
-            }
             Msg::ServersCompared(pane, result) => match result {
                 Ok(report) if self.panes.contains_key(&pane) => {
                     self.notice = None;

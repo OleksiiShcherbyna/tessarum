@@ -365,19 +365,6 @@ fn scenes() -> Vec<Scene> {
             crate::app::tests::show(app, pane, (100, 20), &script);
             app.refresh(pane);
         }),
-        ("command-above", |app, pane| {
-            let mut script = String::from(
-                "\x1b]133;A\x07$ \x1b]133;B\x07journalctl -u nginx -n 200 --no-pager\n\x1b]133;C\x07",
-            );
-            for i in 0..60 {
-                script.push_str(&format!(
-                    "Dec 24 12:00:{:02} web-01 nginx[812]: request {i} served\n",
-                    i % 60
-                ));
-            }
-            crate::app::tests::show(app, pane, (100, 20), &script);
-            app.refresh(pane);
-        }),
         ("ports", |app, pane| {
             app.ports.insert(pane, ports_panel::Panel::default());
         }),

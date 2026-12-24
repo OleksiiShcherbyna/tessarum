@@ -652,7 +652,11 @@ fn a_command_that_still_runs_takes_all_it_has_printed() {
     })
     .expect("spawn");
     finish(&s);
-    let block = s.visible_blocks(0, 6).expect("blocks")[0];
-    assert!(block.running && block.above, "{block:?}");
-    assert_eq!(block.rows, (0, 4));
+    let out = s.output_text(0).expect("text").expect("the command");
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        (lines.first(), lines.last()),
+        (Some(&"1"), Some(&"30")),
+        "{out:?}"
+    );
 }

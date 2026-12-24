@@ -35,7 +35,7 @@ pub use palette::{Palette, Rgb};
 pub use progress::Progress as ProgressReport;
 pub use session::{
     CommandBlock, MAX_MATCHES, Match, SearchOptions, Session, SessionConfig, SessionEvent,
-    VisibleBlock, ZmodemEvent,
+    ZmodemEvent,
 };
 pub use shell::{Block as MarkedBlock, Mark, Scanner as MarkScanner};
 pub use snapshot::{Attrs, Cell, Cursor, CursorShape, Modes, Snapshot, Underline};

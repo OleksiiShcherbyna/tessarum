@@ -1119,26 +1119,6 @@ impl App {
                     .y(r.y + pad)
                     .into(),
             );
-            // The command being read, kept in view: a press goes to where it was typed.
-            if let Some(command) = &p.above {
-                let strip = button(
-                    text(format!("↑ {}", visible(command)))
-                        .font(Font::MONOSPACE)
-                        .size(self.metrics.font_size * 0.9)
-                        .wrapping(iced::widget::text::Wrapping::None),
-                )
-                .width(Length::Fixed((r.w - 2.0 * pad).max(0.0)))
-                // Down to the end of the first row, so that no line is left cut in half.
-                .height(Length::Fixed(pad + self.metrics.height))
-                .padding([(pad / 2.0).floor(), 6.0])
-                .clip(true)
-                .style(crate::kit::secondary)
-                .on_press(Msg::JumpToCommand(
-                    id,
-                    p.blocks.first().map_or(0, |b| b.index),
-                ));
-                layers.push(pin(strip).x(r.x + pad).y(r.y).into());
-            }
             if many && id != tab.active {
                 // The other panes sit back: darker, with no frame anywhere.
                 let veil = Color::BLACK.scale_alpha(if luma(look.bg) > 0.5 { 0.14 } else { 0.32 });

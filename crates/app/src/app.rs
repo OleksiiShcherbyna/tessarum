@@ -331,8 +331,6 @@ pub fn run() -> iced::Result {
 
 #[derive(Debug, Clone)]
 enum Msg {
-    /// Scroll back to the line of the command at the top of the view.
-    JumpToCommand(PaneId, usize),
     Chat(crate::chat::Msg),
     ToggleChat,
     Runbook(crate::runbook::Msg),
@@ -574,10 +572,6 @@ impl term_ssh::Tunnel for GateTunnel {
 }
 
 struct Pane {
-    /// The commands in view, for the marks beside the screen.
-    blocks: Vec<term_core::VisibleBlock>,
-    /// The command whose output fills the top of the view, when its own line is above it.
-    above: Option<String>,
     session: Arc<Session>,
     snapshot: Snapshot,
     selection: Option<Selection>,
@@ -1864,8 +1858,6 @@ impl App {
                 selection: None,
                 selection_done: false,
                 suggestion: None,
-                blocks: Vec::new(),
-                above: None,
                 profile: profile.to_string(),
                 kind: cfg.kind.clone(),
                 label: cfg
@@ -2154,16 +2146,6 @@ impl App {
                     colours.ansi[3],
                 );
             }
-            p.blocks = p
-                .session
-                .visible_blocks(s.display_offset, s.rows)
-                .unwrap_or_default();
-            p.above = p
-                .blocks
-                .first()
-                .filter(|b| b.above && !s.modes.alt_screen)
-                .and_then(|b| p.session.command_text(b.index).ok().flatten())
-                .and_then(|c| c.lines().next().map(str::to_string));
             p.snapshot = s;
         }
         if let Some(p) = self.panes.get_mut(&pane) {
