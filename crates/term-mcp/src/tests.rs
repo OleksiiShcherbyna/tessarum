@@ -10,6 +10,8 @@ fn fake_window() -> mpsc::UnboundedSender<Request> {
                 Call::Read { id: 1 } => Ok("$ ls".to_string()),
                 Call::Read { .. } => Err("no such terminal".to_string()),
                 Call::Send { text, .. } => Ok(format!("typed {} bytes", text.len())),
+                Call::LastCommand { id } => Ok(format!("last of {id}")),
+                Call::Run { command, .. } => Ok(format!("ran {command}")),
             };
             let _ = r.reply.send(answer);
         }
@@ -32,6 +34,14 @@ async fn tools_are_listed_and_called() {
         .await
         .expect("answer");
     assert!(list.contains("send_to_terminal"));
+    assert!(list.contains("last_command") && list.contains("run_command"));
+    let ran = handle_line(
+        r#"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"run_command","arguments":{"id":1,"command":"uptime"}}}"#,
+        &calls,
+    )
+    .await
+    .expect("answer");
+    assert!(ran.contains("ran uptime"), "{ran}");
 
     let read = handle_line(
         r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"read_terminal","arguments":{"id":1}}}"#,

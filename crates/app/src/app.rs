@@ -599,6 +599,10 @@ impl std::fmt::Debug for McpSlot {
 struct McpSend {
     pane: PaneId,
     text: String,
+    /// The answer is what the command printed, once it has ended.
+    run: bool,
+    /// Where it would be typed, as the person knows it.
+    place: String,
     reply: tokio::sync::oneshot::Sender<Result<String, String>>,
 }
 
@@ -1024,6 +1028,8 @@ struct App {
     /// tmux connections: each shows new tmux panes as new tabs of the profile it was opened from.
     tmux: Vec<(Arc<term_tmux::Control>, String)>,
     pending_mcp: Option<McpSend>,
+    /// Agents that wait for the command they ran in a pane to end.
+    agent_runs: HashMap<PaneId, tokio::sync::oneshot::Sender<Result<String, String>>>,
     /// Last server load reading of each pane and the CPU use worked out from the two last ones.
     load: HashMap<PaneId, (term_ssh::stats::Reading, Option<f32>)>,
     search: Option<Search>,
@@ -1275,6 +1281,7 @@ impl App {
             reconnects: std::collections::HashMap::new(),
             tmux: Vec::new(),
             pending_mcp: None,
+            agent_runs: HashMap::new(),
             load: HashMap::new(),
             search: None,
             divider_drag: None,
@@ -2909,25 +2916,111 @@ impl App {
                 Ok(out)
             }
             Call::Read { id } => match self.panes.get(&id) {
-                Some(p) => Ok(p.snapshot.text().chars().take(30_000).collect()),
+                Some(p) => Ok(for_agent(&p.snapshot.text())),
                 None => Err("no such terminal".to_string()),
             },
-            Call::Send { id, text } => {
-                if !self.panes.contains_key(&id) {
-                    Err("no such terminal".to_string())
-                } else if self.pending_mcp.is_some() {
-                    Err("another request is waiting for the person".to_string())
-                } else {
-                    self.pending_mcp = Some(McpSend {
-                        pane: id,
-                        text,
-                        reply,
-                    });
+            Call::LastCommand { id } => self.last_command(id),
+            Call::Send { id, text } => match self.ask_person(id, text, false, reply) {
+                Ok(()) => return,
+                Err((why, back)) => {
+                    let _ = back.send(Err(why));
                     return;
+                }
+            },
+            Call::Run { id, command } => {
+                let checked = if command.trim().is_empty() || command.chars().any(char::is_control)
+                {
+                    Err("a command is one line, without control characters".to_string())
+                } else {
+                    self.at_empty_prompt(id)
+                };
+                match checked {
+                    Err(why) => Err(why),
+                    Ok(()) => match self.ask_person(id, command, true, reply) {
+                        Ok(()) => return,
+                        Err((why, back)) => {
+                            let _ = back.send(Err(why));
+                            return;
+                        }
+                    },
                 }
             }
         };
         let _ = reply.send(answer);
+    }
+
+    /// Keeps a request until the person answers, or gives it back with why it cannot wait.
+    fn ask_person(
+        &mut self,
+        pane: PaneId,
+        text: String,
+        run: bool,
+        reply: tokio::sync::oneshot::Sender<Result<String, String>>,
+    ) -> Result<(), (String, tokio::sync::oneshot::Sender<Result<String, String>>)> {
+        let Some(p) = self.panes.get(&pane) else {
+            return Err(("no such terminal".to_string(), reply));
+        };
+        if self.pending_mcp.is_some() {
+            return Err((
+                "another request is waiting for the person".to_string(),
+                reply,
+            ));
+        }
+        let title = self
+            .workspace
+            .tabs()
+            .iter()
+            .find(|t| t.root.panes().contains(&pane))
+            .map_or_else(String::new, |t| t.title.clone());
+        let place = match &p.label {
+            Some(label) => format!("{title} · {label}"),
+            None => title,
+        };
+        self.pending_mcp = Some(McpSend {
+            pane,
+            text,
+            run,
+            place,
+            reply,
+        });
+        Ok(())
+    }
+
+    /// Whether a command typed now would be run as it is: the shell waits and its line is empty.
+    fn at_empty_prompt(&self, pane: PaneId) -> Result<(), String> {
+        let p = self
+            .panes
+            .get(&pane)
+            .ok_or_else(|| "no such terminal".to_string())?;
+        if self.agent_runs.contains_key(&pane) {
+            return Err("a command of an agent is still running there".to_string());
+        }
+        match p.session.typed_line() {
+            Ok(Some(line)) if line.is_empty() && !p.snapshot.modes.alt_screen => Ok(()),
+            Ok(Some(_)) => Err("the person has something typed at the prompt".to_string()),
+            _ => Err("the shell there is busy or does not mark its commands".to_string()),
+        }
+    }
+
+    /// The last command that ended in `pane`, as text for an agent.
+    fn last_command(&self, pane: PaneId) -> Result<String, String> {
+        let p = self
+            .panes
+            .get(&pane)
+            .ok_or_else(|| "no such terminal".to_string())?;
+        let blocks = p.session.command_blocks().map_err(|e| e.to_string())?;
+        let i = blocks
+            .iter()
+            .rposition(|b| b.output.is_some() && !b.running)
+            .ok_or_else(|| "no command that ended is marked there".to_string())?;
+        let command = p.session.command_text(i).ok().flatten().unwrap_or_default();
+        let output = p.session.output_text(i).ok().flatten().unwrap_or_default();
+        let exit = blocks[i]
+            .exit
+            .map_or_else(|| "unknown".to_string(), |c| c.to_string());
+        Ok(for_agent(&format!(
+            "command: {command}\nexit code: {exit}\noutput:\n{output}"
+        )))
     }
 
     /// Plans the next try for a kept connection that dropped: a longer wait each time (2, 4, 8
@@ -3174,6 +3267,9 @@ impl App {
                 }
             }
             Msg::Session(pane, SessionEvent::CommandDone { code, took }) => {
+                if let Some(reply) = self.agent_runs.remove(&pane) {
+                    let _ = reply.send(self.last_command(pane));
+                }
                 // 130 is a command stopped with Ctrl+C: nothing went wrong.
                 match code {
                     Some(c)
@@ -3265,6 +3361,8 @@ impl App {
             }
             Msg::Session(pane, SessionEvent::Exited(code)) => {
                 self.progress.remove(&pane);
+                // Nothing will end the command an agent waits for: tell it now.
+                self.agent_runs.remove(&pane);
                 tracing::info!(pane, ?code, "shell exited");
                 // Remote connections stay on screen so they can be reconnected.
                 if let Some(p) = self.panes.get_mut(&pane)
@@ -3318,6 +3416,22 @@ impl App {
                 if let Some(send) = self.pending_mcp.take() {
                     let answer = if !yes {
                         Err("the person declined".to_string())
+                    } else if send.run {
+                        match self.at_empty_prompt(send.pane) {
+                            Err(why) => Err(why),
+                            Ok(()) => match self.panes.get(&send.pane) {
+                                Some(p) => {
+                                    match p.session.write(format!("{}\r", send.text).as_bytes()) {
+                                        Ok(()) => {
+                                            self.agent_runs.insert(send.pane, send.reply);
+                                            return Task::none();
+                                        }
+                                        Err(e) => Err(e.to_string()),
+                                    }
+                                }
+                                None => Err("the terminal was closed".to_string()),
+                            },
+                        }
                     } else {
                         match self.panes.get(&send.pane) {
                             Some(p) => match p.session.write(send.text.as_bytes()) {
@@ -10674,15 +10788,21 @@ fn paste_dialog(p: &PendingPaste, window: Size) -> Element<'_, Msg> {
 }
 
 fn mcp_dialog(m: &McpSend, window: Size) -> Element<'_, Msg> {
+    let (question, yes) = if m.run {
+        ("An agent wants to run a command.", "Run it")
+    } else {
+        ("An agent wants to type into a terminal.", "Type it")
+    };
     modal(
         column![
-            text(crate::i18n::tr("An agent wants to type into a terminal.")).size(18),
+            text(crate::i18n::tr(question)).size(18),
+            text(visible(&m.place)).size(13),
             preview(visible(&m.text), window, 190.0),
             row![
                 button(text(crate::i18n::tr("Decline")))
                     .style(crate::kit::secondary)
                     .on_press(Msg::McpAnswer(false)),
-                button(text(crate::i18n::tr("Type it")))
+                button(text(crate::i18n::tr(yes)))
                     .style(crate::kit::danger)
                     .on_press(Msg::McpAnswer(true)),
             ]
@@ -10691,6 +10811,13 @@ fn mcp_dialog(m: &McpSend, window: Size) -> Element<'_, Msg> {
         .spacing(12),
         560.0,
     )
+}
+
+/// Text that leaves for an agent: its secrets hidden, and no longer than an answer should be.
+fn for_agent(text: &str) -> String {
+    let clean = crate::redact::redact(text);
+    let extra = clean.chars().count().saturating_sub(30_000);
+    clean.chars().skip(extra).collect()
 }
 
 /// A command that waits for a yes, and where it would run.
@@ -11330,6 +11457,65 @@ pub(super) mod tests {
             rx.try_recv().expect("answered"),
             Err("the person declined".to_string())
         );
+    }
+
+    #[test]
+    fn an_agent_runs_a_command_only_at_an_empty_prompt_and_after_a_yes() {
+        use term_mcp::{Call, Request};
+        let (mut app, _) = App::boot();
+        app.paths = None;
+        let pane = app.workspace.active_pane().expect("pane");
+        let ask = |app: &mut App, command: &str| {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            app.on_mcp(Request {
+                call: Call::Run {
+                    id: pane,
+                    command: command.into(),
+                },
+                reply: tx,
+            });
+            rx
+        };
+        let mark = |m: &str| format!("\x1b]133;{m}\x07");
+        // Something typed at the prompt: the agent's command would be appended to it.
+        let typed = format!("{}$ {}rm -rf ", mark("A"), mark("B"));
+        show(&mut app, pane, (60, 8), &typed);
+        assert!(ask(&mut app, "ls").try_recv().expect("answered").is_err());
+        assert!(app.pending_mcp.is_none());
+        // An empty prompt after one command that ran.
+        let ready = format!(
+            "{}$ {}false\n{}password=hunter2\n{}{}$ {}",
+            mark("A"),
+            mark("B"),
+            mark("C"),
+            mark("D;1"),
+            mark("A"),
+            mark("B")
+        );
+        show(&mut app, pane, (60, 8), &ready);
+        assert!(ask(&mut app, "a\nb").try_recv().expect("answered").is_err());
+        let last = app.last_command(pane).expect("marked");
+        assert!(
+            last.contains("command: false") && last.contains("exit code: 1"),
+            "{last}"
+        );
+        assert!(!last.contains("hunter2"), "{last}");
+        let mut waiting = ask(&mut app, "uptime");
+        assert!(waiting.try_recv().is_err());
+        let _ = app.update(Msg::McpAnswer(true));
+        assert!(
+            waiting.try_recv().is_err(),
+            "answered before the command ended"
+        );
+        assert!(app.agent_runs.contains_key(&pane));
+        let _ = app.update(Msg::Session(
+            pane,
+            SessionEvent::CommandDone {
+                code: Some(0),
+                took: Duration::ZERO,
+            },
+        ));
+        assert!(waiting.try_recv().expect("answered").is_ok());
     }
 
     /// Drives the real widgets with mouse events, as a user dragging would.

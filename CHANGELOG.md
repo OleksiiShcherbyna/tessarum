@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Agents (MCP) can run a command and get its exit code and output (`run_command`, asks you first) and read the last command (`last_command`). The question now says which terminal. Secrets are hidden in what agents read.
 - A mark beside each command shows how it ended (green, red for a failure, amber while it runs); a click copies what it printed.
 - Fixed: after `clear`, or once the history was full, jumping between commands and copying their output took the wrong lines.
 - Command blocks work in a new local zsh without setting anything up (Settings, Terminal, Command blocks to switch it off). Jumping between commands, copying their output, Explain on a failed one and command suggestions come with it; your shell files are not changed.

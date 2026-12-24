@@ -267,7 +267,7 @@ One native program written in Rust. It keeps up with floods of output:
 | One-time codes | Types the code for a two-step login from the vault |
 | Backups of settings | Keeps the last twenty dated copies of your settings |
 | Keep scrollback on clear | Clear moves the screen into history instead of erasing it |
-| Control from agents (MCP) | An agent can list and read your terminals, and needs your yes each time it types |
+| Control from agents (MCP) | An agent can list and read your terminals and get the last command with its exit code; it needs your yes each time it types or runs a command |
 | Read aloud | Speaks the selected text with your system's voice; on Linux it needs `espeak-ng`, `espeak` or Speech Dispatcher |
 
 You can also add your own plugins, written as WebAssembly. A plugin can do nothing until you allow it.

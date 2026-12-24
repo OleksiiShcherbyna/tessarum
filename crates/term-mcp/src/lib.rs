@@ -35,6 +35,18 @@ pub enum Call {
         /// The text to type.
         text: String,
     },
+    /// The last command that ended in a terminal: what it was, how it ended, what it printed.
+    LastCommand {
+        /// The terminal.
+        id: u64,
+    },
+    /// Run one command and answer when it ends; the window asks the person first.
+    Run {
+        /// The terminal.
+        id: u64,
+        /// The command: one line.
+        command: String,
+    },
 }
 
 /// A call with the place to put the answer: the text for the agent, or why it did not work.
@@ -74,7 +86,9 @@ impl Info {
 const TOOLS: &str = r#"[
  {"name":"list_terminals","description":"List the terminals open in the Tessarum window: id, title and profile.","inputSchema":{"type":"object","properties":{}}},
  {"name":"read_terminal","description":"Read the text a terminal shows now.","inputSchema":{"type":"object","properties":{"id":{"type":"integer","description":"Terminal id from list_terminals"}},"required":["id"]}},
- {"name":"send_to_terminal","description":"Type text into a terminal. The person is asked to approve every call. Include a trailing newline to press Enter.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"},"text":{"type":"string"}},"required":["id","text"]}}
+ {"name":"send_to_terminal","description":"Type text into a terminal. The person is asked to approve every call. Include a trailing newline to press Enter.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"},"text":{"type":"string"}},"required":["id","text"]}},
+ {"name":"last_command","description":"The last command that ended in a terminal: the command, its exit code and its output. Needs a shell that marks its commands (zsh does by default).","inputSchema":{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}},
+ {"name":"run_command","description":"Run one command line in a terminal that waits at its prompt, wait for it to end, and return its exit code and output. The person is asked to approve every call. Prefer this to send_to_terminal for commands.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"},"command":{"type":"string"}},"required":["id","command"]}}
 ]"#;
 
 fn ok(id: &Value, result: Value) -> String {
@@ -122,6 +136,15 @@ pub async fn handle_line(line: &str, calls: &mpsc::UnboundedSender<Request>) -> 
             let call = match (name, num) {
                 ("list_terminals", _) => Some(Call::List),
                 ("read_terminal", Some(id)) => Some(Call::Read { id }),
+                ("last_command", Some(id)) => Some(Call::LastCommand { id }),
+                ("run_command", Some(id)) => {
+                    args.get("command")
+                        .and_then(Value::as_str)
+                        .map(|c| Call::Run {
+                            id,
+                            command: c.to_string(),
+                        })
+                }
                 ("send_to_terminal", Some(id)) => {
                     args.get("text")
                         .and_then(Value::as_str)
