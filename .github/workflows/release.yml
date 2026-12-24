@@ -8,6 +8,11 @@ on:
       version:
         description: Version without the v, for example 0.1.0
         required: true
+      mac_runner:
+        description: Machine that builds for macOS
+        type: choice
+        options: [macos-15, macos-15-intel]
+        default: macos-15
   push:
     tags: ["v*"]
 
@@ -17,12 +22,14 @@ permissions:
 jobs:
   build:
     strategy:
-      fail-fast: true
+      # A failed platform keeps the others: "Re-run failed jobs" then builds only that one.
+      fail-fast: false
       matrix:
         include:
           - { name: linux-x86_64, os: ubuntu-24.04 }
-          # Built on an Intel Mac: Apple silicon machines are at times not to be had.
-          - { name: macos-arm64, os: macos-15-intel, target: aarch64-apple-darwin }
+          # Built and tested on Apple silicon, the kind it ships for. When no such machine is to be
+          # had, run the workflow by hand with macos-15-intel.
+          - { name: macos-arm64, os: "${{ inputs.mac_runner || 'macos-15' }}", target: aarch64-apple-darwin }
           - { name: windows-x86_64, os: windows-latest }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
