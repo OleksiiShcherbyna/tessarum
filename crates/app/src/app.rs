@@ -26,7 +26,7 @@ use term_core::{LocalModule, Match, Palette, Rgb, Session, SessionConfig, Sessio
 use term_ui::keymap::Command;
 use term_ui::paste_guard::{self, Warning};
 use term_ui::workspace::{Closed, PaneId, Rect, Split, TabId, Workspace};
-use term_ui::{Bindings, CellMetrics, Message as TermMessage, Selection, TerminalView};
+use term_ui::{Bindings, CellMetrics, Gutter, Message as TermMessage, Selection, TerminalView};
 
 use crate::icons::{Icon, icon};
 use crate::palette;
@@ -328,6 +328,8 @@ pub fn run() -> iced::Result {
 
 #[derive(Debug, Clone)]
 enum Msg {
+    /// A click on the mark of a command: copy what it printed.
+    CopyBlock(PaneId, usize),
     Chat(crate::chat::Msg),
     ToggleChat,
     Runbook(crate::runbook::Msg),
@@ -561,6 +563,8 @@ impl term_ssh::Tunnel for GateTunnel {
 }
 
 struct Pane {
+    /// The commands in view, for the marks beside the screen.
+    blocks: Vec<term_core::VisibleBlock>,
     session: Arc<Session>,
     snapshot: Snapshot,
     selection: Option<Selection>,
@@ -2360,6 +2364,7 @@ impl App {
                 selection: None,
                 selection_done: false,
                 suggestion: None,
+                blocks: Vec::new(),
                 profile: profile.to_string(),
                 kind: cfg.kind.clone(),
                 label: cfg
@@ -2638,6 +2643,10 @@ impl App {
             && let Ok(mut s) = p.session.snapshot()
         {
             self.highlighter.apply(&mut s);
+            p.blocks = p
+                .session
+                .visible_blocks(s.display_offset, s.rows)
+                .unwrap_or_default();
             p.snapshot = s;
         }
         if let Some(p) = self.panes.get_mut(&pane) {
@@ -3380,6 +3389,22 @@ impl App {
                 let dirty: Vec<PaneId> = self.dirty.iter().copied().collect();
                 for pane in dirty {
                     self.refresh(pane);
+                }
+            }
+            Msg::CopyBlock(pane, index) => {
+                let text = self
+                    .panes
+                    .get(&pane)
+                    .and_then(|p| p.session.output_text(index).ok().flatten());
+                match text {
+                    Some(t) if !t.is_empty() => {
+                        self.notice = Some(crate::i18n::tr("Output copied.").to_string());
+                        return clipboard::write(t);
+                    }
+                    _ => {
+                        self.notice =
+                            Some(crate::i18n::tr("The command printed nothing.").to_string());
+                    }
                 }
             }
             Msg::Resized(size) => self.window = size,
@@ -9808,6 +9833,25 @@ impl App {
                     .into(),
                 );
             }
+            // Marks of the commands, in the space left of the text.
+            if pad >= 6.0 && !p.blocks.is_empty() && !p.snapshot.modes.alt_screen {
+                let gutter = Canvas::new(Gutter {
+                    blocks: &p.blocks,
+                    row: self.metrics.height,
+                    ok: crate::tokens::OK,
+                    failed: crate::tokens::DANGER,
+                    other: crate::tokens::WARNING,
+                })
+                .width(Length::Fixed(pad))
+                .height(Length::Fixed(r.h - 2.0 * pad));
+                let gutter: Element<'_, term_ui::Pressed> = gutter.into();
+                layers.push(
+                    pin(gutter.map(move |m| Msg::CopyBlock(id, m.0)))
+                        .x(r.x)
+                        .y(r.y + pad)
+                        .into(),
+                );
+            }
             let canvas: Element<'_, TermMessage> = Canvas::new(view)
                 .width(Length::Fixed(r.w - 2.0 * pad))
                 .height(Length::Fixed(r.h - 2.0 * pad))
@@ -11389,6 +11433,7 @@ pub(super) mod tests {
                 selection: None,
                 selection_done: false,
                 suggestion: None,
+                blocks: Vec::new(),
                 profile: "shell".into(),
                 kind: "local".into(),
                 label: None,

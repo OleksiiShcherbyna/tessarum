@@ -695,6 +695,11 @@ const TABLE: &[(&str, &str, &str)] = &[
     ),
     ("Command blocks", "Блоки команд", "Блоки команд"),
     (
+        "The command printed nothing.",
+        "Команда ничего не вывела.",
+        "Команда нічого не вивела.",
+    ),
+    (
         "A new local zsh marks its commands by itself: jump between them, copy their output, Explain a failed one. Your files are not changed. For other shells use Set up command blocks in the command palette.",
         "Новый локальный zsh сам размечает команды: переход между ними, копирование вывода, «Объяснить» для неудачной. Ваши файлы не меняются. Для других оболочек есть «Настроить блоки команд» в палитре команд.",
         "Новий локальний zsh сам розмічає команди: перехід між ними, копіювання виводу, «Пояснити» для невдалої. Ваші файли не змінюються. Для інших оболонок є «Налаштувати блоки команд» у палітрі команд.",

@@ -3,12 +3,14 @@
 #![cfg_attr(test, allow(clippy::expect_used))]
 
 mod boxdraw;
+mod gutter;
 pub mod input;
 pub mod keymap;
 mod metrics;
 pub mod paste_guard;
 pub mod selection;
 mod view;
+pub use gutter::{Gutter, Pressed};
 pub mod workspace;
 
 pub use keymap::{Bindings, Chord, Command};

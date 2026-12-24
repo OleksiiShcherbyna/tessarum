@@ -398,6 +398,19 @@ fn origin<T: EventListener>(term: &Term<T>) -> i64 {
     (term.grid().dropped() + term.history_size()) as i64
 }
 
+/// The part of one command that is in view, for the marks beside the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VisibleBlock {
+    /// Its place in [`Session::command_blocks`].
+    pub index: usize,
+    /// The first and last row of the screen it takes.
+    pub rows: (usize, usize),
+    /// The exit code; `None` while it runs or when the shell did not say.
+    pub exit: Option<i32>,
+    /// The command has not ended yet.
+    pub running: bool,
+}
+
 /// Notes a mark with the cursor where it is now; a finished command is added to `done`.
 fn note_mark<T: EventListener>(
     term: &Term<T>,
@@ -765,6 +778,34 @@ impl Session {
                 running: b.output.is_some() && b.end.is_none(),
             })
             .collect())
+    }
+
+    /// The commands that ran and are at least partly in view, when the view is `offset` lines
+    /// back and `rows` high.
+    pub fn visible_blocks(&self, offset: usize, rows: usize) -> Result<Vec<VisibleBlock>> {
+        let blocks = self.command_blocks()?;
+        let row = |line: i32| i64::from(line) + offset as i64;
+        let mut out: Vec<VisibleBlock> = blocks
+            .iter()
+            .enumerate()
+            // From the newest back, until what is above the view.
+            .rev()
+            .filter_map(|(index, b)| {
+                let (first, last) = b.output?;
+                let (top, bottom) = (row(b.prompt), row(last.max(first - 1)));
+                (bottom >= 0 && top < rows as i64 && bottom >= top).then(|| VisibleBlock {
+                    index,
+                    rows: (
+                        top.max(0) as usize,
+                        bottom.min(rows as i64 - 1).max(0) as usize,
+                    ),
+                    exit: b.exit,
+                    running: b.running,
+                })
+            })
+            .collect();
+        out.reverse();
+        Ok(out)
     }
 
     /// What has been typed at the prompt so far, when the shell marks its prompts and the cursor
