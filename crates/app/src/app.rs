@@ -10123,6 +10123,11 @@ impl App {
                 let a = &self.settings.config.appearance;
                 (!a.background_image.is_empty()).then(|| a.background_image.clone())
             };
+            // The keys go to this pane.
+            let typing = id == tab.active
+                && !overlay
+                && !((self.chat.focused || self.runbooks.focused) && self.chat_dock() > 0.0)
+                && !(self.in_player && self.players.contains_key(&id));
             let view = TerminalView {
                 opacity: if picture.is_some() {
                     self.settings.config.appearance.background_cover
@@ -10139,10 +10144,7 @@ impl App {
                     g: scheme.selection.g,
                     b: scheme.selection.b,
                 },
-                focused: id == tab.active
-                    && !overlay
-                    && !((self.chat.focused || self.runbooks.focused) && self.chat_dock() > 0.0)
-                    && !(self.in_player && self.players.contains_key(&id)),
+                focused: typing,
                 bindings: &self.bindings,
                 right_click_paste: t.right_click_paste,
                 middle_click_paste: true,
@@ -10211,6 +10213,20 @@ impl App {
                 .width(Length::Fixed(r.w - 2.0 * pad))
                 .height(Length::Fixed(r.h - 2.0 * pad))
                 .into();
+            let keyboard = t.input_method && typing;
+            if keyboard && let Some(c) = &p.snapshot.cursor {
+                let cell = iced::Rectangle::new(
+                    Point::new(
+                        c.col as f32 * self.metrics.width,
+                        c.row as f32 * self.metrics.height,
+                    ),
+                    Size::new(self.metrics.width, self.metrics.height),
+                );
+                let ime = term_ui::ImeInput::new(cell, move |text| {
+                    Msg::Term(id, TermMessage::Input(text.into_bytes()))
+                });
+                layers.push(pin(ime).x(r.x + pad).y(r.y + pad).into());
+            }
             layers.push(
                 pin(canvas.map(move |m| Msg::Term(id, m)))
                     .x(r.x + pad)
@@ -11807,6 +11823,34 @@ pub(super) mod tests {
         // One server, or none, is nothing to compare.
         let _ = app.compare_servers();
         assert!(app.notice.is_some());
+    }
+
+    #[test]
+    fn composed_text_reaches_the_terminal_only_when_input_methods_are_on() {
+        use iced::advanced::input_method::Event as Ime;
+        let (mut app, _) = App::boot();
+        app.paths = None;
+        app.welcome = None;
+        app.problems.clear();
+        let pane = app.workspace.active_pane().expect("pane");
+        show(&mut app, pane, (60, 8), "$ ");
+        let typed = |app: &App| {
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                Size::new(900.0, 600.0),
+                app.view(),
+            );
+            let _ = ui.simulate([iced::Event::InputMethod(Ime::Commit("漢字".into()))]);
+            ui.into_messages()
+                .filter(|m| {
+                    matches!(m, Msg::Term(id, TermMessage::Input(b))
+                        if *id == pane && b == "漢字".as_bytes())
+                })
+                .count()
+        };
+        assert_eq!(typed(&app), 0);
+        app.settings.config.terminal.input_method = true;
+        assert_eq!(typed(&app), 1);
     }
 
     /// Drives the real widgets with mouse events, as a user dragging would.

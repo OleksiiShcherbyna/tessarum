@@ -222,6 +222,7 @@
         "cursor": "program",
         "cursor_blink": false,
         "flash_taskbar": false,
+        "input_method": false,
         "long_command_alert": true,
         "notifications": true,
         "padding": 12,
@@ -1018,6 +1019,11 @@
         },
         "flash_taskbar": {
           "description": "Ask the system to flash the taskbar or bounce the dock icon when the bell rings and the\nwindow is not in front.",
+          "type": "boolean",
+          "default": false
+        },
+        "input_method": {
+          "description": "Text composed by an input method (Chinese, Japanese, Korean, dead keys). New and off.",
           "type": "boolean",
           "default": false
         },

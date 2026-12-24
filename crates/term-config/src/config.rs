@@ -252,6 +252,8 @@ pub struct Terminal {
     /// Start a local zsh so that it marks its commands: jumping between them, copying output,
     /// Explain on a failed one. Nothing of yours is changed. Takes effect in new tabs.
     pub shell_integration: bool,
+    /// Text composed by an input method (Chinese, Japanese, Korean, dead keys). New and off.
+    pub input_method: bool,
 }
 
 impl Default for Terminal {
@@ -274,6 +276,7 @@ impl Default for Terminal {
             notifications: true,
             suggest_commands: true,
             shell_integration: true,
+            input_method: false,
         }
     }
 }

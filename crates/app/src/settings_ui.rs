@@ -225,6 +225,7 @@ pub enum Msg {
     Notifications(bool),
     SuggestCommands(bool),
     ShellIntegration(bool),
+    InputMethod(bool),
     Padding(String),
     TabWidth(String),
     ResetSection,
@@ -424,6 +425,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         Msg::Notifications(v) => config.terminal.notifications = *v,
         Msg::SuggestCommands(v) => config.terminal.suggest_commands = *v,
         Msg::ShellIntegration(v) => config.terminal.shell_integration = *v,
+        Msg::InputMethod(v) => config.terminal.input_method = *v,
         Msg::FontWeight(v) => config.appearance.font_weight = v.clone(),
         Msg::BoldWeight(v) => config.appearance.bold_weight = v.clone(),
         Msg::LinePadding(v) => {
@@ -806,6 +808,11 @@ pub const INDEX: &[(Section, &str, &str)] = &[
         Section::Terminal,
         "Command blocks",
         "shell_integration zsh marks prompt exit",
+    ),
+    (
+        Section::Terminal,
+        "Input methods",
+        "input_method ime chinese japanese korean compose dead keys",
     ),
     (Section::Vault, "Lock after", "autolock_minutes idle"),
     (
@@ -2277,6 +2284,12 @@ fn page_for<'a>(
                 "Command blocks",
                 "A new local zsh marks its commands by itself: jump between them, copy their output, Explain a failed one. Your files are not changed. For other shells use Set up command blocks in the command palette.",
                 toggler(t.shell_integration).on_toggle(Msg::ShellIntegration),
+            ),
+            setting(
+                fg,
+                "Input methods",
+                "Type Chinese, Japanese, Korean and accented letters with the input method of your system. New: switch off if typing misbehaves.",
+                toggler(t.input_method).on_toggle(Msg::InputMethod),
             ),
             setting(
                 fg,
