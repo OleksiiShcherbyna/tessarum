@@ -173,6 +173,8 @@ A program on the server can open its window on your screen. Turn it on in the SS
 
 ## Find it, run it
 
+**Each command on its own.** A mark beside a command shows how it ended; click it to copy what it printed. In a long output the command stays at the top, and `Cmd`+click on `file:line` opens it in your editor. zsh and bash 4.4 or newer need no setup.
+
 **Search every tab at once.** Which window printed that error? Open the command palette, choose **Find in all tabs**, click the line, and you are there.
 
 <p align="center">
@@ -195,13 +197,15 @@ A program on the server can open its window on your screen. Turn it on in the SS
 
 **Passwords from your manager**. In a profile write `op://Work/web/password` (1Password) or `bw:web server` (Bitwarden) where a vault entry would go. The password is asked from `op` or `bw` only when the server wants it, and is not stored. Bitwarden needs an unlocked session: `BW_SESSION` in the environment, or in the vault under `bw_session`.
 
+**What changed between servers?** Put them side by side in one tab and choose **Compare the servers of this tab**: each is read, nothing is changed, and your model says what differs.
+
 **Branch and ports at a glance**. An agent's tab says which git branch it works on and which ports its programs listen on, so you know where the development server came up.
 
 **Conversations survive a restart**. An agent tab brought back at launch goes on where it was: Claude Code, Codex and opencode are resumed in their folder.
 
 **Session player**. The recordings of your sessions play back in a tab, with long pauses cut short: space pauses, arrows step, up to 16x; speed, the longest pause and the folder are set in Settings, and the player can be switched off there. Search all of them for a command or an error and start playing at that line. One button asks your model what was done on the machine; secrets are blanked out before anything is sent.
 
-**Runbooks**. Keep the steps of a task in a Markdown file: the panel on the right shows its words, and every command gets a button to run it or to type it at your prompt. The pencil edits the file, the bin removes it (it asks first). A blank like `{?service}` is asked once. Point the folder at a repository and the whole team has the same steps. Production servers still ask before a command that changes things.
+**Runbooks**. **Make a runbook from this session** saves the commands that worked, without secrets. Keep the steps of a task in a Markdown file: the panel on the right shows its words, and every command gets a button to run it or to type it at your prompt. The pencil edits the file, the bin removes it (it asks first). A blank like `{?service}` is asked once. Point the folder at a repository and the whole team has the same steps. Production servers still ask before a command that changes things.
 
 ## A complete terminal
 

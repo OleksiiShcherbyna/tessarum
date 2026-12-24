@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-24)
 
 - Fixed: in a narrow pane (beside the chat, the changes or a runbook) the strip above a server no longer loses the server's name.
 - Security: the question before an agent or a paste sends text now shows characters that turn the reading order around or take no room (they could make a command read otherwise than it runs); such a paste asks first.
