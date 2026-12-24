@@ -660,19 +660,3 @@ fn a_command_that_still_runs_takes_all_it_has_printed() {
         "{out:?}"
     );
 }
-
-#[test]
-fn the_row_of_a_command_is_found_under_a_prompt_of_several_lines() {
-    let script = r"printf '\033]133;A\007\nme in ~\n> \033]133;B\007ls\n\033]133;C\007gone\n\033]133;D;1\007'";
-    let s = Session::spawn(SessionConfig {
-        program: Some("/bin/sh".into()),
-        args: vec!["-c".into(), script.into()],
-        cols: 40,
-        rows: 10,
-        ..SessionConfig::default()
-    })
-    .expect("spawn");
-    finish(&s);
-    let block = s.visible_blocks(0, 10).expect("blocks")[0];
-    assert_eq!((block.rows.0, block.command), (0, Some(2)));
-}

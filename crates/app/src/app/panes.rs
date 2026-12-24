@@ -1119,8 +1119,6 @@ impl App {
                     .y(r.y + pad)
                     .into(),
             );
-            layers.extend(self.command_marks(id, p, r, pad));
-            layers.extend(self.command_header(id, p, r, pad));
             if many && id != tab.active {
                 // The other panes sit back: darker, with no frame anywhere.
                 let veil = Color::BLACK.scale_alpha(if luma(look.bg) > 0.5 { 0.14 } else { 0.32 });

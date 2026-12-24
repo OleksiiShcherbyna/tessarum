@@ -447,12 +447,15 @@ pub struct Config {
     /// Who answers in the AI chat.
     #[serde(default)]
     pub ai_chat: AiChat,
-    /// The session player (`[player]`).
     #[serde(default)]
-    /// The marks of commands.
-    pub command_marks: CommandMarks,
-    /// The command header.
-    pub command_header: CommandHeader,
+    /// Settings of the two plugins that were taken out; see [`Features`].
+    #[serde(skip_serializing)]
+    #[schemars(skip)]
+    pub command_marks: Option<Gone>,
+    #[serde(skip_serializing)]
+    #[schemars(skip)]
+    pub command_header: Option<Gone>,
+    /// The session player (`[player]`).
     pub player: Player,
     /// A folder that a file-sync service keeps in step between your machines. "Sync: send" and
     /// "Sync: get" in the palette copy the settings, schemes and the (encrypted) vault there and
@@ -488,31 +491,6 @@ impl Default for AiChat {
             provider: "auto".into(),
             model: String::new(),
             keep: true,
-        }
-    }
-}
-
-/// How the marks of commands look (when the plugin is on).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
-pub struct CommandMarks {
-    /// Mark commands that ended well too, not only the failed ones.
-    pub successful: bool,
-}
-
-/// What the command header stays quiet for (when the plugin is on).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
-pub struct CommandHeader {
-    /// Programs that are a place you work in rather than a command you read: names with spaces
-    /// between them.
-    pub quiet_for: String,
-}
-
-impl Default for CommandHeader {
-    fn default() -> Self {
-        Self {
-            quiet_for: "ssh mosh telnet tmux screen su claude codex".into(),
         }
     }
 }
@@ -556,6 +534,16 @@ impl Default for AskAi {
             provider: "auto".into(),
             model: String::new(),
         }
+    }
+}
+
+/// A setting that no longer exists: whatever it says is read and forgotten.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gone;
+
+impl<'de> Deserialize<'de> for Gone {
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> std::result::Result<Self, D::Error> {
+        serde::de::IgnoredAny::deserialize(from).map(|_| Gone)
     }
 }
 
@@ -604,10 +592,14 @@ pub struct Features {
     pub password_managers: bool,
     /// A panel with what changed in the folder since the last commit.
     pub changes: bool,
-    /// A dot at the right of a command's line; a click copies what it printed.
-    pub command_marks: bool,
-    /// While you read back, the command whose output is at the top is named in a corner.
-    pub command_header: bool,
+    // Two plugins that were tried and taken out before a release. Files that name them still
+    // load; the names are dropped at the next save.
+    #[serde(skip_serializing)]
+    #[schemars(skip)]
+    pub command_marks: Option<Gone>,
+    #[serde(skip_serializing)]
+    #[schemars(skip)]
+    pub command_header: Option<Gone>,
 }
 
 impl Default for Features {
@@ -633,15 +625,15 @@ impl Default for Features {
             agent_info: true,
             password_managers: true,
             changes: true,
-            command_marks: false,
-            command_header: false,
+            command_marks: None,
+            command_header: None,
         }
     }
 }
 
 impl Features {
     /// The ids of the switches, in the order the settings list them.
-    pub const IDS: [&'static str; 22] = [
+    pub const IDS: [&'static str; 20] = [
         "chat",
         "confirm_close",
         "keep_scrollback",
@@ -662,8 +654,6 @@ impl Features {
         "agent_info",
         "password_managers",
         "changes",
-        "command_marks",
-        "command_header",
     ];
 
     /// Whether the feature with this id is on. An unknown id is off.
@@ -689,8 +679,6 @@ impl Features {
             "agent_info" => self.agent_info,
             "password_managers" => self.password_managers,
             "changes" => self.changes,
-            "command_marks" => self.command_marks,
-            "command_header" => self.command_header,
             _ => false,
         }
     }
@@ -718,8 +706,6 @@ impl Features {
             "agent_info" => self.agent_info = on,
             "password_managers" => self.password_managers = on,
             "changes" => self.changes = on,
-            "command_marks" => self.command_marks = on,
-            "command_header" => self.command_header = on,
             _ => {}
         }
     }
@@ -911,8 +897,8 @@ impl Default for Config {
             ask_ai: AskAi::default(),
             ai_chat: AiChat::default(),
             player: Player::default(),
-            command_marks: CommandMarks::default(),
-            command_header: CommandHeader::default(),
+            command_marks: None,
+            command_header: None,
             sync_folder: None,
             sftp_editor: None,
             runbooks_dir: None,
@@ -1191,6 +1177,18 @@ pub fn json_schema() -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn settings_of_the_plugins_that_were_taken_out_still_load() {
+        let text = "[features]\ncommand_marks = true\ncommand_header = false\n\n\
+                    [command_marks]\nsuccessful = true\n\n[command_header]\nquiet_for = \"ssh\"\n";
+        let config = super::Config::parse(text, "config.toml", &["dark"]).expect("loads");
+        let saved = toml::to_string(&config).expect("saves");
+        assert!(
+            !saved.contains("command_marks") && !saved.contains("command_header"),
+            "{saved}"
+        );
+    }
+
     use super::*;
 
     const SCHEMES: &[&str] = &["dark", "light"];

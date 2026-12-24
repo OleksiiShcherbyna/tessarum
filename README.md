@@ -173,7 +173,7 @@ A program on the server can open its window on your screen. Turn it on in the SS
 
 ## Find it, run it
 
-**Each command on its own.** Jump from command to command and copy the output of the last one. Two optional plugins add a mark beside a failed command and, while you scroll back, the name of the command you are reading. `Cmd`+click on `file:line` opens it in your editor. zsh and bash 4.4 or newer need no setup.
+**Each command on its own.** Jump from command to command and copy the output of the last one. `Cmd`+click on `file:line` opens it in your editor. zsh and bash 4.4 or newer need no setup.
 
 **Search every tab at once.** Which window printed that error? Open the command palette, choose **Find in all tabs**, click the line, and you are there.
 
