@@ -111,6 +111,8 @@ impl App {
         if !self.dirty.is_empty() || self.anim.active() || self.switch_kick {
             subs.push(window::frames().map(Msg::Frame));
         }
+        #[cfg(target_os = "macos")]
+        subs.push(Subscription::run(access::access_events));
         subs.push(iced::event::listen_with(|event, _, _| match event {
             iced::Event::Window(window::Event::FileDropped(p)) => Some(Msg::Dropped(p)),
             iced::Event::Window(window::Event::Focused) => Some(Msg::Away(false)),

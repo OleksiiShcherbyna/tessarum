@@ -29,6 +29,10 @@ impl App {
         self.anim
             .aim(AnimKey::Dock, if self.sidebar_pinned { 1.0 } else { 0.0 });
         self.aim_groups();
+        #[cfg(target_os = "macos")]
+        {
+            task = Task::batch([task, self.tell_screen_reader()]);
+        }
         task
     }
 
@@ -75,7 +79,16 @@ impl App {
                     self.activity.insert(tab.id);
                 }
             }
-            Msg::Away(away) => self.away = away,
+            Msg::Away(away) => {
+                self.away = away;
+                #[cfg(target_os = "macos")]
+                term_access::focused(!away);
+            }
+            // The words are put together after every message, this one included.
+            #[cfg(target_os = "macos")]
+            Msg::Watched => self.heard = Some(term_access::Screen::default()),
+            #[cfg(target_os = "macos")]
+            Msg::Heard(screen) => self.heard = Some(screen),
             Msg::CopyMade(profile, made) => match made {
                 Ok(copy) => {
                     let said = crate::i18n::trf(

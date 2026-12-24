@@ -1,0 +1,29 @@
+[package]
+name = "term-access"
+description = "What a screen reader is told about the window (macOS)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+accesskit = "0.25"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+accesskit_macos = "0.27"
+futures-channel = "0.3"
+raw-window-handle = "0.6"
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+raw-window-handle = "0.6"
+objc2 = "0.5"
+objc2-app-kit = { version = "0.2", default-features = false, features = ["std", "alloc", "NSApplication", "NSResponder", "NSView", "NSWindow", "NSGraphics"] }
+objc2-foundation = { version = "0.2", default-features = false, features = ["std", "alloc", "NSArray", "NSGeometry", "NSString", "NSThread"] }
+
+# A real window needs the main thread.
+[[test]]
+name = "window"
+harness = false
+
+[lints]
+workspace = true

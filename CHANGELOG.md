@@ -2,6 +2,7 @@
 
 ## 0.4.0 (2026-12-24)
 
+- macOS: a first support for screen readers. VoiceOver is told the tabs, the lines of the terminal with the cursor, and the question or notice on screen. The rest of the window (settings, panels, buttons) is not told yet.
 - Fixed: in a narrow pane (beside the chat, the changes or a runbook) the strip above a server no longer loses the server's name.
 - Security: the question before an agent or a paste sends text now shows characters that turn the reading order around or take no room (they could make a command read otherwise than it runs); such a paste asks first.
 - Security: a received file no longer keeps those characters in its name, or a name Windows takes for a device (`CON`, `COM1`).

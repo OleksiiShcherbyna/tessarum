@@ -1027,3 +1027,30 @@ fn a_tab_with_a_recording_comes_back_as_one() {
     app.restore(&saved);
     assert!(app.players.contains_key(&pane));
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_screen_reader_is_told_the_tabs_and_the_question_but_no_passphrase() {
+    let (mut app, _) = App::boot();
+    app.paths = None;
+    let pane = app.workspace.active_pane().expect("pane");
+    let words = app.screen_words();
+    assert_eq!(words.tabs.len(), 1);
+    assert!(words.tabs[0].1, "the tab in front");
+    assert!(words.says.is_none());
+    app.pending_paste = Some(PendingPaste {
+        pane,
+        text: "rm -rf build\nls".into(),
+        warnings: vec![Warning::MultipleLines],
+    });
+    let said = app.screen_words().says.expect("the question");
+    assert!(said.contains("rm -rf build"), "{said}");
+    app.pending_paste = None;
+    app.unlock = Some(Unlock {
+        pass: Zeroizing::new("correct horse".into()),
+        error: None,
+        then: None,
+    });
+    let words = app.screen_words();
+    assert!(!format!("{words:?}").contains("correct horse"));
+}

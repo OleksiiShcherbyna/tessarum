@@ -443,6 +443,12 @@ enum Msg {
     Welcome(crate::welcome::Act),
     /// Collect the state of the server of a pane and have the model read it.
     ServerCheck(PaneId),
+    /// A screen reader began to read the window.
+    #[cfg(target_os = "macos")]
+    Watched,
+    /// The screen reader has been told this.
+    #[cfg(target_os = "macos")]
+    Heard(term_access::Screen),
     /// A task on a server, step by step.
     ServerAgentOpen(PaneId),
     ServerAgent(server_agent::Msg2),
@@ -1178,6 +1184,9 @@ struct App {
     activity: HashSet<TabId>,
     problems: Vec<String>,
     notice: Option<String>,
+    /// What the screen reader was told last; `None` until the bridge is on the window.
+    #[cfg(target_os = "macos")]
+    heard: Option<term_access::Screen>,
 }
 
 fn search_id() -> iced::widget::Id {
@@ -1298,6 +1307,8 @@ impl App {
             blink_on: true,
             vault_used: std::time::Instant::now(),
             title: "Tessarum".into(),
+            #[cfg(target_os = "macos")]
+            heard: None,
             pending_paste: None,
             pending_close: None,
             reconnects: std::collections::HashMap::new(),
@@ -4218,6 +4229,9 @@ const AI_AGENTS: &str = "AI agents";
 /// Shells and containers found here.
 const ON_THIS_COMPUTER: &str = "On this computer";
 
+#[cfg(target_os = "macos")]
+#[path = "app/access.rs"]
+mod access;
 #[path = "app/agents_access.rs"]
 mod agents_access;
 #[path = "app/chrome.rs"]
