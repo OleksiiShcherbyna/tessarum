@@ -2,7 +2,9 @@
 
 ## 0.4.1 (2026-12-24)
 
-- Removed the strip that kept a command at the top of a long output: during `ssh` it stayed for the whole session, covering a line.
+- Command marks and the command kept in view are now two plugins, **off until you switch them on** (Settings, Plugins), and drawn anew:
+  - **Command marks**: a dot at the right of the line of a command that failed; a click copies what it printed. It can mark successful commands too.
+  - **Command header**: only while you scroll back through a long output, its command is named in the upper right corner; a click goes to it. It stays quiet for `ssh`, `tmux` and other programs you work in (the list is yours).
 - Errors and warnings are coloured (`command not found`, `error:`, `WARNING` and the like) in output that has no colour of its own; switched off under Settings, Terminal.
 - Removed the coloured marks beside commands: selecting text copies what is needed, and the marks were in the way. Jumping between commands, copying the last output and Explain on a failed command stay.
 

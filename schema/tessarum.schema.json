@@ -51,6 +51,20 @@
         "provider": "auto"
       }
     },
+    "command_header": {
+      "description": "The command header.",
+      "$ref": "#/$defs/CommandHeader",
+      "default": {
+        "quiet_for": "ssh mosh telnet tmux screen su claude codex"
+      }
+    },
+    "command_marks": {
+      "description": "The session player (`[player]`).\nThe marks of commands.",
+      "$ref": "#/$defs/CommandMarks",
+      "default": {
+        "successful": false
+      }
+    },
     "default_profile": {
       "description": "Profile used by the \"new tab\" shortcut.",
       "type": "string",
@@ -67,6 +81,8 @@
         "changes": true,
         "chat": true,
         "click_cursor": true,
+        "command_header": false,
+        "command_marks": false,
         "confirm_close": false,
         "explain_failed": true,
         "keep_scrollback": false,
@@ -107,7 +123,6 @@
       "default": {}
     },
     "player": {
-      "description": "The session player (`[player]`).",
       "$ref": "#/$defs/Player",
       "default": {
         "dir": null,
@@ -473,6 +488,30 @@
       },
       "additionalProperties": false
     },
+    "CommandHeader": {
+      "description": "What the command header stays quiet for (when the plugin is on).",
+      "type": "object",
+      "properties": {
+        "quiet_for": {
+          "description": "Programs that are a place you work in rather than a command you read: names with spaces\nbetween them.",
+          "type": "string",
+          "default": "ssh mosh telnet tmux screen su claude codex"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CommandMarks": {
+      "description": "How the marks of commands look (when the plugin is on).",
+      "type": "object",
+      "properties": {
+        "successful": {
+          "description": "Mark commands that ended well too, not only the failed ones.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
     "Features": {
       "description": "Extra features. Every one is off by default but the AI chat, which sends nothing until you\nwrite in it.",
       "type": "object",
@@ -511,6 +550,16 @@
           "description": "Option-click (Alt-click) moves the cursor in the line being typed.",
           "type": "boolean",
           "default": true
+        },
+        "command_header": {
+          "description": "While you read back, the command whose output is at the top is named in a corner.",
+          "type": "boolean",
+          "default": false
+        },
+        "command_marks": {
+          "description": "A dot at the right of a command's line; a click copies what it printed.",
+          "type": "boolean",
+          "default": false
         },
         "confirm_close": {
           "description": "Ask before a tab, or several tabs at once, are closed.",

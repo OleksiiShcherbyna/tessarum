@@ -365,6 +365,34 @@ fn scenes() -> Vec<Scene> {
             crate::app::tests::show(app, pane, (100, 20), &script);
             app.refresh(pane);
         }),
+        ("command-plugins", |app, pane| {
+            app.settings.config.features.command_marks = true;
+            app.settings.config.features.command_header = true;
+            app.settings.config.command_marks.successful = true;
+            let mut script = String::new();
+            for (command, output, code) in [
+                ("df -h /", "/dev/vda1  80G  61G  16G  80% /", 0),
+                ("cat /etc/missing.conf", "cat: No such file or directory", 1),
+            ] {
+                script.push_str(&format!(
+                    "\x1b]133;A\x07$ \x1b]133;B\x07{command}\n\x1b]133;C\x07{output}\n\x1b]133;D;{code}\x07"
+                ));
+            }
+            crate::app::tests::show(app, pane, (80, 20), &script);
+            app.refresh(pane);
+        }),
+        ("command-header", |app, pane| {
+            app.settings.config.features.command_header = true;
+            let mut script = String::from(
+                "\x1b]133;A\x07$ \x1b]133;B\x07journalctl -u nginx -n 200 --no-pager\n\x1b]133;C\x07",
+            );
+            for i in 0..60 {
+                script.push_str(&format!("web-01 nginx[812]: request {i} served\n"));
+            }
+            crate::app::tests::show(app, pane, (80, 20), &script);
+            let _ = app.panes[&pane].session.scroll_to_line(-20);
+            app.refresh(pane);
+        }),
         ("ports", |app, pane| {
             app.ports.insert(pane, ports_panel::Panel::default());
         }),
@@ -513,4 +541,122 @@ fn pictures_for_the_readme() {
     }
     settle(&mut app);
     shoot(&app, &out.join("color-schemes"));
+}
+
+/// A command that failed and then a long one still being read, as the shell marks them.
+fn marked_script(long: &str) -> String {
+    let mut script = String::from(
+        "\x1b]133;A\x07$ \x1b]133;B\x07cat /etc/missing.conf\n\x1b]133;C\x07\
+         cat: /etc/missing.conf: No such file or directory\n\x1b]133;D;1\x07",
+    );
+    script.push_str(&format!(
+        "\x1b]133;A\x07$ \x1b]133;B\x07{long}\n\x1b]133;C\x07"
+    ));
+    for i in 0..60 {
+        script.push_str(&format!("line {i} of the output\n"));
+    }
+    script.push_str("\x1b]133;D;0\x07");
+    script
+}
+
+/// Presses everywhere down the right edge of the window and tells what was asked for.
+fn pressed_down_the_right_edge(app: &App) -> Vec<Msg> {
+    let mut said = Vec::new();
+    for y in (40..app.window.height as u32).step_by(6) {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.window, app.view());
+        ui.point_at(Point::new(app.window.width - 6.0, y as f32));
+        let _ = ui.simulate(iced_test::simulator::click());
+        said.extend(
+            ui.into_messages()
+                .filter(|m| matches!(m, Msg::CopyBlock(..))),
+        );
+    }
+    said
+}
+
+fn scrolled_to(app: &mut App, pane: PaneId, line: i32) {
+    app.panes[&pane]
+        .session
+        .scroll_to_line(line)
+        .expect("scroll");
+    app.refresh(pane);
+}
+
+#[test]
+fn the_command_plugins_show_nothing_until_switched_on_and_then_answer_presses() {
+    let (mut app, pane) = fresh(Size::new(900.0, 500.0));
+    crate::i18n::set(crate::i18n::Lang::En);
+    crate::app::tests::show(&mut app, pane, (100, 20), &marked_script("seq 1 60"));
+    app.refresh(pane);
+    let header = "↑ seq 1 60";
+    let has_header = |app: &App| {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.window, app.view());
+        ui.click(header).is_ok()
+    };
+    // Back where the failed command's line is in view.
+    let top = app.panes[&pane].session.command_blocks().expect("blocks")[0].prompt;
+    scrolled_to(&mut app, pane, top);
+    assert!(
+        pressed_down_the_right_edge(&app).is_empty(),
+        "marks are off"
+    );
+
+    app.settings.config.features.command_marks = true;
+    app.settings.config.features.command_header = true;
+    let said = pressed_down_the_right_edge(&app);
+    assert!(
+        !said.is_empty() && said.iter().all(|m| matches!(m, Msg::CopyBlock(_, 0))),
+        "only the failed command has a dot: {said:?}"
+    );
+
+    // The marks lie over the terminal; beside a dot the terminal still takes the pointer, so
+    // that its text can be selected there.
+    let reached = |app: &App| {
+        (50..200u32).step_by(8).all(|y| {
+            let mut ui =
+                iced_test::Simulator::with_size(iced::Settings::default(), app.window, app.view());
+            ui.point_at(Point::new(app.window.width - 100.0, y as f32));
+            let _ = ui.simulate(iced_test::simulator::click());
+            ui.into_messages().any(|m| matches!(m, Msg::Term(..)))
+        })
+    };
+    assert!(reached(&app), "text under the marks cannot be selected");
+
+    // Deep in the long output its command is named, and a press goes there.
+    scrolled_to(&mut app, pane, -20);
+    assert!(app.panes[&pane].snapshot.display_offset > 0);
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), app.window, app.view());
+    ui.click(header).expect("the name of the command");
+    let said: Vec<Msg> = ui.into_messages().collect();
+    assert!(
+        said.iter().any(|m| matches!(m, Msg::JumpToCommand(_, 1))),
+        "{said:?}"
+    );
+    app.settings.config.features.command_header = false;
+    assert!(!has_header(&app));
+    app.settings.config.features.command_header = true;
+
+    // At the bottom, where one works, nothing covers the screen.
+    let _ = app.panes[&pane].session.scroll_to_bottom();
+    app.refresh(pane);
+    assert!(!has_header(&app));
+}
+
+#[test]
+fn a_session_on_a_server_is_never_named_over_the_screen() {
+    let (mut app, pane) = fresh(Size::new(900.0, 500.0));
+    crate::i18n::set(crate::i18n::Lang::En);
+    app.settings.config.features.command_header = true;
+    crate::app::tests::show(
+        &mut app,
+        pane,
+        (100, 20),
+        &marked_script("ssh quix@10.0.0.1"),
+    );
+    app.refresh(pane);
+    scrolled_to(&mut app, pane, -20);
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), app.window, app.view());
+    assert!(ui.click("↑ ssh quix@10.0.0.1").is_err());
 }

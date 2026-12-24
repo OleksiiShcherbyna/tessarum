@@ -26,7 +26,7 @@ use term_core::{LocalModule, Match, Palette, Rgb, Session, SessionConfig, Sessio
 use term_ui::keymap::Command;
 use term_ui::paste_guard::{self, Warning};
 use term_ui::workspace::{Closed, PaneId, Rect, Split, TabId, Workspace};
-use term_ui::{Bindings, CellMetrics, Message as TermMessage, Selection, TerminalView};
+use term_ui::{Bindings, CellMetrics, Gutter, Message as TermMessage, Selection, TerminalView};
 
 use crate::icons::{Icon, icon};
 use crate::palette;
@@ -439,6 +439,10 @@ enum Msg {
     Welcome(crate::welcome::Act),
     /// Collect the state of the server of a pane and have the model read it.
     ServerCheck(PaneId),
+    /// A click on the mark of a command: copy what it printed.
+    CopyBlock(PaneId, usize),
+    /// A click on the name of the command being read: go to where it was typed.
+    JumpToCommand(PaneId, usize),
     /// A screen reader began to read the window.
     #[cfg(target_os = "macos")]
     Watched,
@@ -572,6 +576,10 @@ impl term_ssh::Tunnel for GateTunnel {
 }
 
 struct Pane {
+    /// The commands in view, for their marks.
+    blocks: Vec<term_core::VisibleBlock>,
+    /// The command whose output is at the top of the view, when its own line is above it.
+    above: Option<(usize, String)>,
     session: Arc<Session>,
     snapshot: Snapshot,
     selection: Option<Selection>,
@@ -1853,6 +1861,8 @@ impl App {
         self.panes.insert(
             pane,
             Pane {
+                blocks: Vec::new(),
+                above: None,
                 session: Arc::new(session),
                 snapshot,
                 selection: None,
@@ -2146,6 +2156,14 @@ impl App {
                     colours.ansi[3],
                 );
             }
+            p.blocks = p
+                .session
+                .visible_blocks(s.display_offset, s.rows)
+                .unwrap_or_default();
+            p.above = p.blocks.first().filter(|b| b.above).and_then(|b| {
+                let command = p.session.command_text(b.index).ok().flatten()?;
+                Some((b.index, command.lines().next()?.to_string()))
+            });
             p.snapshot = s;
         }
         if let Some(p) = self.panes.get_mut(&pane) {
@@ -4224,6 +4242,8 @@ const ON_THIS_COMPUTER: &str = "On this computer";
 mod access;
 #[path = "app/agents_access.rs"]
 mod agents_access;
+#[path = "app/blocks.rs"]
+mod blocks;
 #[path = "app/chrome.rs"]
 mod chrome;
 #[path = "app/dialogs.rs"]

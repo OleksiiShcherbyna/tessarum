@@ -227,6 +227,8 @@ pub enum Msg {
     ShellIntegration(bool),
     InputMethod(bool),
     HighlightMessages(bool),
+    MarkSuccessful(bool),
+    QuietFor(String),
     Padding(String),
     TabWidth(String),
     ResetSection,
@@ -428,6 +430,8 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         Msg::ShellIntegration(v) => config.terminal.shell_integration = *v,
         Msg::InputMethod(v) => config.terminal.input_method = *v,
         Msg::HighlightMessages(v) => config.terminal.highlight_messages = *v,
+        Msg::MarkSuccessful(v) => config.command_marks.successful = *v,
+        Msg::QuietFor(v) => config.command_header.quiet_for.clone_from(v),
         Msg::FontWeight(v) => config.appearance.font_weight = v.clone(),
         Msg::BoldWeight(v) => config.appearance.bold_weight = v.clone(),
         Msg::LinePadding(v) => {
@@ -884,7 +888,17 @@ fn shown_autolock(minutes: u32) -> String {
 /// A switch: a quiet track with a grey knob when off, the accent with a white knob when on.
 /// The extra features of the Plugins page: title, what it does, and the id of its switch under
 /// `[features]`. What is always there is not listed: there is nothing to turn on.
-const CATALOG: [(&str, &str, &str); 20] = [
+const CATALOG: [(&str, &str, &str); 22] = [
+    (
+        "Command marks",
+        "A dot at the right of the line of a command that failed; a click copies what it printed. Needs command blocks (Settings, Terminal).",
+        "command_marks",
+    ),
+    (
+        "Command header",
+        "While you scroll back through a long output, the command it belongs to is named in the upper right corner; a click goes to it. Needs command blocks.",
+        "command_header",
+    ),
     (
         "AI chat",
         "A panel on the right, opened by the button beside the settings. Only what you write in it is sent.",
@@ -2932,6 +2946,24 @@ fn page_for<'a>(
                         "Where they are written and read. Empty: the recordings folder beside the settings file.",
                         text_input("", config.player.dir.as_deref().unwrap_or_default())
                             .on_input(Msg::PlayerDir)
+                            .width(240),
+                    ));
+                }
+                if id == "command_marks" && config.features.command_marks {
+                    col = col.push(setting(
+                        fg,
+                        "Mark successful commands too",
+                        "Off: only commands that failed have a dot.",
+                        toggler(config.command_marks.successful).on_toggle(Msg::MarkSuccessful),
+                    ));
+                }
+                if id == "command_header" && config.features.command_header {
+                    col = col.push(setting(
+                        fg,
+                        "Stay quiet for",
+                        "Programs you work in rather than read, with spaces between them: everything printed there would be that one command.",
+                        text_input("", &config.command_header.quiet_for)
+                            .on_input(Msg::QuietFor)
                             .width(240),
                     ));
                 }
