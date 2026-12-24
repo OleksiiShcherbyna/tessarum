@@ -44,6 +44,14 @@ impl HostStore {
 
     /// Checks a key. A changed key in either list wins over a match in the other.
     pub fn verdict(&self, host: &str, port: u16, key: &PublicKey) -> Verdict {
+        // A key somebody took back is refused like a changed one, whatever else lists it.
+        if self
+            .marked("@revoked", host, port)
+            .iter()
+            .any(|k| k.key_data() == key.key_data())
+        {
+            return Verdict::Changed;
+        }
         let mut known = false;
         for path in std::iter::once(&self.ours).chain(self.openssh.iter()) {
             match known_hosts::check_known_hosts_path(host, port, key, path) {
@@ -82,38 +90,40 @@ impl HostStore {
     /// The authorities trusted to vouch for this host: the `@cert-authority` lines of both lists
     /// whose pattern names it, without those a `@revoked` line takes back.
     pub fn authorities(&self, host: &str, port: u16) -> Vec<PublicKey> {
+        let revoked = self.marked("@revoked", host, port);
+        let mut trusted = self.marked("@cert-authority", host, port);
+        trusted.retain(|k| !revoked.iter().any(|r| r.key_data() == k.key_data()));
+        trusted
+    }
+
+    /// The keys of the lines that begin with `mark` and name this host, from both lists.
+    fn marked(&self, mark: &str, host: &str, port: u16) -> Vec<PublicKey> {
         let name = if port == 22 {
             host.to_string()
         } else {
             format!("[{host}]:{port}")
         };
-        let mut trusted: Vec<PublicKey> = Vec::new();
-        let mut revoked: Vec<PublicKey> = Vec::new();
+        let mut keys = Vec::new();
         for path in std::iter::once(&self.ours).chain(self.openssh.iter()) {
             let Ok(text) = std::fs::read_to_string(path) else {
                 continue;
             };
             for line in text.lines() {
                 let mut words = line.split_whitespace();
-                let (Some(mark), Some(hosts), Some(kind), Some(blob)) =
+                let (Some(found), Some(hosts), Some(kind), Some(blob)) =
                     (words.next(), words.next(), words.next(), words.next())
                 else {
                     continue;
                 };
-                let list = match mark {
-                    "@cert-authority" => &mut trusted,
-                    "@revoked" => &mut revoked,
-                    _ => continue,
-                };
-                if named(hosts, &name)
+                if found == mark
+                    && named(hosts, &name)
                     && let Ok(key) = PublicKey::from_openssh(&format!("{kind} {blob}"))
                 {
-                    list.push(key);
+                    keys.push(key);
                 }
             }
         }
-        trusted.retain(|k| !revoked.iter().any(|r| r.key_data() == k.key_data()));
-        trusted
+        keys
     }
 }
 
@@ -224,6 +234,18 @@ mod tests {
         let store = HostStore::new(path, None);
         assert_eq!(store.authorities("web.example.com", 22).len(), 1);
         assert!(store.authorities("web.example.com", 2222).is_empty());
+    }
+
+    #[test]
+    fn a_revoked_server_key_is_refused_even_when_another_line_lists_it() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("known_hosts");
+        let a = key();
+        let text = a.to_openssh().expect("text");
+        std::fs::write(&path, format!("box {text}\n@revoked box {text}\n")).expect("write");
+        let store = HostStore::new(path, None);
+        assert_eq!(store.verdict("box", 22, &a), Verdict::Changed);
+        assert_eq!(store.verdict("other", 22, &a), Verdict::Unknown);
     }
 
     #[test]

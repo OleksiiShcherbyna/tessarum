@@ -12,6 +12,16 @@ fn octal_escapes_become_bytes() {
     assert_eq!(unescape("plain \\x"), b"plain \\x");
 }
 
+#[test]
+fn a_pane_nobody_reads_keeps_only_the_newest_output() {
+    let q = Queue::default();
+    q.push(&vec![b'a'; MOST_WAITING]);
+    q.push(b"end");
+    let data = lock(&q.data);
+    assert_eq!(data.0.len(), MOST_WAITING);
+    assert_eq!(data.0.back(), Some(&b'd'));
+}
+
 /// Reads from a transport until `want` shows up or ten seconds pass.
 fn read_until(t: &Arc<dyn Transport>, want: &str) -> String {
     let (tx, rx) = std::sync::mpsc::channel();

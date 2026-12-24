@@ -118,6 +118,32 @@ fn nothing_is_allowed_until_the_user_grants_it() {
 }
 
 #[test]
+fn one_call_cannot_leave_an_endless_pile_of_texts() {
+    let flood = wasm(
+        r#"(module
+          (import "tessarum" "send_text" (func $send (param i32 i32) (result i32)))
+          (import "tessarum" "register_command" (func $reg (param i32 i32 i32 i32)))
+          (memory (export "memory") 1)
+          (data (i32.const 0) "x")
+          (func (export "alloc") (param i32) (result i32) (i32.const 8))
+          (func (export "init") (call $reg (i32.const 0) (i32.const 1) (i32.const 0) (i32.const 1)))
+          (func (export "on_command") (param i32 i32)
+            (local $i i32)
+            (loop $l
+              (drop (call $send (i32.const 0) (i32.const 1)))
+              (local.set $i (i32.add (local.get $i) (i32.const 1)))
+              (br_if $l (i32.lt_u (local.get $i) (i32.const 10000))))))"#,
+    );
+    let mut p = Plugin::from_bytes(
+        manifest(&["terminal.write"]),
+        &flood,
+        &["terminal.write".into()],
+    )
+    .expect("load");
+    assert_eq!(p.invoke("x").expect("invoke").len(), MAX_EFFECTS);
+}
+
+#[test]
 fn an_endless_loop_is_stopped_and_the_plugin_keeps_working_afterwards() {
     let mut p = Plugin::from_bytes(manifest(&[]), &wasm(DEMO), &[]).expect("load");
     let started = std::time::Instant::now();

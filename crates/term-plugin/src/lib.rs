@@ -26,6 +26,8 @@ pub const PERMISSIONS: [&str; 2] = ["terminal.write", "notify"];
 
 const MAX_TEXT: usize = 64 * 1024;
 const MAX_COMMANDS: usize = 64;
+/// Texts and messages one call may leave behind: each can be `MAX_TEXT` long.
+const MAX_EFFECTS: usize = 64;
 const MEMORY_LIMIT: usize = 16 * 1024 * 1024;
 /// Work allowed per call into the plugin, in wasmtime fuel (roughly one unit per instruction).
 const FUEL_PER_CALL: u64 = 20_000_000;
@@ -179,7 +181,7 @@ fn add_host_functions(linker: &mut Linker<Data>) -> wasmtime::Result<()> {
         "log",
         |mut c: Caller<'_, Data>, ptr: i32, len: i32| {
             if let Some(t) = read_text(&mut c, ptr, len)
-                && c.data().effects.len() < 1000
+                && c.data().effects.len() < MAX_EFFECTS
             {
                 c.data_mut().effects.push(Effect::Log(t));
             }
@@ -211,11 +213,11 @@ fn add_host_functions(linker: &mut Linker<Data>) -> wasmtime::Result<()> {
                 return -1;
             }
             match read_text(&mut c, ptr, len) {
-                Some(t) => {
+                Some(t) if c.data().effects.len() < MAX_EFFECTS => {
                     c.data_mut().effects.push(Effect::SendText(t));
                     0
                 }
-                None => -1,
+                _ => -1,
             }
         },
     )?;
@@ -227,11 +229,11 @@ fn add_host_functions(linker: &mut Linker<Data>) -> wasmtime::Result<()> {
                 return -1;
             }
             match read_text(&mut c, ptr, len) {
-                Some(t) => {
+                Some(t) if c.data().effects.len() < MAX_EFFECTS => {
                     c.data_mut().effects.push(Effect::Notify(t));
                     0
                 }
-                None => -1,
+                _ => -1,
             }
         },
     )?;

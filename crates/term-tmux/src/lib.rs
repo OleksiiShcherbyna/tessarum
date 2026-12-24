@@ -16,6 +16,12 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use term_api::Transport;
 
+/// The most that waits for a pane nobody reads, and the longest line of the stream. The far side
+/// chooses how much it sends.
+const MOST_WAITING: usize = 16 * 1024 * 1024;
+/// The most lines of one reply: more than any screen or list of panes has.
+const MOST_LINES: usize = 100_000;
+
 /// What the next reply block from tmux belongs to; replies come in the order of the commands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Reply {
@@ -41,7 +47,12 @@ struct Queue {
 
 impl Queue {
     fn push(&self, bytes: &[u8]) {
-        lock(&self.data).0.extend(bytes);
+        let mut data = lock(&self.data);
+        data.0.extend(bytes);
+        // The oldest goes first, as it would from the history.
+        let over = data.0.len().saturating_sub(MOST_WAITING);
+        data.0.drain(..over);
+        drop(data);
         self.ready.notify_all();
     }
 
@@ -146,7 +157,9 @@ impl Control {
             };
             for &b in &buf[..n] {
                 if b != b'\n' {
-                    line.push(b);
+                    if line.len() < MOST_WAITING {
+                        line.push(b);
+                    }
                     continue;
                 }
                 let text = String::from_utf8_lossy(&line).into_owned();
@@ -170,7 +183,7 @@ impl Control {
                 let kind = kind.clone();
                 *block = None;
                 self.on_reply(&kind, line.starts_with("%end"), done);
-            } else {
+            } else if lines.len() < MOST_LINES {
                 lines.push(line.to_string());
             }
             return false;
