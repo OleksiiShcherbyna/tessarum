@@ -283,6 +283,15 @@ impl App {
         // In a narrow pane the buttons keep their pictures and drop the words.
         let wide = width >= CONN_WORDS_WIDTH;
         let word = move |t: &'static str| wide.then(|| text(crate::i18n::tr(t)).size(12));
+        // Narrower still (a pane beside an open panel): which server this is comes before the
+        // buttons that are also in the palette or the tab's menu.
+        let cramped = width < CONN_CRAMPED_WIDTH;
+        let name = p.label.as_deref().unwrap_or_default();
+        let name = if cramped {
+            name.split_once('@').map_or(name, |(_, host)| host)
+        } else {
+            name
+        };
         let mut r = Row::new()
             .spacing(8)
             .align_y(iced::Center)
@@ -308,7 +317,7 @@ impl App {
                         .spacing(8)
                         .align_y(iced::Center)
                         .push(
-                            text(p.label.clone().unwrap_or_default())
+                            text(name.to_string())
                                 .size(13)
                                 .wrapping(iced::widget::text::Wrapping::None),
                         )
@@ -362,12 +371,16 @@ impl App {
         }
         if self.is_production(id) {
             r = r.push(
-                text(crate::i18n::tr("PRODUCTION"))
-                    .size(11)
-                    .color(crate::tokens::DANGER),
+                text(if cramped {
+                    "PROD"
+                } else {
+                    crate::i18n::tr("PRODUCTION")
+                })
+                .size(11)
+                .color(crate::tokens::DANGER),
             );
         }
-        if p.kind == "ssh" && !p.ended {
+        if p.kind == "ssh" && !p.ended && !cramped {
             r = r.push(crate::kit::hint(
                 button(
                     Row::new()
@@ -383,7 +396,7 @@ impl App {
                 Some("Give the model a task on this server"),
             ));
         }
-        if p.kind == "ssh" && !p.ended {
+        if p.kind == "ssh" && !p.ended && !cramped {
             r = r.push(crate::kit::hint(
                 button(
                     Row::new()
@@ -450,20 +463,22 @@ impl App {
             .tabs()
             .iter()
             .any(|t| t.pinned && t.root.panes().contains(&id));
-        r = r.push(crate::kit::hint(
-            button(
-                Row::new()
-                    .push(icon(Icon::Pin, 11.0))
-                    .push(word(if pinned { "Unpin" } else { "Pin" }))
-                    .spacing(6)
-                    .align_y(iced::Center),
+        r = r.push((!cramped).then(|| {
+            crate::kit::hint(
+                button(
+                    Row::new()
+                        .push(icon(Icon::Pin, 11.0))
+                        .push(word(if pinned { "Unpin" } else { "Pin" }))
+                        .spacing(6)
+                        .align_y(iced::Center),
+                )
+                .padding([3, 8])
+                .style(flat(fg))
+                .on_press(Msg::TogglePinPane(id)),
+                if pinned { "Unpin" } else { "Pin" },
+                Some("A pinned tab stays at the front and is not closed by accident"),
             )
-            .padding([3, 8])
-            .style(flat(fg))
-            .on_press(Msg::TogglePinPane(id)),
-            if pinned { "Unpin" } else { "Pin" },
-            Some("A pinned tab stays at the front and is not closed by accident"),
-        ));
+        }));
         container(r)
             .width(Length::Fixed(width))
             .height(Length::Fixed(CONN_BAR))
