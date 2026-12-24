@@ -351,8 +351,16 @@ fn scenes() -> Vec<Scene> {
                 )
             };
             let script = run("systemctl is-active nginx", "active", 0)
-                + &run("df -h /", "Filesystem      Size  Used Avail Use% Mounted on\n/dev/vda1        80G   61G   16G  80% /", 0)
-                + &run("cat /etc/nginx/missing.conf", "cat: /etc/nginx/missing.conf: No such file or directory", 1)
+                + &run(
+                    "df -h /",
+                    "Filesystem      Size  Used Avail Use% Mounted on\n/dev/vda1        80G   61G   16G  80% /",
+                    0,
+                )
+                + &run(
+                    "cat /etc/nginx/missing.conf",
+                    "cat: /etc/nginx/missing.conf: No such file or directory",
+                    1,
+                )
                 + "\x1b[4:3m\x1b[58;2;255;90;90mwavy\x1b[0m \x1b[4:2mdouble\x1b[0m \x1b[4:4mdotted\x1b[0m \x1b[4:5mdashed\x1b[0m \x1b[4mplain\x1b[0m\n";
             crate::app::tests::show(app, pane, (100, 20), &script);
             app.refresh(pane);
