@@ -159,6 +159,24 @@ pub fn new_file(folder: &Path) -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
+/// Writes `commands`, oldest first, as a runbook under a name that is free.
+pub fn from_session(folder: &Path, commands: &[String]) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(folder)?;
+    let path = (1..)
+        .map(|n| match n {
+            1 => folder.join("session.md"),
+            n => folder.join(format!("session-{n}.md")),
+        })
+        .find(|p| !p.exists())
+        .unwrap_or_else(|| folder.join("session.md"));
+    let mut text = String::from("# From a session\n\nThe commands that worked, in order.\n");
+    for command in commands {
+        text.push_str(&format!("\n```sh\n{command}\n```\n"));
+    }
+    std::fs::write(&path, text)?;
+    Ok(path)
+}
+
 #[derive(Debug, Clone)]
 pub enum Msg {
     Close,

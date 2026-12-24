@@ -330,6 +330,8 @@ pub fn run() -> iced::Result {
 enum Msg {
     /// A click on the mark of a command: copy what it printed.
     CopyBlock(PaneId, usize),
+    /// Scroll back to the line of the command at the top of the view.
+    JumpToCommand(PaneId),
     Chat(crate::chat::Msg),
     ToggleChat,
     Runbook(crate::runbook::Msg),
@@ -565,6 +567,8 @@ impl term_ssh::Tunnel for GateTunnel {
 struct Pane {
     /// The commands in view, for the marks beside the screen.
     blocks: Vec<term_core::VisibleBlock>,
+    /// The command whose output fills the top of the view, when its own line is above it.
+    above: Option<String>,
     session: Arc<Session>,
     snapshot: Snapshot,
     selection: Option<Selection>,
@@ -1576,6 +1580,47 @@ impl App {
         self.folder_of(self.settings.config.runbooks_dir.as_deref(), "runbooks")
     }
 
+    /// The commands of `pane` that worked become a runbook, shown in the panel. What looks
+    /// like it holds a secret is left out, as it is from the history.
+    fn make_runbook(&mut self, pane: PaneId) {
+        let mut kept = crate::history::History::default();
+        let mut commands: Vec<String> = Vec::new();
+        if let Some(p) = self.panes.get(&pane)
+            && let Ok(blocks) = p.session.command_blocks()
+        {
+            for (i, b) in blocks.iter().enumerate() {
+                if b.exit == Some(0)
+                    && let Ok(Some(command)) = p.session.command_text(i)
+                    && kept.add(&command)
+                    && commands.last() != Some(&command)
+                {
+                    commands.push(command);
+                }
+            }
+        }
+        if commands.is_empty() {
+            self.notice = Some(
+                crate::i18n::tr("No command that worked is marked in this terminal.").to_string(),
+            );
+            return;
+        }
+        let Some(folder) = self.runbooks_folder() else {
+            return;
+        };
+        match crate::runbook::from_session(&folder, &commands) {
+            Ok(path) => {
+                self.settings.config.features.runbooks = true;
+                self.runbooks.open = true;
+                self.runbooks.read(&folder);
+                self.notice = Some(crate::i18n::trf(
+                    "Saved as {}",
+                    &[&path.display().to_string()],
+                ));
+            }
+            Err(e) => self.notice = Some(e.to_string()),
+        }
+    }
+
     /// A folder named in the settings, else one of that name beside them.
     fn folder_of(&self, chosen: Option<&str>, usual: &str) -> Option<PathBuf> {
         match chosen {
@@ -2383,6 +2428,7 @@ impl App {
                 selection_done: false,
                 suggestion: None,
                 blocks: Vec::new(),
+                above: None,
                 profile: profile.to_string(),
                 kind: cfg.kind.clone(),
                 label: cfg
@@ -2665,6 +2711,12 @@ impl App {
                 .session
                 .visible_blocks(s.display_offset, s.rows)
                 .unwrap_or_default();
+            p.above = p
+                .blocks
+                .first()
+                .filter(|b| b.above && !s.modes.alt_screen)
+                .and_then(|b| p.session.command_text(b.index).ok().flatten())
+                .and_then(|c| c.lines().next().map(str::to_string));
             p.snapshot = s;
         }
         if let Some(p) = self.panes.get_mut(&pane) {
@@ -3516,6 +3568,7 @@ impl App {
                     self.refresh(pane);
                 }
             }
+            Msg::JumpToCommand(pane) => return self.command(pane, Command::PrevPrompt),
             Msg::CopyBlock(pane, index) => {
                 let text = self
                     .panes
@@ -7500,6 +7553,7 @@ impl App {
                 });
                 return iced::widget::operation::focus(iced::widget::Id::new("palette"));
             }
+            Command::MakeRunbook => self.make_runbook(pane),
             Command::History => {
                 let items: Vec<palette::Item> = self
                     .history
@@ -10028,6 +10082,23 @@ impl App {
                     .y(r.y + pad)
                     .into(),
             );
+            // The command being read, kept in view: a press goes to where it was typed.
+            if let Some(command) = &p.above {
+                let strip = button(
+                    text(format!("↑ {}", visible(command)))
+                        .font(Font::MONOSPACE)
+                        .size(self.metrics.font_size * 0.9)
+                        .wrapping(iced::widget::text::Wrapping::None),
+                )
+                .width(Length::Fixed((r.w - 2.0 * pad).max(0.0)))
+                // Down to the end of the first row, so that no line is left cut in half.
+                .height(Length::Fixed(pad + self.metrics.height))
+                .padding([(pad / 2.0).floor(), 6.0])
+                .clip(true)
+                .style(crate::kit::secondary)
+                .on_press(Msg::JumpToCommand(id));
+                layers.push(pin(strip).x(r.x + pad).y(r.y).into());
+            }
             if many && id != tab.active {
                 // The other panes sit back: darker, with no frame anywhere.
                 let veil = Color::BLACK.scale_alpha(if luma(look.bg) > 0.5 { 0.14 } else { 0.32 });
@@ -11672,6 +11743,7 @@ pub(super) mod tests {
                 selection_done: false,
                 suggestion: None,
                 blocks: Vec::new(),
+                above: None,
                 profile: "shell".into(),
                 kind: "local".into(),
                 label: None,

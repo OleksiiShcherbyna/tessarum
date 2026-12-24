@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- While you read back through a long output, the command it belongs to stays at the top; a click goes to it.
+- "Make a runbook from this session" (command palette) saves the commands that worked, without secrets.
 - bash 4.4 and newer (not started as a login shell) marks its commands without setting anything up, as zsh does.
 - Cmd+click (Ctrl+click elsewhere) on `file:line` in a local terminal opens the file in your editor at that line.
 - Search command history (Cmd+Shift+R, Ctrl+Shift+H elsewhere): the chosen command is put on the line, not run.

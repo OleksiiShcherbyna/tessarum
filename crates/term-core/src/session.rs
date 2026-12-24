@@ -409,6 +409,8 @@ pub struct VisibleBlock {
     pub exit: Option<i32>,
     /// The command has not ended yet.
     pub running: bool,
+    /// The line it was typed on is above the view.
+    pub above: bool,
 }
 
 /// The characters of a row, one for each column.
@@ -773,7 +775,13 @@ impl Session {
     /// The commands run in this session, oldest first. Empty unless the shell writes the
     /// integration marks (see [`crate::shell`]).
     pub fn command_blocks(&self) -> Result<Vec<CommandBlock>> {
-        let origin = origin(&*lock(&self.term)?);
+        let (origin, cursor) = {
+            let term = lock(&self.term)?;
+            let at = term.grid().cursor.point;
+            // The last line a command that still runs has printed on.
+            let cursor = at.line.0 - i32::from(at.column.0 == 0);
+            (origin(&term), cursor)
+        };
         let log = lock(&self.log)?;
         let line = |abs: usize| (abs as i64 - origin) as i32;
         Ok(log
@@ -783,7 +791,7 @@ impl Session {
                 prompt: line(b.prompt.abs),
                 output: b.output.map(|o| {
                     let first = line(o.abs);
-                    let last = b.end.map_or(first, |e| {
+                    let last = b.end.map_or(cursor, |e| {
                         if e.col == 0 {
                             line(e.abs) - 1
                         } else {
@@ -819,6 +827,7 @@ impl Session {
                     ),
                     exit: b.exit,
                     running: b.running,
+                    above: top < 0,
                 })
             })
             .collect();

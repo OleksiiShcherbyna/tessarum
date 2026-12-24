@@ -11,6 +11,8 @@ use crate::workspace::Direction;
 /// Something the user can ask the window to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Command {
+    /// Write the commands of this terminal that worked into a new runbook.
+    MakeRunbook,
     /// Find a command that was run before and put it on the line.
     History,
     /// Open a tab.
@@ -278,6 +280,7 @@ impl Command {
             Command::ReopenTab => "Reopen closed tab",
             Command::Palette => "Command palette",
             Command::History => "Search command history",
+            Command::MakeRunbook => "Make a runbook from this session",
             Command::Settings => "Open settings",
             Command::Chat => "AI chat",
             Command::Runbooks => "Runbooks",
@@ -333,6 +336,7 @@ impl Command {
             ("changes", Command::Changes),
             ("palette", Command::Palette),
             ("history", Command::History),
+            ("runbook.make", Command::MakeRunbook),
             ("tab.rename", Command::RenameTab),
             ("tab.reopen", Command::ReopenTab),
             ("fullscreen", Command::Fullscreen),

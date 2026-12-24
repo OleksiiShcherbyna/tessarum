@@ -639,3 +639,20 @@ fn a_command_keeps_its_lines_when_the_history_is_full_or_cleared() {
     assert_eq!(s.command_text(0).expect("text"), None);
     assert_eq!(s.output_text(0).expect("text"), None);
 }
+
+#[test]
+fn a_command_that_still_runs_takes_all_it_has_printed() {
+    let script = r"printf '\033]133;A\007$ \033]133;B\007tail\n\033]133;C\007'; seq 1 30";
+    let s = Session::spawn(SessionConfig {
+        program: Some("/bin/sh".into()),
+        args: vec!["-c".into(), script.into()],
+        cols: 40,
+        rows: 6,
+        ..SessionConfig::default()
+    })
+    .expect("spawn");
+    finish(&s);
+    let block = s.visible_blocks(0, 6).expect("blocks")[0];
+    assert!(block.running && block.above, "{block:?}");
+    assert_eq!(block.rows, (0, 4));
+}

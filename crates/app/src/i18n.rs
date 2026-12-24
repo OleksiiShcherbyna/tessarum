@@ -694,6 +694,17 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Налаштувати блоки команд",
     ),
     ("Command blocks", "Блоки команд", "Блоки команд"),
+    ("Saved as {}", "Сохранено: {}", "Збережено: {}"),
+    (
+        "Make a runbook from this session",
+        "Сделать runbook из этой сессии",
+        "Зробити runbook із цього сеансу",
+    ),
+    (
+        "No command that worked is marked in this terminal.",
+        "В этом терминале нет отмеченных успешных команд.",
+        "У цьому терміналі немає позначених успішних команд.",
+    ),
     (
         "No editor was found to open the file.",
         "Не найден редактор, чтобы открыть файл.",
