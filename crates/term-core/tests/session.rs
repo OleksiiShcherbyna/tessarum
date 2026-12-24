@@ -587,7 +587,8 @@ fn closing_frees_the_terminal_though_a_background_program_holds_it() {
     while std::sync::Arc::strong_count(&transport) > 1 {
         assert!(
             start.elapsed() < Duration::from_secs(10),
-            "a thread still holds the terminal"
+            "a thread still holds the terminal ({} handles)",
+            std::sync::Arc::strong_count(&transport)
         );
         std::thread::sleep(Duration::from_millis(20));
     }

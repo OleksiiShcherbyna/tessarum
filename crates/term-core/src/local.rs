@@ -3,8 +3,9 @@
 
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use term_api::{Module, OpenRequest, ProfileKind, QueuedWriter, Registry, Transport};
@@ -113,7 +114,7 @@ mod eager {
     use std::sync::{Mutex, PoisonError};
     use std::time::{Duration, Instant};
 
-    use rustix::event::{PollFd, PollFlags, poll};
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
     /// How long the reader goes on asking before it sleeps.
     const LINGER: Duration = Duration::from_micros(10);
@@ -170,14 +171,20 @@ mod eager {
     }
 
     /// Sleeps until the descriptor is ready for `events`, the far side is gone, or the wait is
-    /// cancelled. The real `poll`: `select`, which some libraries use in its place on macOS, stops
+    /// cancelled. It also returns after a while with nothing to say: the caller looks at the flag
+    /// again, so a wake-up that does not arrive (another process can come to hold the writing
+    /// end of the pipe) cannot keep a thread for ever. The real `poll`: `select`, which some libraries use in its place on macOS, stops
     /// at descriptor 1024.
     fn wait(fd: &File, events: PollFlags, stop: &Stop) -> io::Result<()> {
         let mut fds = [
             PollFd::new(fd, events),
             PollFd::new(&stop.wake, PollFlags::IN),
         ];
-        match poll(&mut fds, None) {
+        let recheck = Timespec {
+            tv_sec: 0,
+            tv_nsec: 500_000_000,
+        };
+        match poll(&mut fds, Some(&recheck)) {
             // A signal ends the sleep early; the caller asks again anyway.
             Ok(_) | Err(rustix::io::Errno::INTR) => Ok(()),
             Err(e) => Err(e.into()),
@@ -275,6 +282,22 @@ type Child = Arc<Mutex<Box<dyn portable_pty::Child + Send + Sync>>>;
 /// How often a program that is waited for is asked whether it has ended.
 const EXIT_POLL: Duration = Duration::from_millis(20);
 
+/// How long the exit code of a closed terminal's program is waited for.
+const CLOSED_WAIT: Duration = Duration::from_secs(1);
+
+/// Collects a program that is slow to end, so that it does not stay behind as a zombie.
+fn reap_later(child: Child) {
+    let spawned = std::thread::Builder::new()
+        .name("tessarum-reap".into())
+        .spawn(move || {
+            while matches!(try_exit(&child), Ok(None)) {
+                std::thread::sleep(EXIT_POLL);
+            }
+        });
+    // Without a thread it stays until this program ends.
+    drop(spawned);
+}
+
 /// The exit status, if the program has ended. The lock is not kept: `close` must be able to end
 /// a program that someone waits for.
 fn try_exit(child: &Child) -> io::Result<Option<u32>> {
@@ -307,6 +330,7 @@ pub struct LocalPty {
     master: Master,
     child: Child,
     pid: Option<u32>,
+    closed: AtomicBool,
 }
 
 impl LocalPty {
@@ -354,6 +378,7 @@ impl LocalPty {
             master,
             pid,
             child,
+            closed: AtomicBool::new(false),
         })
     }
 }
@@ -383,6 +408,7 @@ impl Transport for LocalPty {
     }
 
     fn close(&self) {
+        self.closed.store(true, Ordering::Release);
         if let Ok(mut c) = self.child.lock() {
             let _ = c.kill();
         }
@@ -391,10 +417,22 @@ impl Transport for LocalPty {
     }
 
     fn exit_code(&self) -> Option<u32> {
+        let mut since_close = None;
         loop {
             match try_exit(&self.child) {
                 Ok(Some(code)) => return Some(code),
-                Ok(None) => std::thread::sleep(EXIT_POLL),
+                Ok(None) => {
+                    // After a close nobody wants the code, and the wait must end: macOS can
+                    // hold a killed program back while its terminal is open, and the caller
+                    // keeps the terminal open.
+                    if self.closed.load(Ordering::Acquire)
+                        && since_close.get_or_insert_with(Instant::now).elapsed() > CLOSED_WAIT
+                    {
+                        reap_later(Arc::clone(&self.child));
+                        return None;
+                    }
+                    std::thread::sleep(EXIT_POLL);
+                }
                 Err(_) => return None,
             }
         }
