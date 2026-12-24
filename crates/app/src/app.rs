@@ -261,14 +261,13 @@ async fn list_cloud(cloud: term_config::Cloud) -> Result<term_config::Imported, 
 fn open_url(url: &str) {
     use std::process::Command;
     #[cfg(target_os = "macos")]
-    let child = Command::new("open").arg(url).spawn();
+    let child = crate::reap::spawn(Command::new("open").arg(url));
     // Not `cmd /c start`: the address may come from a terminal and cmd would run a `&` in it.
     #[cfg(target_os = "windows")]
-    let child = Command::new("rundll32")
-        .args(["url.dll,FileProtocolHandler", url])
-        .spawn();
+    let child =
+        crate::reap::spawn(Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]));
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let child = Command::new("xdg-open").arg(url).spawn();
+    let child = crate::reap::spawn(Command::new("xdg-open").arg(url));
     if let Err(e) = child {
         tracing::warn!("cannot open the browser: {e}");
     }
@@ -279,15 +278,12 @@ fn open_url(url: &str) {
 fn reveal_in_file_manager(path: &std::path::Path) {
     use std::process::Command;
     #[cfg(target_os = "macos")]
-    let child = Command::new("open").arg("-R").arg(path).spawn();
+    let child = crate::reap::spawn(Command::new("open").arg("-R").arg(path));
     #[cfg(target_os = "windows")]
-    let child = Command::new("explorer")
-        .arg(format!("/select,{}", path.display()))
-        .spawn();
+    let child =
+        crate::reap::spawn(Command::new("explorer").arg(format!("/select,{}", path.display())));
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let child = Command::new("xdg-open")
-        .arg(path.parent().unwrap_or(path))
-        .spawn();
+    let child = crate::reap::spawn(Command::new("xdg-open").arg(path.parent().unwrap_or(path)));
     if let Err(e) = child {
         tracing::warn!("cannot open the file manager: {e}");
     }
@@ -10237,14 +10233,8 @@ fn open_window(profile: Option<&str>, cwd: Option<&std::path::Path>) {
     cmd.stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
-    match cmd.spawn() {
-        // Collected when it ends, so it does not linger as a zombie.
-        Ok(mut child) => {
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
-        }
-        Err(e) => tracing::warn!(%e, "cannot open a window"),
+    if let Err(e) = crate::reap::spawn(&mut cmd) {
+        tracing::warn!(%e, "cannot open a window");
     }
 }
 

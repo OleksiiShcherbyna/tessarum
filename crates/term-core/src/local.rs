@@ -4,9 +4,10 @@
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
-use term_api::{Module, OpenRequest, ProfileKind, Registry, Transport};
+use term_api::{Module, OpenRequest, ProfileKind, QueuedWriter, Registry, Transport};
 
 use crate::error::{Error, Result};
 
@@ -38,7 +39,12 @@ fn other(e: impl ToString) -> io::Error {
     io::Error::other(e.to_string())
 }
 
-type Streams = (Box<dyn Read + Send>, Box<dyn Write + Send>);
+struct Streams {
+    reader: Box<dyn Read + Send>,
+    writer: Box<dyn Write + Send>,
+    /// Ends a read or a write that is waiting.
+    cancel: Cancel,
+}
 
 /// The two directions of the master side.
 #[cfg(not(unix))]
@@ -46,7 +52,20 @@ fn streams(master: &dyn MasterPty) -> Result<Streams> {
     let pty = |e: &dyn std::fmt::Display| Error::Pty(e.to_string());
     let reader = master.try_clone_reader().map_err(|e| pty(&e))?;
     let writer = master.take_writer().map_err(|e| pty(&e))?;
-    Ok((reader, writer))
+    Ok(Streams {
+        reader,
+        writer,
+        cancel: Cancel,
+    })
+}
+
+/// Nothing to end here: on Windows the pseudo-console is closed instead.
+#[cfg(not(unix))]
+struct Cancel;
+
+#[cfg(not(unix))]
+impl Cancel {
+    fn cancel(&self) {}
 }
 
 /// The two directions of the master side, with a reader that does not doze off between the
@@ -60,17 +79,24 @@ fn streams(master: &dyn MasterPty) -> Result<Streams> {
     let mut reader = filedescriptor::FileDescriptor::dup(&fd).map_err(|e| pty(&e))?;
     let waiter = reader.as_file().map_err(|e| pty(&e))?;
     let writer = master.take_writer().map_err(|e| pty(&e))?;
+    let (cancel, stop) = eager::cancel().map_err(|e| pty(&e))?;
+    let writer_stop = stop.try_clone().map_err(|e| pty(&e))?;
     // Both directions share the flag, so the writer has to be able to wait as well.
     reader.set_non_blocking(true).map_err(|e| pty(&e))?;
     let reader = reader.as_file().map_err(|e| pty(&e))?;
-    Ok((
-        Box::new(eager::Reader(reader)),
-        Box::new(eager::Writer {
+    Ok(Streams {
+        reader: Box::new(eager::Reader { file: reader, stop }),
+        writer: Box::new(eager::Writer {
             inner: writer,
             waiter,
+            stop: writer_stop,
         }),
-    ))
+        cancel,
+    })
 }
+
+#[cfg(unix)]
+use eager::Cancel;
 
 /// Non-blocking input and output on the master side of a PTY.
 ///
@@ -81,7 +107,10 @@ fn streams(master: &dyn MasterPty) -> Result<Streams> {
 #[cfg(unix)]
 mod eager {
     use std::fs::File;
-    use std::io::{self, Read, Write};
+    use std::io::{self, PipeReader, PipeWriter, Read, Write};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Mutex, PoisonError};
     use std::time::{Duration, Instant};
 
     use rustix::event::{PollFd, PollFlags, poll};
@@ -89,26 +118,88 @@ mod eager {
     /// How long the reader goes on asking before it sleeps.
     const LINGER: Duration = Duration::from_micros(10);
 
-    /// Sleeps until the descriptor is ready for `events`, or the far side is gone. The real
-    /// `poll`: `select`, which some libraries use in its place on macOS, stops at descriptor 1024.
-    fn wait(fd: &File, events: PollFlags) -> io::Result<()> {
-        match poll(&mut [PollFd::new(fd, events)], None) {
+    /// Ends the waits of the reader and the writer. Without it a background program that holds
+    /// the terminal open keeps both threads, and the terminal, for as long as it lives.
+    pub struct Cancel {
+        flag: Arc<AtomicBool>,
+        /// Closing this end wakes whoever polls the other.
+        wake: Mutex<Option<PipeWriter>>,
+    }
+
+    impl Cancel {
+        pub fn cancel(&self) {
+            self.flag.store(true, Ordering::Release);
+            drop(
+                self.wake
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .take(),
+            );
+        }
+    }
+
+    /// The side of a [`Cancel`] that the waits watch.
+    pub struct Stop {
+        flag: Arc<AtomicBool>,
+        wake: PipeReader,
+    }
+
+    impl Stop {
+        pub fn try_clone(&self) -> io::Result<Self> {
+            Ok(Self {
+                flag: Arc::clone(&self.flag),
+                wake: self.wake.try_clone()?,
+            })
+        }
+
+        fn is_set(&self) -> bool {
+            self.flag.load(Ordering::Acquire)
+        }
+    }
+
+    pub fn cancel() -> io::Result<(Cancel, Stop)> {
+        let (read, write) = io::pipe()?;
+        let flag = Arc::new(AtomicBool::new(false));
+        Ok((
+            Cancel {
+                flag: Arc::clone(&flag),
+                wake: Mutex::new(Some(write)),
+            },
+            Stop { flag, wake: read },
+        ))
+    }
+
+    /// Sleeps until the descriptor is ready for `events`, the far side is gone, or the wait is
+    /// cancelled. The real `poll`: `select`, which some libraries use in its place on macOS, stops
+    /// at descriptor 1024.
+    fn wait(fd: &File, events: PollFlags, stop: &Stop) -> io::Result<()> {
+        let mut fds = [
+            PollFd::new(fd, events),
+            PollFd::new(&stop.wake, PollFlags::IN),
+        ];
+        match poll(&mut fds, None) {
             // A signal ends the sleep early; the caller asks again anyway.
             Ok(_) | Err(rustix::io::Errno::INTR) => Ok(()),
             Err(e) => Err(e.into()),
         }
     }
 
-    pub struct Reader(pub File);
+    pub struct Reader {
+        pub file: File,
+        pub stop: Stop,
+    }
 
     impl Read for Reader {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
             let mut since = None;
             loop {
-                match self.0.read(buf) {
+                if self.stop.is_set() {
+                    return Ok(0);
+                }
+                match self.file.read(buf) {
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                         if since.get_or_insert_with(Instant::now).elapsed() >= LINGER {
-                            wait(&self.0, PollFlags::IN)?;
+                            wait(&self.file, PollFlags::IN, &self.stop)?;
                         }
                     }
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
@@ -120,7 +211,7 @@ mod eager {
                     // than many.
                     Ok(mut n) if n > 0 => {
                         while n < buf.len() {
-                            match self.0.read(&mut buf[n..]) {
+                            match self.file.read(&mut buf[n..]) {
                                 Ok(more) if more > 0 => n += more,
                                 _ => break,
                             }
@@ -137,14 +228,18 @@ mod eager {
         /// The library's writer, kept for what it does when it is dropped.
         pub inner: Box<dyn Write + Send>,
         pub waiter: File,
+        pub stop: Stop,
     }
 
     impl Write for Writer {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
             loop {
+                if self.stop.is_set() {
+                    return Err(io::ErrorKind::BrokenPipe.into());
+                }
                 match self.inner.write(buf) {
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                        wait(&self.waiter, PollFlags::OUT)?;
+                        wait(&self.waiter, PollFlags::OUT, &self.stop)?;
                     }
                     other => return other,
                 }
@@ -173,12 +268,44 @@ fn login_args(program: &str, args: &[String], mac: bool) -> Vec<String> {
     }
 }
 
+/// The terminal itself; `None` once it has been closed (Windows only).
+type Master = Arc<Mutex<Option<Box<dyn MasterPty + Send>>>>;
+type Child = Arc<Mutex<Box<dyn portable_pty::Child + Send + Sync>>>;
+
+/// How often a program that is waited for is asked whether it has ended.
+const EXIT_POLL: Duration = Duration::from_millis(20);
+
+/// The exit status, if the program has ended. The lock is not kept: `close` must be able to end
+/// a program that someone waits for.
+fn try_exit(child: &Child) -> io::Result<Option<u32>> {
+    let mut child = child.lock().map_err(other)?;
+    Ok(child.try_wait()?.map(|status| status.exit_code()))
+}
+
+/// A pseudo-console does not end its output when the program does: it has to be closed, which
+/// lets the reader take what is left and then see the end.
+#[cfg(windows)]
+fn close_when_it_ends(child: &Child, master: &Master) -> io::Result<()> {
+    let (child, master) = (Arc::clone(child), Arc::clone(master));
+    std::thread::Builder::new()
+        .name("tessarum-wait".into())
+        .spawn(move || {
+            while matches!(try_exit(&child), Ok(None)) {
+                std::thread::sleep(EXIT_POLL);
+            }
+            let gone = master.lock().ok().and_then(|mut m| m.take());
+            drop(gone);
+        })
+        .map(drop)
+}
+
 /// A program running on a local PTY.
 pub struct LocalPty {
     reader: Mutex<Box<dyn Read + Send>>,
-    writer: Mutex<Box<dyn Write + Send>>,
-    master: Mutex<Box<dyn MasterPty + Send>>,
-    child: Mutex<Box<dyn portable_pty::Child + Send + Sync>>,
+    writer: QueuedWriter,
+    cancel: Cancel,
+    master: Master,
+    child: Child,
     pid: Option<u32>,
 }
 
@@ -213,13 +340,20 @@ impl LocalPty {
             reason: e.to_string(),
         })?;
         drop(pair.slave);
-        let (reader, writer) = streams(pair.master.as_ref())?;
+        let streams = streams(pair.master.as_ref())?;
+        let pid = child.process_id();
+        let child = Arc::new(Mutex::new(child));
+        let master = Arc::new(Mutex::new(Some(pair.master)));
+        let thread = |e: io::Error| Error::Pty(e.to_string());
+        #[cfg(windows)]
+        close_when_it_ends(&child, &master).map_err(thread)?;
         Ok(Self {
-            reader: Mutex::new(reader),
-            writer: Mutex::new(writer),
-            master: Mutex::new(pair.master),
-            pid: child.process_id(),
-            child: Mutex::new(child),
+            reader: Mutex::new(streams.reader),
+            writer: QueuedWriter::new("tessarum-write", streams.writer).map_err(thread)?,
+            cancel: streams.cancel,
+            master,
+            pid,
+            child,
         })
     }
 }
@@ -230,15 +364,15 @@ impl Transport for LocalPty {
     }
 
     fn write_all(&self, data: &[u8]) -> io::Result<()> {
-        let mut w = self.writer.lock().map_err(other)?;
-        w.write_all(data)?;
-        w.flush()
+        self.writer.write_all(data)
     }
 
     fn resize(&self, cols: u16, rows: u16) -> io::Result<()> {
-        self.master
-            .lock()
-            .map_err(other)?
+        let master = self.master.lock().map_err(other)?;
+        let Some(master) = master.as_ref() else {
+            return Ok(());
+        };
+        master
             .resize(PtySize {
                 rows,
                 cols,
@@ -252,14 +386,18 @@ impl Transport for LocalPty {
         if let Ok(mut c) = self.child.lock() {
             let _ = c.kill();
         }
+        self.writer.close();
+        self.cancel.cancel();
     }
 
     fn exit_code(&self) -> Option<u32> {
-        self.child
-            .lock()
-            .ok()
-            .and_then(|mut c| c.wait().ok())
-            .map(|s| s.exit_code())
+        loop {
+            match try_exit(&self.child) {
+                Ok(Some(code)) => return Some(code),
+                Ok(None) => std::thread::sleep(EXIT_POLL),
+                Err(_) => return None,
+            }
+        }
     }
 
     fn process_id(&self) -> Option<u32> {

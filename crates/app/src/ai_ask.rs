@@ -228,62 +228,82 @@ pub async fn ask_cli(
 ) -> Result<String, String> {
     let system = mode.system();
     let input = format!("{system}\n\nSystem: {machine}\nRequest: {prompt}");
-    tokio::task::spawn_blocking(move || {
-        use std::io::Write;
-        use std::process::{Command, Stdio};
-        // In a folder of its own, with nothing in it to read.
-        let folder = tempfile::tempdir().map_err(|e| e.to_string())?;
-        let mut command = Command::new(program);
-        // No console window of its own on Windows.
-        #[cfg(windows)]
-        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
-        let mut args: Vec<&str> = cli.args().to_vec();
-        if !model.is_empty() {
-            // Codex reads the question from "-", which stays last.
-            match cli {
-                Cli::Claude => args.extend(["--model", &model]),
-                Cli::Codex => {
-                    let at = args.len() - 1;
-                    args.splice(at..at, ["-m", model.as_str()]);
-                }
+    // In a folder of its own, with nothing in it to read.
+    let folder = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let mut command = tokio::process::Command::new(program);
+    // No console window of its own on Windows.
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000);
+    let mut args: Vec<&str> = cli.args().to_vec();
+    if !model.is_empty() {
+        // Codex reads the question from "-", which stays last.
+        match cli {
+            Cli::Claude => args.extend(["--model", &model]),
+            Cli::Codex => {
+                let at = args.len() - 1;
+                args.splice(at..at, ["-m", model.as_str()]);
             }
         }
-        let mut child = command
-            .args(args)
-            .current_dir(folder.path())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| e.to_string())?;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin
-                .write_all(input.as_bytes())
-                .map_err(|e| e.to_string())?;
+    }
+    let mut child = command
+        .args(args)
+        .current_dir(folder.path())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        // A question given up on, or a window closed, ends the program too.
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let stdin = child.stdin.take();
+    let work = async move {
+        if let Some(mut stdin) = stdin {
+            stdin.write_all(input.as_bytes()).await?;
         }
-        let out = child.wait_with_output().map_err(|e| e.to_string())?;
-        let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if out.status.success() && !text.is_empty() {
-            finish(&text, mode)
+        child.wait_with_output().await
+    };
+    let out = tokio::time::timeout(CLI_LIMIT, work)
+        .await
+        .map_err(|_| format!("the {} program did not answer in time", cli.program()))?
+        .map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if out.status.success() && !text.is_empty() {
+        finish(&text, mode)
+    } else {
+        // Claude Code says why on its output ("requires usage credits"), Codex on the
+        // error stream.
+        let err = String::from_utf8_lossy(&out.stderr);
+        let err = if text.is_empty() { err.trim() } else { &text };
+        Err(if err.is_empty() {
+            format!(
+                "the {} program gave no answer (is it signed in?)",
+                cli.program()
+            )
         } else {
-            // Claude Code says why on its output ("requires usage credits"), Codex on the
-            // error stream.
-            let err = String::from_utf8_lossy(&out.stderr);
-            let err = if text.is_empty() { err.trim() } else { &text };
-            Err(if err.is_empty() {
-                format!(
-                    "the {} program gave no answer (is it signed in?)",
-                    cli.program()
-                )
-            } else {
-                // The reason is at the end: what comes before it is the program's own header.
-                let skip = err.chars().count().saturating_sub(300);
-                err.chars().skip(skip).collect()
-            })
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?
+            // The reason is at the end: what comes before it is the program's own header.
+            let skip = err.chars().count().saturating_sub(300);
+            err.chars().skip(skip).collect()
+        })
+    }
+}
+
+/// The longest a program of an assistant is waited for.
+const CLI_LIMIT: Duration = Duration::from_secs(600);
+
+/// The most of a program's error stream that is kept.
+const ERRORS_KEPT: usize = 16 * 1024;
+
+/// Reads the error stream to its end, keeping the last part. It must be read while the answer
+/// is: a full pipe would hold the program.
+async fn last_errors(mut stream: impl tokio::io::AsyncRead + Unpin) -> String {
+    let mut kept = Vec::new();
+    let mut chunk = [0u8; 4096];
+    while let Ok(n @ 1..) = stream.read(&mut chunk).await {
+        kept.extend_from_slice(chunk.get(..n).unwrap_or_default());
+        let over = kept.len().saturating_sub(ERRORS_KEPT);
+        kept.drain(..over);
+    }
+    String::from_utf8_lossy(&kept).into_owned()
 }
 
 /// Sends one request to `provider` through the gate, which puts the key on it; the answer is
@@ -497,6 +517,7 @@ async fn claude_stream(
             .map_err(|e| e.to_string())?;
     }
     let stdout = child.stdout.take().ok_or("no output")?;
+    let errors = child.stderr.take().map(|e| tokio::spawn(last_errors(e)));
     let mut lines = BufReader::new(stdout).lines();
     let (mut answer, mut reason) = (String::new(), None);
     while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
@@ -510,10 +531,10 @@ async fn claude_stream(
         return Err(reason);
     }
     if answer.is_empty() {
-        let mut err = String::new();
-        if let Some(mut stderr) = child.stderr.take() {
-            let _ = stderr.read_to_string(&mut err).await;
-        }
+        let err = match errors {
+            Some(errors) => errors.await.unwrap_or_default(),
+            None => String::new(),
+        };
         let err = err.trim();
         return Err(if err.is_empty() {
             "the claude program gave no answer (is it signed in?)".to_string()

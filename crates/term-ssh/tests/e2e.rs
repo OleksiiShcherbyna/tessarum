@@ -278,6 +278,11 @@ impl server::Handler for Echo {
         if self.shell != Some(channel) {
             return Ok(());
         }
+        if data.starts_with(b"flood") {
+            let mut much = vec![b'.'; FLOOD];
+            much.extend_from_slice(b"end of the flood");
+            return session.data(channel, much);
+        }
         let mut reply = b"got: ".to_vec();
         reply.extend_from_slice(data);
         session.data(channel, reply)
@@ -1092,6 +1097,19 @@ fn a_command_runs_on_a_channel_of_its_own() {
 
     let out = s.t.exec("uptime").expect("exec");
     assert_eq!(out, "ran: uptime");
+}
+
+/// More than may wait for the screen, so the server has to be held back and let go again.
+const FLOOD: usize = 20 << 20;
+
+#[test]
+fn a_flood_of_output_arrives_whole_and_keys_still_go_through() {
+    let (s, _dir) = signed_in_screen();
+    s.type_line("flood");
+    s.wait_for("end of the flood");
+    assert!(s.text().matches('.').count() >= FLOOD);
+    s.type_line("after");
+    s.wait_for("got: after");
 }
 
 /// A tiny service that answers "pong" to anything; returns its port.

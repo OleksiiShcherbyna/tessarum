@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Fixed: a paste or typing into a program that was not reading (a busy one, a stalled network, a serial line held by flow control) could freeze the window. Local shells, telnet and serial ports now write from a thread of their own.
+- Fixed: closing a tab whose background program kept the terminal open left its threads and the terminal behind.
+- Fixed: a flood of output over SSH, faster than the screen could take it, filled the memory without limit; at most 8 MB now waits, then the server does.
+- Fixed: a trz/tsz transfer could be made to fill the memory by the far side; a transfer that failed left a half file under the real name; a ZMODEM transfer could overwrite a `.part` file that was already there, and failed on long non-Latin file names.
+- Fixed: a long list of containers or pods was not shown at all.
+- Fixed: a long answer of the AI chat could stall when the assistant's program wrote a lot of messages; a program asked for a command is now ended when it does not answer, or when the window closes.
+- Fixed: programs started for links, files, editors and new windows were left behind as finished processes (macOS, Linux).
+- Fixed (Windows): a shell that ended is noticed, and its pseudo-console is closed.
+- A serial paste is no longer cut off when the line is slow.
+- The build and check scripts are Rust now: `cargo xtask packages`, `frame` and `gui-check`.
 - Fixed: "Check for updates" no longer waits up to ten minutes when the releases page does not answer; it says so after about 20 seconds.
 - Fixed: the window closes at once. It used to stay on the screen until the background work (the search for containers and pods, the check for updates, file transfers) had ended.
 

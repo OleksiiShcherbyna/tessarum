@@ -8,13 +8,15 @@
 //! `xterm-256color`. Every other option is refused.
 #![cfg_attr(test, allow(clippy::expect_used))]
 
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use term_api::{Error, Module, OpenRequest, ProfileKind, Registry, Result, Transport};
+use term_api::{
+    Error, Module, OpenRequest, ProfileKind, QueuedWriter, Registry, Result, Transport,
+};
 
 const IAC: u8 = 255;
 const DONT: u8 = 254;
@@ -222,7 +224,9 @@ pub fn encode_input(data: &[u8]) -> Vec<u8> {
 /// An open telnet connection.
 pub struct TelnetTransport {
     reader: Mutex<TcpStream>,
-    writer: Mutex<TcpStream>,
+    writer: QueuedWriter,
+    /// The same socket again, to shut it down.
+    socket: TcpStream,
     filter: Mutex<Filter>,
     closed: AtomicBool,
 }
@@ -235,10 +239,12 @@ impl TelnetTransport {
             match TcpStream::connect_timeout(&addr, Duration::from_secs(10)) {
                 Ok(stream) => {
                     stream.set_nodelay(true)?;
-                    let writer = stream.try_clone()?;
+                    let writer = QueuedWriter::new("tessarum-telnet", stream.try_clone()?)?;
+                    let socket = stream.try_clone()?;
                     return Ok(Self {
                         reader: Mutex::new(stream),
-                        writer: Mutex::new(writer),
+                        writer,
+                        socket,
                         filter: Mutex::new(Filter::new(cols, rows)),
                         closed: AtomicBool::new(false),
                     });
@@ -253,12 +259,7 @@ impl TelnetTransport {
         if bytes.is_empty() {
             return Ok(());
         }
-        let mut w = self
-            .writer
-            .lock()
-            .map_err(|_| io::Error::other("poisoned lock"))?;
-        w.write_all(bytes)?;
-        w.flush()
+        self.writer.write_all(bytes)
     }
 }
 
@@ -312,9 +313,8 @@ impl Transport for TelnetTransport {
 
     fn close(&self) {
         self.closed.store(true, Ordering::Relaxed);
-        if let Ok(w) = self.writer.lock() {
-            let _ = w.shutdown(Shutdown::Both);
-        }
+        self.writer.close();
+        let _ = self.socket.shutdown(Shutdown::Both);
     }
 }
 

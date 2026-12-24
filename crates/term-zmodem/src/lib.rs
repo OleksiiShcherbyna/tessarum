@@ -184,7 +184,15 @@ pub fn safe_name(raw: &[u8]) -> String {
     if trimmed.is_empty() {
         "received-file".to_string()
     } else {
-        trimmed.chars().take(200).collect()
+        // File systems count bytes: 200 characters of Cyrillic are already too many.
+        let mut name = String::new();
+        for c in trimmed.chars() {
+            if name.len() + c.len_utf8() > 200 {
+                break;
+            }
+            name.push(c);
+        }
+        name
     }
 }
 
@@ -244,8 +252,15 @@ pub fn receive(
                     let name = safe_name(info.name);
                     fs::create_dir_all(dir)?;
                     let target = free_path(dir, &name);
-                    let part = PathBuf::from(format!("{}.part", target.display()));
-                    let file = File::create(&part)?;
+                    // A name of its own: a `.part` that is there belongs to someone else.
+                    let part = free_path(
+                        dir,
+                        &format!(
+                            "{}.part",
+                            target.file_name().unwrap_or_default().to_string_lossy()
+                        ),
+                    );
+                    let file = File::options().write(true).create_new(true).open(&part)?;
                     progress.set_name(&name);
                     progress.done.store(0, Ordering::Relaxed);
                     progress.total.store(

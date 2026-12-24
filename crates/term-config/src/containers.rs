@@ -4,6 +4,7 @@
 //! stopped daemon or an unreachable cluster must not hold anything up.
 
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -82,6 +83,14 @@ fn run(program: &str, args: &[&str]) -> Option<String> {
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    // Read while waiting: a long list fills the pipe, and the program then waits for us.
+    let mut pipe = child.stdout.take()?;
+    let (done, listed) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut out = String::new();
+        let read = pipe.read_to_string(&mut out).map(|_| out);
+        let _ = done.send(read);
+    });
     let start = Instant::now();
     loop {
         match child.try_wait() {
@@ -89,10 +98,8 @@ fn run(program: &str, args: &[&str]) -> Option<String> {
                 if !status.success() {
                     return None;
                 }
-                let mut out = String::new();
-                use std::io::Read;
-                child.stdout.take()?.read_to_string(&mut out).ok()?;
-                return Some(out);
+                // Not without limit: a program it started may hold the pipe.
+                return listed.recv_timeout(WAIT).ok()?.ok();
             }
             Ok(None) if start.elapsed() < WAIT => std::thread::sleep(Duration::from_millis(20)),
             _ => {

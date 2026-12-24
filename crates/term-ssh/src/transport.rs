@@ -13,6 +13,7 @@ use russh::client::{self, Handler};
 use russh::keys::{PrivateKeyWithHashAlg, PublicKeyOrCertificate};
 use russh::{ChannelMsg, Disconnect};
 use term_api::Transport;
+use tokio::sync::Semaphore;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use zeroize::Zeroizing;
 
@@ -116,6 +117,8 @@ enum Cmd {
 /// The side of the connection that talks to the screen: output and questions.
 struct Io {
     out: Sender<Vec<u8>>,
+    /// Room for the server's output that the screen has not taken yet, one permit a byte.
+    room: Arc<Semaphore>,
     input: tokio::sync::Mutex<UnboundedReceiver<Cmd>>,
     size: Mutex<(u16, u16)>,
     forwards: Forwards,
@@ -1367,7 +1370,11 @@ async fn run(
         None => target.after_connect.clone(),
     };
     let mut input = io.input.lock().await;
+    // Output of the server that waits for room. While it does, nothing more is taken from the
+    // channel, so the server waits too; typed keys still go out.
+    let mut held: Option<Vec<u8>> = None;
     loop {
+        let wanted = held.as_ref().map_or(0, |d| permits(d.len()));
         tokio::select! {
             cmd = input.recv() => match cmd {
                 Some(Cmd::Input(data)) => {
@@ -1406,9 +1413,17 @@ async fn run(
                 }
                 Some(Cmd::Close) | None => break,
             },
-            msg = channel.wait() => match msg {
+            room = io.room.acquire_many(wanted), if held.is_some() => {
+                // Closed: nobody reads any more.
+                let Ok(room) = room else { break };
+                room.forget();
+                if let Some(data) = held.take() {
+                    let _ = io.out.send(data);
+                }
+            }
+            msg = channel.wait(), if held.is_none() => match msg {
                 Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => {
-                    let _ = io.out.send(data.to_vec());
+                    held = Some(data.to_vec());
                     if let Some(line) = after_connect.take() {
                         let line = format!("{line}\r");
                         channel.data(line.as_bytes()).await.map_err(|e| e.to_string())?;
@@ -1430,9 +1445,18 @@ async fn run(
     Ok(())
 }
 
+/// How much of the server's output may wait for the screen.
+const OUTPUT_ROOM: usize = 8 << 20;
+
+/// The permits a piece of output asks for. Never more than there are.
+fn permits(len: usize) -> u32 {
+    u32::try_from(len.min(OUTPUT_ROOM)).unwrap_or(u32::MAX)
+}
+
 /// A live (or connecting) SSH shell.
 pub struct SshTransport {
     output: Mutex<Receiver<Vec<u8>>>,
+    room: Arc<Semaphore>,
     leftover: Mutex<VecDeque<u8>>,
     commands: UnboundedSender<Cmd>,
     exit: Arc<Mutex<Option<u32>>>,
@@ -1445,8 +1469,10 @@ impl SshTransport {
     pub fn connect(target: Target, store: HostStore, cols: u16, rows: u16) -> io::Result<Self> {
         let (out_tx, out_rx) = channel();
         let (cmd_tx, cmd_rx) = unbounded_channel();
+        let room = Arc::new(Semaphore::new(OUTPUT_ROOM));
         let io = Arc::new(Io {
             out: out_tx,
+            room: Arc::clone(&room),
             input: tokio::sync::Mutex::new(cmd_rx),
             size: Mutex::new((cols, rows)),
             forwards: Arc::default(),
@@ -1480,6 +1506,7 @@ impl SshTransport {
             })?;
         Ok(Self {
             output: Mutex::new(out_rx),
+            room,
             leftover: Mutex::new(VecDeque::new()),
             commands: cmd_tx,
             exit,
@@ -1557,6 +1584,9 @@ impl Transport for SshTransport {
                 Ok(chunk) => left.extend(chunk),
                 Err(_) => return Ok(0),
             }
+            // Notes and questions took no room; only give back what is missing.
+            let missing = OUTPUT_ROOM.saturating_sub(self.room.available_permits());
+            self.room.add_permits(missing.min(left.len()));
         }
         let n = buf.len().min(left.len());
         for (dst, src) in buf.iter_mut().zip(left.drain(..n)) {
@@ -1574,6 +1604,8 @@ impl Transport for SshTransport {
     }
 
     fn close(&self) {
+        // Ends a wait for room that no one would ever make.
+        self.room.close();
         let _ = self.send(Cmd::Close);
     }
 

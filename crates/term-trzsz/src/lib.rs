@@ -69,6 +69,11 @@ pub enum Direction {
 const MARKER: &[u8] = b"::TRZSZ:TRANSFER:";
 /// The marker line is short; anything longer is not one.
 const MAX_LINE: usize = 200;
+/// The most one line of a transfer may hold. Other implementations send pieces of up to 10 MiB;
+/// without a limit the far side could fill the memory.
+const MAX_DATA_LINE: usize = 32 << 20;
+/// The most one piece may unpack to.
+const MAX_DECODED: u64 = 32 << 20;
 
 /// Looks for the start of a transfer in what the far side prints.
 #[derive(Debug, Default)]
@@ -165,11 +170,18 @@ impl<'a, W: Wire> Link<'a, W> {
     }
 
     fn read_line(&mut self) -> Result<String> {
+        // What was searched already is not searched again: a long line arrives in many pieces.
+        let mut seen = 0;
         loop {
-            if let Some(nl) = self.buf.iter().position(|b| *b == b'\n') {
+            let found = self.buf.get(seen..).and_then(|b| memchr::memchr(b'\n', b));
+            if let Some(nl) = found.map(|at| seen + at) {
                 let line: Vec<u8> = self.buf.drain(..=nl).collect();
                 let text = String::from_utf8_lossy(&line[..nl]).into_owned();
                 return Ok(text.trim_end_matches('\r').trim_matches('\0').to_string());
+            }
+            seen = self.buf.len();
+            if seen > MAX_DATA_LINE {
+                return Err(Error::Protocol("a line is too long".into()));
             }
             let mut chunk = [0u8; 32 * 1024];
             let n = self.wire.read(&mut chunk)?;
@@ -261,8 +273,12 @@ fn decode(text: &str) -> Result<Vec<u8>> {
         .map_err(|e| Error::Protocol(format!("not base64: {e}")))?;
     let mut out = Vec::new();
     ZlibDecoder::new(raw.as_slice())
+        .take(MAX_DECODED + 1)
         .read_to_end(&mut out)
         .map_err(|e| Error::Protocol(format!("not compressed data: {e}")))?;
+    if out.len() as u64 > MAX_DECODED {
+        return Err(Error::Protocol("a piece is too large".into()));
+    }
     Ok(out)
 }
 
@@ -312,39 +328,55 @@ pub fn receive<W: Wire>(
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or(safe);
-        let mut file = File::create(&path)?;
-        link.send_bytes("SUCC", shown.as_bytes())?;
-        if let Ok(mut n) = progress.name.lock() {
-            n.clone_from(&shown);
+        // Never over a file that is there, nor through a link.
+        let file = File::options().write(true).create_new(true).open(&path)?;
+        if let Err(e) = receive_one(&mut link, file, &shown, progress) {
+            // A half file is not left under the name of a whole one.
+            let _ = std::fs::remove_file(&path);
+            return Err(e);
         }
-        let size = link.recv_int("SIZE")?;
-        link.send_int("SUCC", size)?;
-        progress.total.store(size, Ordering::Relaxed);
-        progress.done.store(0, Ordering::Relaxed);
-        let mut sum = md5::Context::new();
-        let mut got = 0u64;
-        while got < size {
-            if progress.cancel.load(Ordering::Relaxed) {
-                return Err(cancelled(&mut link));
-            }
-            let data = link.recv_bytes("DATA")?;
-            file.write_all(&data)?;
-            sum.consume(&data);
-            got += data.len() as u64;
-            progress.done.store(got, Ordering::Relaxed);
-            link.send_int("SUCC", data.len() as u64)?;
-        }
-        let want = link.recv_bytes("MD5")?;
-        let have = sum.finalize().0;
-        if want != have {
-            return Err(Error::Check("the checksum of the file differs".into()));
-        }
-        link.send_bytes("SUCC", &have)?;
         saved.push(path);
     }
     let text = format!("Saved {} file(s) to {}", saved.len(), dir.display());
     link.send_bytes("EXIT", text.as_bytes())?;
     Ok(saved)
+}
+
+/// The content of one file, after its name was agreed.
+fn receive_one<W: Wire>(
+    link: &mut Link<'_, W>,
+    mut file: File,
+    shown: &str,
+    progress: &Progress,
+) -> Result<()> {
+    link.send_bytes("SUCC", shown.as_bytes())?;
+    if let Ok(mut n) = progress.name.lock() {
+        shown.clone_into(&mut n);
+    }
+    let size = link.recv_int("SIZE")?;
+    link.send_int("SUCC", size)?;
+    progress.total.store(size, Ordering::Relaxed);
+    progress.done.store(0, Ordering::Relaxed);
+    let mut sum = md5::Context::new();
+    let mut got = 0u64;
+    while got < size {
+        if progress.cancel.load(Ordering::Relaxed) {
+            return Err(cancelled(link));
+        }
+        let data = link.recv_bytes("DATA")?;
+        file.write_all(&data)?;
+        sum.consume(&data);
+        got += data.len() as u64;
+        progress.done.store(got, Ordering::Relaxed);
+        link.send_int("SUCC", data.len() as u64)?;
+    }
+    let want = link.recv_bytes("MD5")?;
+    let have = sum.finalize().0;
+    if want != have {
+        return Err(Error::Check("the checksum of the file differs".into()));
+    }
+    link.send_bytes("SUCC", &have)?;
+    Ok(())
 }
 
 /// Sends `files` to a `trz` that waits for them. `first` is what was read after the marker line.

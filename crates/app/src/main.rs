@@ -31,6 +31,7 @@ mod ports_panel;
 mod profile_form;
 mod quake;
 mod quick;
+mod reap;
 mod redact;
 mod replay;
 mod runbook;

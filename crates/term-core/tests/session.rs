@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use term_core::{Rgb, Session, SessionConfig, SessionEvent, Snapshot};
+use term_core::{LocalConfig, LocalPty, Rgb, Session, SessionConfig, SessionEvent, Snapshot};
 
 fn sh(script: &str) -> Session {
     Session::spawn(SessionConfig {
@@ -545,4 +545,50 @@ fn a_query_gets_an_answer_the_program_can_read() {
         .filter(|c| !c.is_whitespace())
         .collect();
     assert!(text.contains("i=31;OK"), "{text}");
+}
+
+/// A paste into a program that is not reading must not hold up the window.
+#[test]
+fn writing_to_a_program_that_does_not_read_returns_at_once() {
+    let s = sh("stty raw -echo; echo ready; sleep 30");
+    while !s.snapshot().is_ok_and(|p| p.text().contains("ready")) {
+        s.wait_event(Duration::from_millis(100));
+    }
+    let start = std::time::Instant::now();
+    s.write(&vec![b'x'; 1 << 20]).expect("queued");
+    assert!(start.elapsed() < Duration::from_secs(2));
+}
+
+/// A background program that keeps the terminal open must not keep the closed session alive.
+#[test]
+fn closing_frees_the_terminal_though_a_background_program_holds_it() {
+    let transport = std::sync::Arc::new(
+        LocalPty::spawn(
+            &LocalConfig {
+                program: Some("/bin/sh".into()),
+                args: vec![
+                    "-c".into(),
+                    "trap '' HUP; sleep 30 & echo ready; wait".into(),
+                ],
+                ..LocalConfig::default()
+            },
+            80,
+            24,
+        )
+        .expect("spawn"),
+    );
+    let s = Session::with_transport(transport.clone(), &SessionConfig::default()).expect("session");
+    while !s.snapshot().is_ok_and(|p| p.text().contains("ready")) {
+        s.wait_event(Duration::from_millis(100));
+    }
+    drop(s);
+    // The reading threads let go of the connection: only this handle is left.
+    let start = std::time::Instant::now();
+    while std::sync::Arc::strong_count(&transport) > 1 {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "a thread still holds the terminal"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }

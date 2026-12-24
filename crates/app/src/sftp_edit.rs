@@ -113,11 +113,7 @@ pub fn open(path: &Path, editor: Option<&str>) -> Result<(), String> {
         }
         None => text_editor()?,
     };
-    command
-        .arg(path)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    crate::reap::spawn(command.arg(path)).map_err(|e| e.to_string())
 }
 
 #[cfg(target_os = "macos")]

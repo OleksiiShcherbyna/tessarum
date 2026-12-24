@@ -5,13 +5,15 @@
 //! `stop_bits` (1 or 2) and `flow` (`none`, `software`, `hardware`).
 #![cfg_attr(test, allow(clippy::expect_used))]
 
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serialport::{DataBits, FlowControl, Parity, SerialPort, StopBits};
-use term_api::{Error, Module, OpenRequest, ProfileKind, Registry, Result, Transport};
+use term_api::{
+    Error, Module, OpenRequest, ProfileKind, QueuedWriter, Registry, Result, Transport,
+};
 
 /// How a port is set up.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,7 +89,7 @@ pub fn settings_from(req: &OpenRequest) -> Result<PortSettings> {
 /// An open serial port.
 pub struct SerialTransport {
     reader: Mutex<Box<dyn SerialPort>>,
-    writer: Mutex<Box<dyn SerialPort>>,
+    writer: QueuedWriter,
     closed: AtomicBool,
 }
 
@@ -128,9 +130,24 @@ impl SerialTransport {
             .map_err(|e| io::Error::other(format!("cannot open {}: {e}", s.port)))?;
         Ok(Self {
             reader: Mutex::new(port),
-            writer: Mutex::new(writer),
+            // A clone of the port: it is let go of when the writer is closed.
+            writer: QueuedWriter::new("tessarum-serial", Unflushed(writer))?,
             closed: AtomicBool::new(false),
         })
+    }
+}
+
+/// Writes without waiting for the line to drain: with flow control that wait has no end, and the
+/// port would stay taken after the tab was closed.
+struct Unflushed(Box<dyn serialport::SerialPort>);
+
+impl io::Write for Unflushed {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 
@@ -161,12 +178,7 @@ impl Transport for SerialTransport {
     }
 
     fn write_all(&self, data: &[u8]) -> io::Result<()> {
-        let mut port = self
-            .writer
-            .lock()
-            .map_err(|_| io::Error::other("poisoned lock"))?;
-        port.write_all(data)?;
-        port.flush()
+        self.writer.write_all(data)
     }
 
     fn resize(&self, _cols: u16, _rows: u16) -> io::Result<()> {
@@ -175,6 +187,7 @@ impl Transport for SerialTransport {
 
     fn close(&self) {
         self.closed.store(true, Ordering::Relaxed);
+        self.writer.close();
     }
 }
 
