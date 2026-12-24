@@ -42,7 +42,10 @@ use zeroize::Zeroizing;
 const INITIAL_SIZE: Size = Size::new(960.0, 600.0);
 const TAB_BAR: f32 = 38.0;
 const SIDE_TABS: f32 = 190.0;
-const GAP: f32 = 8.0;
+/// The room between two panes of a split: the line that divides them, and no more.
+const GAP: f32 = 1.0;
+/// How wide the place around that line is where the pointer takes hold of it.
+const GRIP: f32 = 8.0;
 /// Height of the strip above a connection pane.
 const CONN_BAR: f32 = 30.0;
 /// Space the macOS traffic lights take at the left of the merged title bar.

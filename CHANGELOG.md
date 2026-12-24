@@ -2,7 +2,7 @@
 
 ## 0.4.1 (2026-12-25)
 
-- A see-through window no longer shows bright stripes around the text and between panes.
+- A see-through window no longer shows bright stripes around the text and between panes; panes of a split are divided by one thin line.
 - Starting an AI agent on a server with an API key no longer holds the window until the server answers.
 - Fixed the window freezing when an SSH connection was lost or could not be made: the pause before each new try, up to 30 seconds, was waited out on the window's own thread.
 - In narrow panes the port forwarding window, the search bar, the file list and the commands menu keep their buttons and names readable.

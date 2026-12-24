@@ -1162,54 +1162,44 @@ impl App {
                 );
             }
         }
-        let divider = look.divider;
-        // The gaps between panes are painted like the panes: left clear, whatever is behind a
-        // see-through window would show there as bright stripes.
-        let gap_bg = look.bg;
-        // The line takes the scheme's own colours: faint at rest, the scheme's text colour
-        // (softened) under the pointer or while dragging.
-        let accent = crate::tokens::Tokens::for_background(look.bg).text_secondary;
+        // One thin line between two panes, each reaching right up to it: a wider gap shows a
+        // see-through window's background as a stripe of another shade on either side.
+        let tokens = crate::tokens::Tokens::for_background(look.bg);
+        let divider = Color {
+            a: 0.45,
+            ..tokens.text_secondary
+        };
+        // The line lights up under the pointer or while dragging.
+        let accent = tokens.text_primary;
         for (i, d) in tab.root.dividers(area, GAP).into_iter().enumerate() {
             let interaction = match d.split {
                 Split::Columns => mouse::Interaction::ResizingHorizontally,
                 Split::Rows => mouse::Interaction::ResizingVertically,
             };
-            // The gap is the hit area; a thin rounded line sits in its middle and lights up in the
-            // accent colour under the pointer or while dragging.
             let colour = mix_colour(divider, accent, self.anim.get(AnimKey::Divider(i)));
-            let vertical_line = matches!(d.split, Split::Columns);
             let line = container(text(""))
-                .width(if vertical_line {
-                    2.0
-                } else {
-                    d.rect.w.min(d.rect.w)
-                })
-                .height(if vertical_line { d.rect.h } else { 2.0 })
-                .style(move |_| container::Style {
-                    background: Some(Background::Color(colour)),
-                    border: Border {
-                        radius: 1.0.into(),
-                        ..Border::default()
-                    },
-                    ..container::Style::default()
-                });
-            let bar = container(line)
                 .width(Length::Fixed(d.rect.w))
                 .height(Length::Fixed(d.rect.h))
-                .center_x(Length::Fixed(d.rect.w))
-                .center_y(Length::Fixed(d.rect.h))
                 .style(move |_| container::Style {
-                    background: Some(Background::Color(gap_bg)),
+                    background: Some(Background::Color(colour)),
                     ..container::Style::default()
                 });
+            // Too thin to aim at: it is taken hold of anywhere near.
+            let (w, h) = match d.split {
+                Split::Columns => (GRIP, d.rect.h),
+                Split::Rows => (d.rect.w, GRIP),
+            };
+            let bar = container(line)
+                .center_x(Length::Fixed(w))
+                .center_y(Length::Fixed(h));
             layers.push(
                 pin(mouse_area(bar)
                     .on_press(Msg::DividerPress(i))
                     .on_enter(Msg::DividerHover(Some(i)))
                     .on_exit(Msg::DividerHover(None))
                     .interaction(interaction))
-                .x(d.rect.x)
-                .y(d.rect.y)
+                .x(d.rect.x - (w - d.rect.w) / 2.0)
+                .y(d.rect.y - (h - d.rect.h) / 2.0)
                 .into(),
             );
         }
