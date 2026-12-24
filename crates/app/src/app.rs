@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use iced::futures::{SinkExt, StreamExt, channel::mpsc};
 use iced::widget::{
@@ -439,6 +439,8 @@ enum Msg {
     Welcome(crate::welcome::Act),
     /// Collect the state of the server of a pane and have the model read it.
     ServerCheck(PaneId),
+    /// Time to give the panes the sizes they were asked for.
+    ApplySizes,
     /// A screen reader began to read the window.
     #[cfg(target_os = "macos")]
     Watched,
@@ -572,6 +574,10 @@ impl term_ssh::Tunnel for GateTunnel {
 }
 
 struct Pane {
+    /// The size the window asked for and the pane does not have yet.
+    wanted: Option<(u16, u16)>,
+    /// How long the last change of size took.
+    reflow: Duration,
     session: Arc<Session>,
     snapshot: Snapshot,
     selection: Option<Selection>,
@@ -1053,6 +1059,8 @@ struct App {
     /// Last server load reading of each pane and the CPU use worked out from the two last ones.
     load: HashMap<PaneId, (term_ssh::stats::Reading, Option<f32>)>,
     search: Option<Search>,
+    /// When a pane was last asked for a new size.
+    size_asked: Instant,
     divider_drag: Option<DividerDrag>,
     /// The divider under the pointer.
     divider_hover: Option<usize>,
@@ -1309,6 +1317,7 @@ impl App {
             agent_runs: HashMap::new(),
             load: HashMap::new(),
             search: None,
+            size_asked: Instant::now(),
             divider_drag: None,
             divider_hover: None,
             tab_drag: None,
@@ -1853,6 +1862,8 @@ impl App {
         self.panes.insert(
             pane,
             Pane {
+                wanted: None,
+                reflow: Duration::ZERO,
                 session: Arc::new(session),
                 snapshot,
                 selection: None,
@@ -3632,19 +3643,7 @@ impl App {
                         Some(crate::i18n::tr("No editor was found to open the file.").to_string());
                 }
             }
-            TermMessage::Resize { cols, rows } => {
-                if let Some(p) = self.panes.get(&pane) {
-                    // Pictures take their natural size from the size of a cell.
-                    p.session.set_cell_size(
-                        self.metrics.width.round() as u32,
-                        self.metrics.height.round() as u32,
-                    );
-                    if let Err(e) = p.session.resize(cols, rows) {
-                        tracing::warn!(%e, "resize failed");
-                    }
-                }
-                self.refresh(pane);
-            }
+            TermMessage::Resize { cols, rows } => self.want_size(pane, cols, rows),
             TermMessage::Scroll(lines) => {
                 if let Some(p) = self.panes.get(&pane) {
                     let _ = p.session.scroll(lines);
@@ -4240,6 +4239,8 @@ mod replays;
 mod settings;
 #[path = "app/sftp.rs"]
 mod sftp;
+#[path = "app/sizes.rs"]
+mod sizes;
 #[path = "app/update.rs"]
 mod update;
 #[path = "app/vault.rs"]

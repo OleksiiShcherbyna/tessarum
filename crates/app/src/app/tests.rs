@@ -420,6 +420,8 @@ pub(in crate::app) fn show(app: &mut App, pane: PaneId, size: (u16, u16), script
     app.panes.insert(
         pane,
         Pane {
+            wanted: None,
+            reflow: Duration::ZERO,
             session: Arc::new(session),
             snapshot,
             selection: None,

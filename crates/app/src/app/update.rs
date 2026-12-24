@@ -422,6 +422,7 @@ impl App {
                     self.notice = Some(crate::i18n::trf("Cannot look at the server: {}", &[&why]));
                 }
             },
+            Msg::ApplySizes => self.apply_sizes(Instant::now()),
             Msg::Resized(size) => self.window = size,
             Msg::Pasted(Some(text)) if !text.is_empty() => {
                 if let Some(pane) = self.workspace.active_pane() {

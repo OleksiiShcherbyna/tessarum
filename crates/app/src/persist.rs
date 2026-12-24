@@ -93,6 +93,13 @@ impl Saved {
     pub fn save(&self, paths: &Paths) {
         match self.to_toml() {
             Ok(text) => {
+                // Saved every few seconds: writing to the disk for sure takes long on a busy
+                // one, and the window waits for it, so only what changed is written.
+                if term_config::read_private(&paths.session())
+                    .is_ok_and(|old| old.as_deref() == Some(&text))
+                {
+                    return;
+                }
                 if let Err(e) = term_config::write_private(&paths.session(), &text) {
                     tracing::warn!(%e, "cannot save the session");
                 }
@@ -218,6 +225,15 @@ mod tests {
         assert!(Saved::load(&paths).is_none());
         let saved = Saved::capture(&ws, &BTreeMap::new(), &BTreeMap::new());
         saved.save(&paths);
+        // Unchanged, it is not written again (a new file would have another number).
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let file = || std::fs::metadata(paths.session()).expect("written").ino();
+            let first = file();
+            saved.save(&paths);
+            assert_eq!(file(), first);
+        }
         assert_eq!(Saved::load(&paths), Some(saved));
     }
 

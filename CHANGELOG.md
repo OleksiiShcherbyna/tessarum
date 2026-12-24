@@ -2,6 +2,8 @@
 
 ## 0.4.1 (2026-12-24)
 
+- A tab with many panes and long histories no longer freezes while the window or a divider is dragged: slow panes wrap their history once, when the dragging stops, and several of them at the same time.
+- The record of open tabs is written to the disk only when it changed.
 - Removed the strip that kept a command at the top of a long output: during `ssh` it stayed for the whole session, covering a line.
 - Errors and warnings are coloured (`command not found`, `error:`, `WARNING` and the like) in output that has no colour of its own; switched off under Settings, Terminal.
 - Removed the coloured marks beside commands: selecting text copies what is needed, and the marks were in the way. Jumping between commands, copying the last output and Explain on a failed command stay.

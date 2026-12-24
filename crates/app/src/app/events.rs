@@ -125,6 +125,9 @@ impl App {
                 config_events,
             ));
         }
+        if self.sizes_waiting() {
+            subs.push(iced::time::every(sizes::SIZE_TICK).map(|_| Msg::ApplySizes));
+        }
         // A running file transfer moves its bar and speed by itself.
         if !self.transfers.is_empty() || self.sftp.values().any(|p| p.transfer.is_some()) {
             subs.push(iced::time::every(Duration::from_millis(400)).map(|_| Msg::Tick));
