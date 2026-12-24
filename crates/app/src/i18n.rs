@@ -756,11 +756,6 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Агент хоче виконати команду.",
     ),
     (
-        "The command printed nothing.",
-        "Команда ничего не вывела.",
-        "Команда нічого не вивела.",
-    ),
-    (
         "A new local zsh marks its commands by itself: jump between them, copy their output, Explain a failed one. Your files are not changed. For other shells use Set up command blocks in the command palette.",
         "Новый локальный zsh сам размечает команды: переход между ними, копирование вывода, «Объяснить» для неудачной. Ваши файлы не меняются. Для других оболочек есть «Настроить блоки команд» в палитре команд.",
         "Новий локальний zsh сам розмічає команди: перехід між ними, копіювання виводу, «Пояснити» для невдалої. Ваші файли не змінюються. Для інших оболонок є «Налаштувати блоки команд» у палітрі команд.",
@@ -784,6 +779,16 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Explanation", "Объяснение", "Пояснення"),
     ("Thinking…", "Думаю…", "Думаю…"),
     ("Copy", "Копировать", "Копіювати"),
+    (
+        "Colour errors and warnings",
+        "Подсвечивать ошибки и предупреждения",
+        "Підсвічувати помилки та попередження",
+    ),
+    (
+        "Words such as error:, warning: and command not found are coloured in output that has no colour of its own. Copying gives the text as it is.",
+        "Слова вроде error:, warning: и command not found окрашиваются в выводе, у которого нет своего цвета. Копируется обычный текст.",
+        "Слова на кшталт error:, warning: і command not found забарвлюються у виводі без власного кольору. Копіюється звичайний текст.",
+    ),
     ("Type at prompt", "Ввести в строку", "Ввести в рядок"),
     ("System default", "Системный", "Системний"),
     ("Other font", "Другой шрифт", "Інший шрифт"),

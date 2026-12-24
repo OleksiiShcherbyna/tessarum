@@ -1095,25 +1095,6 @@ impl App {
                     .into(),
                 );
             }
-            // Marks of the commands, in the space left of the text.
-            if pad >= 6.0 && !p.blocks.is_empty() && !p.snapshot.modes.alt_screen {
-                let gutter = Canvas::new(Gutter {
-                    blocks: &p.blocks,
-                    row: self.metrics.height,
-                    ok: crate::tokens::OK,
-                    failed: crate::tokens::DANGER,
-                    other: crate::tokens::WARNING,
-                })
-                .width(Length::Fixed(pad))
-                .height(Length::Fixed(r.h - 2.0 * pad));
-                let gutter: Element<'_, term_ui::Pressed> = gutter.into();
-                layers.push(
-                    pin(gutter.map(move |m| Msg::CopyBlock(id, m.0)))
-                        .x(r.x)
-                        .y(r.y + pad)
-                        .into(),
-                );
-            }
             let canvas: Element<'_, TermMessage> = Canvas::new(view)
                 .width(Length::Fixed(r.w - 2.0 * pad))
                 .height(Length::Fixed(r.h - 2.0 * pad))

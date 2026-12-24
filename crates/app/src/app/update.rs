@@ -431,22 +431,6 @@ impl App {
                     self.notice = Some(crate::i18n::trf("Cannot look at the server: {}", &[&why]));
                 }
             },
-            Msg::CopyBlock(pane, index) => {
-                let text = self
-                    .panes
-                    .get(&pane)
-                    .and_then(|p| p.session.output_text(index).ok().flatten());
-                match text {
-                    Some(t) if !t.is_empty() => {
-                        self.notice = Some(crate::i18n::tr("Output copied.").to_string());
-                        return clipboard::write(t);
-                    }
-                    _ => {
-                        self.notice =
-                            Some(crate::i18n::tr("The command printed nothing.").to_string());
-                    }
-                }
-            }
             Msg::Resized(size) => self.window = size,
             Msg::Pasted(Some(text)) if !text.is_empty() => {
                 if let Some(pane) = self.workspace.active_pane() {

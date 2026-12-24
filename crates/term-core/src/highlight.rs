@@ -4,6 +4,8 @@
 //! the program's own colours are untouched. The `regex` crate matches in linear time, so no rule
 //! can make a line hang the window.
 
+use std::sync::LazyLock;
+
 use regex::{Regex, RegexBuilder};
 
 use crate::{Rgb, Snapshot};
@@ -73,17 +75,7 @@ impl Highlighter {
         }
         for row in 0..snap.rows {
             let base = row * snap.cols;
-            // The text of the row and, for each character, the cell it sits in.
-            let mut text = String::with_capacity(snap.cols);
-            let mut starts: Vec<(usize, usize)> = Vec::with_capacity(snap.cols);
-            for col in 0..snap.cols {
-                let cell = &snap.cells[base + col];
-                if cell.attrs.spacer {
-                    continue;
-                }
-                starts.push((text.len(), col));
-                text.push(if cell.ch == '\0' { ' ' } else { cell.ch });
-            }
+            let (text, starts) = row_text(snap, row);
             if text.trim().is_empty() {
                 continue;
             }
@@ -109,6 +101,68 @@ impl Highlighter {
                                 cell.attrs.bold = true;
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The text of a row and, for each character, the byte it starts at and the cell it sits in.
+fn row_text(snap: &Snapshot, row: usize) -> (String, Vec<(usize, usize)>) {
+    let base = row * snap.cols;
+    let mut text = String::with_capacity(snap.cols);
+    let mut starts = Vec::with_capacity(snap.cols);
+    for col in 0..snap.cols {
+        let cell = &snap.cells[base + col];
+        if cell.attrs.spacer {
+            continue;
+        }
+        starts.push((text.len(), col));
+        text.push(if cell.ch == '\0' { ' ' } else { cell.ch });
+    }
+    (text, starts)
+}
+
+/// What reads as something gone wrong. Narrow on purpose: `error.rs` or `0 errors` are not it.
+const ERRORS: &str = concat!(
+    r"(?i:\bcommand not found\b|\bno such file or directory\b|\bpermission denied\b",
+    r"|\boperation not permitted\b|\bconnection (?:refused|timed out|reset by peer)\b",
+    r"|\bsegmentation fault\b|\bfailed to\b|\bfatal:|\berror(?:\[\w+\])?:|\bpanicked at\b)",
+    r"|\b(?:ERROR|FATAL|FAILED|FAILURE|PANIC|CRITICAL)\b",
+);
+/// And what reads as a warning.
+const WARNINGS: &str = r"(?i:\bwarn(?:ing)?(?:\[\w+\])?:|\bdeprecated\b)|\b(?:WARN|WARNING)\b";
+
+/// Colours the words of errors and warnings, where the program gave the text no colour of its
+/// own (`plain`). Nothing is done on a full-screen program such as an editor.
+pub fn mark_messages(snap: &mut Snapshot, plain: Rgb, error: Rgb, warning: Rgb) {
+    static FOUND: LazyLock<Vec<(Option<Regex>, bool)>> = LazyLock::new(|| {
+        vec![
+            (Regex::new(ERRORS).ok(), true),
+            (Regex::new(WARNINGS).ok(), false),
+        ]
+    });
+    if snap.modes.alt_screen {
+        return;
+    }
+    for row in 0..snap.rows {
+        let base = row * snap.cols;
+        let (text, starts) = row_text(snap, row);
+        if text.trim().is_empty() {
+            continue;
+        }
+        for (regex, bad) in FOUND.iter() {
+            let Some(regex) = regex else {
+                continue;
+            };
+            for m in regex.find_iter(&text) {
+                let first = starts.partition_point(|(b, _)| *b < m.start());
+                let last = starts.partition_point(|(b, _)| *b < m.end());
+                for &(_, col) in &starts[first..last] {
+                    let cell = &mut snap.cells[base + col];
+                    if cell.fg == plain {
+                        cell.fg = if *bad { error } else { warning };
                     }
                 }
             }
@@ -180,6 +234,43 @@ mod tests {
         assert_ne!(s.cells[2].fg, RED);
         assert_ne!(s.cells[8].fg, RED);
         assert!(!s.cells[0].attrs.bold);
+    }
+
+    #[test]
+    fn errors_and_warnings_are_coloured_only_where_the_text_is_plain() {
+        let plain = Rgb { r: 1, g: 1, b: 1 };
+        let painted = |line: &str| {
+            let mut s = screen(line);
+            mark_messages(&mut s, plain, RED, GREEN);
+            s.cells
+                .iter()
+                .map(|c| match c.fg {
+                    RED => 'e',
+                    GREEN => 'w',
+                    _ => '.',
+                })
+                .collect::<String>()
+        };
+        assert_eq!(
+            painted("zsh: command not found: x"),
+            ".....eeeeeeeeeeeeeeeee..."
+        );
+        assert_eq!(painted("error[E0282]: no"), "eeeeeeeeeeeee...");
+        assert_eq!(painted("WARNING: old"), "wwwwwwww....");
+        assert_eq!(painted("warning: old"), "wwwwwwww....");
+        for quiet in ["src/error.rs", "0 errors, 0 warnings", "passed 3 failed 0"] {
+            assert!(painted(quiet).chars().all(|c| c == '.'), "{quiet}");
+        }
+        // A colour the program chose stays, and so does an editor's screen.
+        let mut s = screen("ERROR");
+        s.cells[0].fg = Rgb { r: 9, g: 9, b: 9 };
+        mark_messages(&mut s, plain, RED, GREEN);
+        assert_eq!(s.cells[0].fg, Rgb { r: 9, g: 9, b: 9 });
+        assert_eq!(s.cells[1].fg, RED);
+        let mut s = screen("ERROR");
+        s.modes.alt_screen = true;
+        mark_messages(&mut s, plain, RED, GREEN);
+        assert_eq!(s.cells[0].fg, plain);
     }
 
     #[test]

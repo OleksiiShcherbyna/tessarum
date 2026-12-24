@@ -26,7 +26,7 @@ use term_core::{LocalModule, Match, Palette, Rgb, Session, SessionConfig, Sessio
 use term_ui::keymap::Command;
 use term_ui::paste_guard::{self, Warning};
 use term_ui::workspace::{Closed, PaneId, Rect, Split, TabId, Workspace};
-use term_ui::{Bindings, CellMetrics, Gutter, Message as TermMessage, Selection, TerminalView};
+use term_ui::{Bindings, CellMetrics, Message as TermMessage, Selection, TerminalView};
 
 use crate::icons::{Icon, icon};
 use crate::palette;
@@ -331,8 +331,6 @@ pub fn run() -> iced::Result {
 
 #[derive(Debug, Clone)]
 enum Msg {
-    /// A click on the mark of a command: copy what it printed.
-    CopyBlock(PaneId, usize),
     /// Scroll back to the line of the command at the top of the view.
     JumpToCommand(PaneId, usize),
     Chat(crate::chat::Msg),
@@ -2146,6 +2144,16 @@ impl App {
             && let Ok(mut s) = p.session.snapshot()
         {
             self.highlighter.apply(&mut s);
+            if self.settings.config.terminal.highlight_messages {
+                let scheme = self.settings.scheme_for(&p.profile);
+                let colours = palette_of(scheme, self.settings.config.appearance.min_contrast);
+                term_core::mark_messages(
+                    &mut s,
+                    colours.foreground,
+                    colours.ansi[1],
+                    colours.ansi[3],
+                );
+            }
             p.blocks = p
                 .session
                 .visible_blocks(s.display_offset, s.rows)

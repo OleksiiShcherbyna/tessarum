@@ -226,6 +226,7 @@ pub enum Msg {
     SuggestCommands(bool),
     ShellIntegration(bool),
     InputMethod(bool),
+    HighlightMessages(bool),
     Padding(String),
     TabWidth(String),
     ResetSection,
@@ -426,6 +427,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         Msg::SuggestCommands(v) => config.terminal.suggest_commands = *v,
         Msg::ShellIntegration(v) => config.terminal.shell_integration = *v,
         Msg::InputMethod(v) => config.terminal.input_method = *v,
+        Msg::HighlightMessages(v) => config.terminal.highlight_messages = *v,
         Msg::FontWeight(v) => config.appearance.font_weight = v.clone(),
         Msg::BoldWeight(v) => config.appearance.bold_weight = v.clone(),
         Msg::LinePadding(v) => {
@@ -808,6 +810,11 @@ pub const INDEX: &[(Section, &str, &str)] = &[
         Section::Terminal,
         "Command blocks",
         "shell_integration zsh marks prompt exit",
+    ),
+    (
+        Section::Terminal,
+        "Colour errors and warnings",
+        "highlight_messages error warning command not found red yellow",
     ),
     (
         Section::Terminal,
@@ -2284,6 +2291,12 @@ fn page_for<'a>(
                 "Command blocks",
                 "A new local zsh marks its commands by itself: jump between them, copy their output, Explain a failed one. Your files are not changed. For other shells use Set up command blocks in the command palette.",
                 toggler(t.shell_integration).on_toggle(Msg::ShellIntegration),
+            ),
+            setting(
+                fg,
+                "Colour errors and warnings",
+                "Words such as error:, warning: and command not found are coloured in output that has no colour of its own. Copying gives the text as it is.",
+                toggler(t.highlight_messages).on_toggle(Msg::HighlightMessages),
             ),
             setting(
                 fg,

@@ -254,6 +254,8 @@ pub struct Terminal {
     pub shell_integration: bool,
     /// Text composed by an input method (Chinese, Japanese, Korean, dead keys). New and off.
     pub input_method: bool,
+    /// Colour the words of errors and warnings in output the program left uncoloured.
+    pub highlight_messages: bool,
 }
 
 impl Default for Terminal {
@@ -277,6 +279,7 @@ impl Default for Terminal {
             suggest_commands: true,
             shell_integration: true,
             input_method: false,
+            highlight_messages: true,
         }
     }
 }
