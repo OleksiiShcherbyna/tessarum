@@ -392,6 +392,12 @@ pub struct CommandBlock {
     pub running: bool,
 }
 
+/// The number of the first line of the screen, counted from the first line the terminal ever
+/// had: the marks of commands are kept in such numbers, which scrolling does not change.
+fn origin<T: EventListener>(term: &Term<T>) -> i64 {
+    (term.grid().dropped() + term.history_size()) as i64
+}
+
 /// Notes a mark with the cursor where it is now; a finished command is added to `done`.
 fn note_mark<T: EventListener>(
     term: &Term<T>,
@@ -401,7 +407,7 @@ fn note_mark<T: EventListener>(
 ) {
     let cursor = term.grid().cursor.point;
     let at = crate::shell::Spot {
-        abs: (term.history_size() as i64 + i64::from(cursor.line.0)).max(0) as usize,
+        abs: (origin(term) + i64::from(cursor.line.0)).max(0) as usize,
         col: cursor.column.0,
     };
     if let Ok(mut log) = log.lock()
@@ -736,9 +742,9 @@ impl Session {
     /// The commands run in this session, oldest first. Empty unless the shell writes the
     /// integration marks (see [`crate::shell`]).
     pub fn command_blocks(&self) -> Result<Vec<CommandBlock>> {
-        let history = lock(&self.term)?.history_size() as i64;
+        let origin = origin(&*lock(&self.term)?);
         let log = lock(&self.log)?;
-        let line = |abs: usize| (abs as i64 - history) as i32;
+        let line = |abs: usize| (abs as i64 - origin) as i32;
         Ok(log
             .blocks()
             .iter()
@@ -778,8 +784,7 @@ impl Session {
         };
         let term = lock(&self.term)?;
         let cursor = term.grid().cursor.point;
-        let history = term.history_size() as i64;
-        let first = (start.abs as i64 - history) as i32;
+        let first = (start.abs as i64 - self::origin(&term)) as i32;
         let (line, col) = (cursor.line.0, cursor.column.0);
         if (line, col) < (first, start.col) {
             return Ok(None);
@@ -817,8 +822,15 @@ impl Session {
             };
             ((c.abs, c.col), (o.abs, o.col))
         };
-        let history = lock(&self.term)?.history_size() as i64;
-        let line = |abs: usize| (abs as i64 - history) as i32;
+        let (origin, kept) = {
+            let term = lock(&self.term)?;
+            (origin(&term), term.history_size() as i32)
+        };
+        let line = |abs: usize| (abs as i64 - origin) as i32;
+        // Forgotten, or cleared away.
+        if line(start.0) < -kept {
+            return Ok(None);
+        }
         let last = if end.1 == 0 {
             line(end.0) - 1
         } else {
@@ -838,6 +850,10 @@ impl Session {
         let Some((first, last)) = blocks.get(index).and_then(|b| b.output) else {
             return Ok(None);
         };
+        // Output of which nothing is left is not some other command's text.
+        if last >= first && last < -(lock(&self.term)?.history_size() as i32) {
+            return Ok(None);
+        }
         if last < first {
             return Ok(Some(String::new()));
         }

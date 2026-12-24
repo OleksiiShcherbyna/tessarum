@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed: after `clear`, or once the history was full, jumping between commands and copying their output took the wrong lines.
 - Command blocks work in a new local zsh without setting anything up (Settings, Terminal, Command blocks to switch it off). Jumping between commands, copying their output, Explain on a failed one and command suggestions come with it; your shell files are not changed.
 - Security: the history of suggested commands no longer keeps a command with anything that would be hidden from a model, such as `sshpass -p` or `mysql -p`.
 - The kitty keyboard protocol: a program that asks for it (Neovim, assistants) can tell Shift+Enter, Ctrl+I, Esc and combinations with Alt and Ctrl apart.

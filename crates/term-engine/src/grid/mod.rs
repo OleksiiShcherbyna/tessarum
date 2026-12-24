@@ -163,6 +163,11 @@ pub struct Grid<T> {
     /// Maximum number of lines in history.
     max_scroll_limit: usize,
 
+    /// Lines that have left the top of the history for good, so that a line can be given a
+    /// number that stays its own.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    dropped: usize,
+
     /// Whether lines that go into the history keep only their used cells.
     #[cfg_attr(feature = "serde", serde(skip, default = "compact_default"))]
     compact: bool,
@@ -178,6 +183,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
         Grid {
             raw: Storage::with_capacity(lines, columns),
             max_scroll_limit,
+            dropped: 0,
             display_offset: 0,
             saved_cursor: Cursor::default(),
             cursor: Cursor::default(),
@@ -185,6 +191,11 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
             columns,
             compact: true,
         }
+    }
+
+    /// How many lines have been forgotten from the top of the history since the grid was made.
+    pub fn dropped(&self) -> usize {
+        self.dropped
     }
 
     /// Can [`push_history_with`](Self::push_history_with) be used right now?
@@ -241,6 +252,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
         let current_history_size = self.history_size();
         if current_history_size > history_size {
             self.raw.shrink_lines(current_history_size - history_size);
+            self.dropped += current_history_size - history_size;
         }
         self.display_offset = min(self.display_offset, history_size);
         self.max_scroll_limit = history_size;
@@ -260,7 +272,10 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
     }
 
     fn increase_scroll_limit(&mut self, count: usize) {
+        let asked = count;
         let count = min(count, self.max_scroll_limit - self.history_size());
+        // What a full history has no room for pushes its oldest lines out.
+        self.dropped += asked - count;
         if count != 0 {
             self.raw.initialize_hollow(count);
         }
@@ -489,6 +504,7 @@ impl<T: GridCell> Grid<T> {
     #[inline]
     pub fn clear_history(&mut self) {
         // Explicitly purge all lines from history.
+        self.dropped += self.history_size();
         self.raw.shrink_lines(self.history_size());
 
         // Reset display offset.

@@ -616,3 +616,26 @@ fn a_program_can_ask_for_the_kitty_keyboard_and_for_underline_styles() {
         Some(term_core::Rgb { r: 255, g: 0, b: 0 })
     );
 }
+
+#[test]
+fn a_command_keeps_its_lines_when_the_history_is_full_or_cleared() {
+    // Two marked commands with far more output between them than the history holds.
+    let script = r#"mark() { printf '\033]133;%s\007' "$1"; }
+        run() { mark A; printf '$ '; mark B; echo "$1"; mark C; echo "out-$1"; mark "D;0"; }
+        run early; seq 1 200; run late; seq 1 10"#;
+    let s = Session::spawn(SessionConfig {
+        program: Some("/bin/sh".into()),
+        args: vec!["-c".into(), script.into()],
+        cols: 40,
+        rows: 6,
+        scrollback: 50,
+        ..SessionConfig::default()
+    })
+    .expect("spawn");
+    finish(&s);
+    assert_eq!(s.command_text(1).expect("text").as_deref(), Some("late"));
+    assert_eq!(s.output_text(1).expect("text").as_deref(), Some("out-late"));
+    // The first command left the history: nothing, rather than other lines.
+    assert_eq!(s.command_text(0).expect("text"), None);
+    assert_eq!(s.output_text(0).expect("text"), None);
+}
