@@ -11,6 +11,8 @@ use crate::workspace::Direction;
 /// Something the user can ask the window to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Command {
+    /// Find a command that was run before and put it on the line.
+    History,
     /// Open a tab.
     NewTab,
     /// Close the focused pane (and its tab when it was the last one).
@@ -184,6 +186,7 @@ fn mac_binding(key: &Key, m: Modifiers) -> Option<Command> {
         ("0", false) => Some(Command::ZoomReset),
         ("k", false) => Some(Command::Clear),
         ("r", false) => Some(Command::RenameTab),
+        ("r", true) => Some(Command::History),
         ("t", true) => Some(Command::ReopenTab),
         ("p", true) => Some(Command::Palette),
         ("m", true) => Some(Command::MaximizePane),
@@ -232,6 +235,7 @@ fn other_binding(key: &Key, m: Modifiers) -> Option<Command> {
         "0" | ")" => Some(Command::ZoomReset),
         "k" => Some(Command::Clear),
         "r" => Some(Command::RenameTab),
+        "h" => Some(Command::History),
         "z" => Some(Command::ReopenTab),
         "p" => Some(Command::Palette),
         "m" => Some(Command::MaximizePane),
@@ -273,6 +277,7 @@ impl Command {
             Command::RenameTab => "Rename tab",
             Command::ReopenTab => "Reopen closed tab",
             Command::Palette => "Command palette",
+            Command::History => "Search command history",
             Command::Settings => "Open settings",
             Command::Chat => "AI chat",
             Command::Runbooks => "Runbooks",
@@ -327,6 +332,7 @@ impl Command {
             ("recordings", Command::Recordings),
             ("changes", Command::Changes),
             ("palette", Command::Palette),
+            ("history", Command::History),
             ("tab.rename", Command::RenameTab),
             ("tab.reopen", Command::ReopenTab),
             ("fullscreen", Command::Fullscreen),

@@ -26,6 +26,8 @@ pub enum Action {
     ReadAloud,
     StopReading,
     AiExplain,
+    /// Put this earlier command on the line, without running it.
+    Recall(String),
     AiFix,
     Plugin {
         plugin: usize,

@@ -70,6 +70,11 @@ impl History {
         true
     }
 
+    /// The commands kept, the newest first.
+    pub fn newest_first(&self) -> impl Iterator<Item = &str> {
+        self.entries.iter().rev().map(String::as_str)
+    }
+
     /// What would complete `typed`: the rest of the newest command that starts with it.
     pub fn suggest(&self, typed: &str) -> Option<&str> {
         let typed = typed.trim_start();

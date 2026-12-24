@@ -6032,6 +6032,15 @@ impl App {
                 Some(pane) => self.command(pane, cmd),
                 None => Task::none(),
             },
+            // Left on the line to be looked at: running it is the person's Enter.
+            palette::Action::Recall(command) => {
+                if let Some(p) = pane.and_then(|id| self.panes.get(&id))
+                    && let Err(e) = p.session.write(command.as_bytes())
+                {
+                    self.notice = Some(e.to_string());
+                }
+                Task::none()
+            }
             palette::Action::Profile(name) => self.begin(Pending::NewTab(name, None)),
             palette::Action::AgentCopy(id) => {
                 let profile = self
@@ -7469,6 +7478,28 @@ impl App {
                     items: self.palette_items(),
                 });
                 return iced::widget::operation::focus(iced::widget::Id::new("palette"));
+            }
+            Command::History => {
+                let items: Vec<palette::Item> = self
+                    .history
+                    .newest_first()
+                    .map(|c| palette::Item {
+                        title: c.to_string(),
+                        hint: String::new(),
+                        action: palette::Action::Recall(c.to_string()),
+                    })
+                    .collect();
+                if items.is_empty() {
+                    self.notice =
+                        Some(crate::i18n::tr("No commands are remembered yet.").to_string());
+                } else {
+                    self.palette = Some(CommandPalette {
+                        query: String::new(),
+                        selected: 0,
+                        items,
+                    });
+                    return iced::widget::operation::focus(iced::widget::Id::new("palette"));
+                }
             }
             Command::ReopenTab => {
                 self.reopen_tab();

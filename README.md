@@ -221,6 +221,7 @@ A program on the server can open its window on your screen. Turn it on in the SS
 | | macOS | Windows and Linux |
 |---|---|---|
 | Command palette | `Cmd+Shift+P` | `Ctrl+Shift+P` |
+| Search command history | `Cmd+Shift+R` | `Ctrl+Shift+H` |
 | New tab | `Cmd+T` | `Ctrl+Shift+T` |
 | Split side by side | `Cmd+D` | `Ctrl+Shift+D` |
 | Split top and bottom | `Cmd+Shift+D` | `Ctrl+Shift+E` |
