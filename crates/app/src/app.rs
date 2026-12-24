@@ -736,6 +736,12 @@ function __tess_preexec --on-event fish_preexec
     printf '\e]133;C\a'
 end"#;
 
+/// Waits without holding anything up. A task of the window is first looked at on the window's own
+/// thread, so a plain sleep in one stops the whole window for as long as it sleeps.
+async fn pause(wait: std::time::Duration) {
+    tokio::time::sleep(wait).await;
+}
+
 struct Unlock {
     pass: Zeroizing<String>,
     error: Option<String>,
@@ -2431,7 +2437,7 @@ impl App {
         ));
         Task::perform(
             async move {
-                std::thread::sleep(wait);
+                pause(wait).await;
                 pane
             },
             Msg::AutoReconnect,

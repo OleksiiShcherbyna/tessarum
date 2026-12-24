@@ -1054,3 +1054,18 @@ fn a_screen_reader_is_told_the_tabs_and_the_question_but_no_passphrase() {
     let words = app.screen_words();
     assert!(!format!("{words:?}").contains("correct horse"));
 }
+
+#[test]
+fn waiting_to_reconnect_does_not_hold_the_window_up() {
+    use std::future::Future as _;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_time()
+        .build()
+        .expect("runtime");
+    let _inside = runtime.enter();
+    let mut waiting = Box::pin(super::pause(std::time::Duration::from_secs(30)));
+    let started = std::time::Instant::now();
+    let mut looking = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(waiting.as_mut().poll(&mut looking).is_pending());
+    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+}

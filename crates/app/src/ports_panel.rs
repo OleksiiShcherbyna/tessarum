@@ -12,6 +12,8 @@ use crate::kit;
 
 /// Width of the window.
 pub const WIDTH: f32 = 560.0;
+/// Below this width the window is laid out one thing under another.
+const NARROW: f32 = 520.0;
 
 /// Which field of the form changed.
 #[derive(Debug, Clone, Copy)]
@@ -142,7 +144,11 @@ pub fn view<'a>(
     forwards: Vec<ForwardStatus>,
     fg: Color,
     height: f32,
+    width: f32,
 ) -> Element<'a, Msg> {
+    // In a narrow pane the two ends of the forwarding go one under the other, and the buttons
+    // each in a row of their own: side by side they would be squeezed out of shape.
+    let narrow = width < NARROW;
     let header = row![
         text(crate::i18n::tr("Add port forwarding"))
             .size(18)
@@ -154,33 +160,49 @@ pub fn view<'a>(
     ]
     .align_y(iced::Center);
 
-    let mut address = Row::new().align_y(iced::Center);
-    address = address
-        .push(cell(
-            "127.0.0.1",
-            &panel.bind_host,
-            Field::BindHost,
-            Length::FillPortion(5),
-        ))
-        .push(joint(text(":").size(14).into()))
-        .push(cell(
-            "8000",
-            &panel.bind_port,
-            Field::BindPort,
-            Length::FillPortion(3),
-        ));
-    if panel.kind != ForwardKind::Dynamic {
-        address = address
-            .push(joint(icon(Icon::ArrowRight, 12.0).into()))
-            .push(cell(
-                "127.0.0.1",
-                &panel.host,
-                Field::Host,
-                Length::FillPortion(5),
-            ))
+    let end = |host: &str, value: &str, field, port: &str, number: &str, number_field| {
+        Row::new()
+            .align_y(iced::Center)
+            .push(cell(host, value, field, Length::FillPortion(5)))
             .push(joint(text(":").size(14).into()))
-            .push(cell("80", &panel.port, Field::Port, Length::FillPortion(3)));
-    }
+            .push(cell(port, number, number_field, Length::FillPortion(3)))
+    };
+    let from = end(
+        "127.0.0.1",
+        &panel.bind_host,
+        Field::BindHost,
+        "8000",
+        &panel.bind_port,
+        Field::BindPort,
+    );
+    let to = (panel.kind != ForwardKind::Dynamic).then(|| {
+        end(
+            "127.0.0.1",
+            &panel.host,
+            Field::Host,
+            "80",
+            &panel.port,
+            Field::Port,
+        )
+    });
+    let address: Element<'a, Msg> = match to {
+        None => from.into(),
+        Some(to) if narrow => {
+            let arrow = container(icon(Icon::ArrowDown, 12.0)).center_x(Fill);
+            Column::new()
+                .spacing(4)
+                .push(from)
+                .push(arrow)
+                .push(to)
+                .into()
+        }
+        Some(to) => Row::new()
+            .align_y(iced::Center)
+            .push(from)
+            .push(joint(icon(Icon::ArrowRight, 12.0).into()))
+            .push(to)
+            .into(),
+    };
 
     let description = kit::text_input(crate::i18n::tr("Description"), &panel.description)
         .on_input(|v| Msg::Edit(Field::Description, v))
@@ -188,29 +210,41 @@ pub fn view<'a>(
 
     let segment = |label: &'static str, kind: ForwardKind| -> Element<'a, Msg> {
         let on = panel.kind == kind;
-        button(text(crate::i18n::tr(label)).size(13))
-            .padding([7, 16])
-            .style(move |theme: &Theme, status| {
-                let t = kit::tk(theme);
-                let hovered = matches!(status, button::Status::Hovered);
-                button::Style {
-                    background: Some(Background::Color(if on {
-                        t.accent_subtle
-                    } else if hovered {
-                        t.surface_3
-                    } else {
-                        t.surface_2
-                    })),
-                    text_color: if on { t.accent } else { t.text_secondary },
-                    border: Border {
-                        radius: 6.0.into(),
-                        ..Border::default()
-                    },
-                    ..button::Style::default()
-                }
-            })
-            .on_press(Msg::Kind(kind))
-            .into()
+        button(
+            text(crate::i18n::tr(label))
+                .size(13)
+                .wrapping(iced::widget::text::Wrapping::None)
+                .width(if narrow { Fill } else { Length::Shrink })
+                .center(),
+        )
+        // In a narrow window each has room by the length of its word.
+        .width(if narrow {
+            Length::FillPortion(crate::i18n::tr(label).chars().count() as u16 + 3)
+        } else {
+            Length::Shrink
+        })
+        .padding([7, if narrow { 4 } else { 16 }])
+        .style(move |theme: &Theme, status| {
+            let t = kit::tk(theme);
+            let hovered = matches!(status, button::Status::Hovered);
+            button::Style {
+                background: Some(Background::Color(if on {
+                    t.accent_subtle
+                } else if hovered {
+                    t.surface_3
+                } else {
+                    t.surface_2
+                })),
+                text_color: if on { t.accent } else { t.text_secondary },
+                border: Border {
+                    radius: 6.0.into(),
+                    ..Border::default()
+                },
+                ..button::Style::default()
+            }
+        })
+        .on_press(Msg::Kind(kind))
+        .into()
     };
     let kinds = row![
         segment("Local", ForwardKind::Local),
@@ -218,17 +252,30 @@ pub fn view<'a>(
         segment("Dynamic", ForwardKind::Dynamic),
     ]
     .spacing(2);
-    let go = kit::button(
-        row![
-            icon(Icon::Check, 13.0),
-            text(crate::i18n::tr("Forward port")).size(13)
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-    )
-    .padding([8, 18])
-    .on_press(Msg::Add);
-    let actions = row![kinds, iced::widget::space::horizontal(), go].align_y(iced::Center);
+    let words = row![
+        icon(Icon::Check, 13.0),
+        text(crate::i18n::tr("Forward port"))
+            .size(13)
+            .wrapping(iced::widget::text::Wrapping::None)
+    ]
+    .spacing(8)
+    .align_y(iced::Center);
+    let actions: Element<'a, Msg> = if narrow {
+        let go = kit::button(container(words).center_x(Fill))
+            .padding([8, 12])
+            .width(Fill)
+            .on_press(Msg::Add);
+        Column::new()
+            .spacing(8)
+            .push(kinds.width(Fill))
+            .push(go)
+            .into()
+    } else {
+        let go = kit::button(words).padding([8, 18]).on_press(Msg::Add);
+        row![kinds, iced::widget::space::horizontal(), go]
+            .align_y(iced::Center)
+            .into()
+    };
 
     let hint = match panel.kind {
         ForwardKind::Local => "A port on this computer leads to an address seen from the server.",
@@ -301,8 +348,8 @@ pub fn view<'a>(
             .push(crate::tokens::vscroll(list).height(Length::Shrink));
     }
     container(body)
-        .padding(18)
-        .width(Length::Fixed(WIDTH))
+        .padding(if narrow { 12 } else { 18 })
+        .width(Length::Fixed(width))
         .max_height(height)
         .style(crate::tokens::raised)
         .into()
@@ -426,7 +473,7 @@ mod tests {
         let path = std::path::Path::new(&out).join("ports-window");
         assert!(
             snapshot(
-                view(&panel, list, fg, 600.0).map(|_| ()),
+                view(&panel, list, fg, 600.0, WIDTH).map(|_| ()),
                 iced::Size::new(600.0, 420.0)
             )
             .matches_image(path)

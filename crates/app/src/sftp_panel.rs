@@ -463,6 +463,8 @@ pub fn view<'a>(
     // A narrow panel drops the words from its buttons, then the less needed columns.
     let words = width >= 720.0;
     let (show_date, show_mode) = (width >= 520.0, width >= 640.0);
+    // Narrower still, the buttons of a file go under its name, which they would leave no room.
+    let under = width < 420.0;
     let action = |i, label, fg, msg| action(i, label, words, fg, msg);
     let accent = crate::tokens::Tokens::for_background(chrome).accent;
     let header = row![
@@ -533,7 +535,7 @@ pub fn view<'a>(
                     })
                     .size(12)
                     .color(muted(fg))
-                    .width(70),
+                    .width(if under { 56 } else { 70 }),
                 ]
                 .push(show_date.then(|| {
                     text(e.modified.map(format_time).unwrap_or_default())
@@ -572,7 +574,7 @@ pub fn view<'a>(
                     } else {
                         Msg::Save(name.clone())
                     });
-                let mut line = Row::new().align_y(iced::Center).push(open);
+                let mut line = Row::new().align_y(iced::Center);
                 if !e.is_symlink {
                     // Folders keep the place, so that the columns of all rows line up.
                     line = line.push(if e.is_dir {
@@ -617,7 +619,14 @@ pub fn view<'a>(
                         Msg::AskDelete(e.name.clone()),
                     ));
                 }
-                list = list.push(line);
+                list = if under {
+                    let buttons = row![container(text("")).width(Fill), line];
+                    list.push(open).push(buttons)
+                } else {
+                    let mut whole = Row::new().align_y(iced::Center).push(open);
+                    whole = whole.push(line);
+                    list.push(whole)
+                };
                 if let Some(change) = panel.change.as_ref().filter(|c| c.name == e.name) {
                     list = list.push(change_box(change, fg));
                 }

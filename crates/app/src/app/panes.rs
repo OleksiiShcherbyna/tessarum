@@ -636,6 +636,8 @@ impl App {
         let (name_width, command) = measure(&everything);
         let width = (name_width + command + AROUND).min(room - 12.0).max(1.0);
         let fits = ((width - name_width - AROUND) / LETTER).max(8.0) as usize;
+        // With no room to read them, the commands are left out: the names say enough.
+        let names_only = width - name_width - AROUND < 12.0 * LETTER;
         let tk = crate::kit::tk(&self.theme());
         let no_wrap = iced::widget::text::Wrapping::None;
         let open = self.open_category();
@@ -650,28 +652,35 @@ impl App {
             } else if more {
                 first.push_str(" …");
             }
-            button(
-                row![
-                    container(text(short_name(&q.name)).size(13).wrapping(no_wrap))
-                        .width(name_width)
-                        .clip(true),
+            let mut line = row![
+                container(text(short_name(&q.name)).size(13).wrapping(no_wrap))
+                    .width(if names_only {
+                        Fill
+                    } else {
+                        Length::Fixed(name_width)
+                    })
+                    .clip(true),
+            ]
+            .spacing(12)
+            .align_y(iced::Center);
+            if !names_only {
+                line = line.push(
                     container(
-                        iced::widget::rich_text(crate::answer::shell_spans(&first, tk, self.font,))
+                        iced::widget::rich_text(crate::answer::shell_spans(&first, tk, self.font))
                             .size(12)
                             .wrapping(no_wrap),
                     )
                     .width(Fill)
                     .clip(true),
-                ]
-                .spacing(12)
-                .align_y(iced::Center),
-            )
-            .width(Fill)
-            .height(LINE)
-            .padding([4, 10])
-            .style(button::text)
-            .on_press(Msg::QuickRun(id, i))
-            .into()
+                );
+            }
+            button(line)
+                .width(Fill)
+                .height(LINE)
+                .padding([4, 10])
+                .style(button::text)
+                .on_press(Msg::QuickRun(id, i))
+                .into()
         };
         let search = crate::kit::text_input(crate::i18n::tr("Search commands"), &self.quick_query)
             .id(quick_search_id())
@@ -1007,7 +1016,7 @@ impl App {
                 floating.push(
                     pin(mouse_area(
                         container(
-                            ports_panel::view(panel, forwards, fg, r.h - 20.0)
+                            ports_panel::view(panel, forwards, fg, r.h - 20.0, w)
                                 .map(move |m| Msg::Ports(id, m)),
                         )
                         .width(w),
@@ -1199,65 +1208,79 @@ impl App {
             None if s.query.is_empty() => String::new(),
             None => crate::i18n::tr("no matches").into(),
         };
-        let bar = container(
-            row![
-                crate::kit::text_input(crate::i18n::tr("Find in scrollback"), &s.query)
-                    .id(search_id())
-                    .on_input(Msg::SearchInput)
-                    .on_submit(Msg::SearchNext)
-                    .width(220),
-                text(count)
-                    .size(13)
-                    .width(96)
-                    .wrapping(iced::widget::text::Wrapping::None),
-                crate::kit::hint(
-                    button(icon(Icon::ArrowUp, 12.0).center())
-                        .style(crate::kit::ghost)
-                        .on_press(Msg::SearchPrev),
-                    "Previous match",
-                    None
-                ),
-                crate::kit::hint(
-                    button(icon(Icon::ArrowDown, 12.0).center())
-                        .style(crate::kit::ghost)
-                        .on_press(Msg::SearchNext),
-                    "Next match",
-                    None
-                ),
-                crate::kit::hint(
-                    button(text("Aa").size(13))
-                        .style(switch_style(s.case_sensitive))
-                        .on_press(Msg::SearchCase),
-                    "Match case",
-                    None
-                ),
-                crate::kit::hint(
-                    button(text("W").size(13))
-                        .style(switch_style(s.whole_word))
-                        .on_press(Msg::SearchWord),
-                    "Whole words",
-                    None
-                ),
-                crate::kit::hint(
-                    button(text(".*").size(13))
-                        .style(switch_style(s.regex))
-                        .on_press(Msg::SearchRegex),
-                    "Regular expression",
-                    None
-                ),
-                crate::kit::hint(
-                    button(icon(Icon::Close, 11.0).center())
-                        .style(button::text)
-                        .on_press(Msg::SearchClose),
-                    "Close",
-                    None
-                ),
-            ]
-            .spacing(6)
-            .align_y(iced::Center),
-        )
-        .padding(8)
-        .style(crate::tokens::raised);
+        // In a narrow window the buttons go under the field: in one line they would be cut off.
+        let narrow = self.window.width < 560.0;
+        let field = crate::kit::text_input(crate::i18n::tr("Find in scrollback"), &s.query)
+            .id(search_id())
+            .on_input(Msg::SearchInput)
+            .on_submit(Msg::SearchNext)
+            .width(if narrow { Fill } else { Length::Fixed(220.0) });
+        let count = text(count)
+            .size(if narrow { 11.5 } else { 13.0 })
+            .width(if narrow { Fill } else { Length::Fixed(96.0) })
+            .wrapping(iced::widget::text::Wrapping::None);
+        let close = crate::kit::hint(
+            button(icon(Icon::Close, 11.0).center())
+                .style(button::text)
+                .on_press(Msg::SearchClose),
+            "Close",
+            None,
+        );
+        let steps = row![
+            crate::kit::hint(
+                button(icon(Icon::ArrowUp, 12.0).center())
+                    .style(crate::kit::ghost)
+                    .on_press(Msg::SearchPrev),
+                "Previous match",
+                None
+            ),
+            crate::kit::hint(
+                button(icon(Icon::ArrowDown, 12.0).center())
+                    .style(crate::kit::ghost)
+                    .on_press(Msg::SearchNext),
+                "Next match",
+                None
+            ),
+            crate::kit::hint(
+                button(text("Aa").size(13))
+                    .style(switch_style(s.case_sensitive))
+                    .on_press(Msg::SearchCase),
+                "Match case",
+                None
+            ),
+            crate::kit::hint(
+                button(text("W").size(13))
+                    .style(switch_style(s.whole_word))
+                    .on_press(Msg::SearchWord),
+                "Whole words",
+                None
+            ),
+            crate::kit::hint(
+                button(text(".*").size(13))
+                    .style(switch_style(s.regex))
+                    .on_press(Msg::SearchRegex),
+                "Regular expression",
+                None
+            ),
+        ]
+        .spacing(6)
+        .align_y(iced::Center);
+        let content: Element<'a, Msg> = if narrow {
+            Column::new()
+                .spacing(6)
+                .push(row![field, close].spacing(6).align_y(iced::Center))
+                .push(row![count, steps].spacing(6).align_y(iced::Center))
+                .into()
+        } else {
+            row![field, count, steps, close]
+                .spacing(6)
+                .align_y(iced::Center)
+                .into()
+        };
+        let bar = container(content)
+            .padding(8)
+            .width(if narrow { Fill } else { Length::Shrink })
+            .style(crate::tokens::raised);
         container(iced::widget::opaque(bar))
             .width(Fill)
             .padding([TAB_BAR + 8.0, 12.0])
