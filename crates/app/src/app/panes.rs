@@ -1043,11 +1043,9 @@ impl App {
                 && !((self.chat.focused || self.runbooks.focused) && self.chat_dock() > 0.0)
                 && !(self.in_player && self.players.contains_key(&id));
             let view = TerminalView {
-                opacity: if picture.is_some() {
-                    self.settings.config.appearance.background_cover
-                } else {
-                    self.settings.config.appearance.opacity
-                },
+                // The pane's background is painted once, over all of it, below: painted again
+                // under the text it would be less see-through there than around it.
+                opacity: 0.0,
                 snapshot: &p.snapshot,
                 metrics: self.metrics,
                 selection: p.selection,
@@ -1077,9 +1075,11 @@ impl App {
             };
             // The pane's own background fills the whole rectangle; the text sits inside the padding.
             let pad = (t.padding as f32).min(r.w / 4.0).min(r.h / 4.0);
+            // A program may set a background of its own (OSC 11): the edges take it too.
+            let screen = p.snapshot.background;
             let pane_bg = Color {
                 a: self.settings.config.appearance.opacity,
-                ..rgb(scheme.background)
+                ..Color::from_rgb8(screen.r, screen.g, screen.b)
             };
             layers.push(
                 pin(container(text(""))
@@ -1099,6 +1099,23 @@ impl App {
                         .width(Length::Fixed(r.w))
                         .height(Length::Fixed(r.h))
                         .content_fit(iced::ContentFit::Cover))
+                    .x(r.x)
+                    .y(r.y)
+                    .into(),
+                );
+                // Over the picture, so that the text can be read.
+                let cover = Color {
+                    a: self.settings.config.appearance.background_cover,
+                    ..pane_bg
+                };
+                layers.push(
+                    pin(container(text(""))
+                        .width(Length::Fixed(r.w))
+                        .height(Length::Fixed(r.h))
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(cover)),
+                            ..container::Style::default()
+                        }))
                     .x(r.x)
                     .y(r.y)
                     .into(),
@@ -1146,6 +1163,9 @@ impl App {
             }
         }
         let divider = look.divider;
+        // The gaps between panes are painted like the panes: left clear, whatever is behind a
+        // see-through window would show there as bright stripes.
+        let gap_bg = look.bg;
         // The line takes the scheme's own colours: faint at rest, the scheme's text colour
         // (softened) under the pointer or while dragging.
         let accent = crate::tokens::Tokens::for_background(look.bg).text_secondary;
@@ -1177,7 +1197,11 @@ impl App {
                 .width(Length::Fixed(d.rect.w))
                 .height(Length::Fixed(d.rect.h))
                 .center_x(Length::Fixed(d.rect.w))
-                .center_y(Length::Fixed(d.rect.h));
+                .center_y(Length::Fixed(d.rect.h))
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(gap_bg)),
+                    ..container::Style::default()
+                });
             layers.push(
                 pin(mouse_area(bar)
                     .on_press(Msg::DividerPress(i))
