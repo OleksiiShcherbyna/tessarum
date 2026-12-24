@@ -1125,6 +1125,7 @@ impl App {
             }
             Msg::ProfileMenu => {
                 self.profile_menu = !self.profile_menu;
+                self.picker_at = self.pointer;
                 self.picker.clear();
                 if self.profile_menu {
                     return iced::widget::operation::focus(iced::widget::Id::new("picker"));

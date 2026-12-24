@@ -1080,6 +1080,8 @@ struct App {
     /// Where the pointer last was over the strip or a drag.
     pointer: Point,
     profile_menu: bool,
+    /// Where the pointer was when the list of profiles was opened: the list drops from there.
+    picker_at: Point,
     /// What is typed in the profile picker.
     picker: String,
     /// Reverse tunnels opened for agents: (pane, provider) to the server's port and the token.
@@ -1335,6 +1337,7 @@ impl App {
             tab_drag: None,
             pointer: Point::ORIGIN,
             profile_menu: false,
+            picker_at: Point::ORIGIN,
             picker: String::new(),
             agent_tunnels: std::collections::HashMap::new(),
             picker_sel: 0,
@@ -3073,6 +3076,7 @@ impl App {
         match action {
             TabAction::NewWithProfile => {
                 self.profile_menu = true;
+                self.picker_at = self.pointer;
                 self.picker.clear();
                 return iced::widget::operation::focus(iced::widget::Id::new("picker"));
             }

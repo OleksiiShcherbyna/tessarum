@@ -31,6 +31,15 @@ pub(super) fn progress_bar(report: term_core::ProgressReport, bg: Color) -> Elem
     .into()
 }
 
+/// The width of the list of profiles.
+const PICKER_WIDTH: f32 = 400.0;
+
+/// Where the left edge of the list goes when it was opened with the pointer at `x`: its own left
+/// edge just before the button, and all of it inside the window.
+fn picker_left(x: f32, width: f32, window: f32) -> f32 {
+    (x - 24.0).min(window - width - 8.0).max(8.0)
+}
+
 impl App {
     pub(super) fn profile_menu_view(&self) -> Element<'_, Msg> {
         // Lines are counted as they are built, in the order of `picker_order`.
@@ -224,7 +233,7 @@ impl App {
             .spacing(4),
         )
         .padding(8)
-        .width(400)
+        .width(PICKER_WIDTH.min(self.window.width - 16.0))
         .max_height(460)
         .style(move |theme: &Theme| {
             // Fades in as it slides down.
@@ -238,12 +247,32 @@ impl App {
             s.shadow.color = s.shadow.color.scale_alpha(t);
             s
         });
-        container(panel)
-            .width(Fill)
-            .height(Fill)
-            .center_x(Fill)
-            .padding(iced::Padding::ZERO.top(TAB_BAR + 8.0 - 14.0 * (1.0 - t)))
-            .into()
+        // It drops from the button that was pressed, next to the strip of tabs wherever that is.
+        let slide = 14.0 * (1.0 - t);
+        let window = self.window.width;
+        let width = PICKER_WIDTH.min(window - 16.0);
+        let position = self.settings.config.window.tab_position;
+        let place = container(panel).width(Fill).height(Fill);
+        let at = self.picker_at;
+        match position {
+            TabPosition::Top => place.padding(
+                iced::Padding::ZERO
+                    .top(TAB_BAR + 4.0 - slide)
+                    .left(picker_left(at.x, width, window)),
+            ),
+            TabPosition::Bottom => place.align_bottom(Fill).padding(
+                iced::Padding::ZERO
+                    .bottom(TAB_BAR + 4.0 - slide)
+                    .left(picker_left(at.x, width, window)),
+            ),
+            TabPosition::Left => {
+                place.padding(iced::Padding::ZERO.top(8.0 - slide).left(SIDE_TABS + 4.0))
+            }
+            TabPosition::Right => place
+                .align_right(Fill)
+                .padding(iced::Padding::ZERO.top(8.0 - slide).right(SIDE_TABS + 4.0)),
+        }
+        .into()
     }
 
     /// The strip above an SSH pane: status dot, who and where, and what can be done.
@@ -1301,5 +1330,18 @@ impl App {
             .align_right(Fill)
             .align_top(Fill)
             .into()
+    }
+}
+
+#[cfg(test)]
+mod picker_tests {
+    use super::picker_left;
+
+    #[test]
+    fn the_list_drops_from_the_button_and_stays_in_the_window() {
+        assert_eq!(picker_left(360.0, 400.0, 1400.0), 336.0);
+        assert_eq!(picker_left(1390.0, 400.0, 1400.0), 992.0);
+        assert_eq!(picker_left(4.0, 400.0, 1400.0), 8.0);
+        assert_eq!(picker_left(100.0, 304.0, 320.0), 8.0);
     }
 }
