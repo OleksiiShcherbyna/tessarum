@@ -26,6 +26,12 @@ impl Verdict {
     }
 }
 
+/// Characters that change the order text is read in, or are not drawn at all while still being
+/// text (the "tags"): what is shown is then not what would run.
+pub fn is_deceptive(c: char) -> bool {
+    matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{e0000}'..='\u{e007f}')
+}
+
 const END_MARKER: &str = "\x1b[201~";
 
 /// Looks at text about to be pasted.
@@ -36,7 +42,7 @@ pub fn inspect(text: &str) -> Verdict {
     }
     let has_control = text
         .chars()
-        .any(|c| c.is_control() && !matches!(c, '\t' | '\n' | '\r'));
+        .any(|c| (c.is_control() && !matches!(c, '\t' | '\n' | '\r')) || is_deceptive(c));
     if has_control {
         warnings.push(Warning::ControlCharacters);
     }
@@ -81,6 +87,16 @@ mod tests {
         assert!(!inspect("ls -la").needs_confirmation());
         assert!(!inspect("with\ttab").needs_confirmation());
         assert!(!inspect("one line\n").needs_confirmation());
+    }
+
+    #[test]
+    fn text_that_reads_otherwise_than_it_runs_warns() {
+        assert_eq!(
+            inspect("echo \u{202e}fdp.exe").warnings,
+            vec![Warning::ControlCharacters]
+        );
+        // Joiners belong to emoji and to several scripts.
+        assert!(!inspect("\u{1f468}\u{200d}\u{1f4bb} می\u{200c}شود").needs_confirmation());
     }
 
     #[test]

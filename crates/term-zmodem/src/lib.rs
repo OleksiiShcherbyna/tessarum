@@ -173,7 +173,11 @@ pub fn safe_name(raw: &[u8]) -> String {
     let cleaned: String = last
         .chars()
         .map(|c| {
-            if c.is_control() || matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+            // The last ones turn the reading order around: "cod.exe" shown as "exe.doc".
+            if c.is_control()
+                || matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|')
+                || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            {
                 '_'
             } else {
                 c
@@ -186,6 +190,9 @@ pub fn safe_name(raw: &[u8]) -> String {
     } else {
         // File systems count bytes: 200 characters of Cyrillic are already too many.
         let mut name = String::new();
+        if is_device(trimmed) {
+            name.push('_');
+        }
         for c in trimmed.chars() {
             if name.len() + c.len_utf8() > 200 {
                 break;
@@ -194,6 +201,16 @@ pub fn safe_name(raw: &[u8]) -> String {
         }
         name
     }
+}
+
+/// `CON`, `NUL`, `COM1` and the like: Windows opens the device, whatever follows the dot.
+fn is_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end();
+    let stem = stem.to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.ends_with(|c: char| c.is_ascii_digit() && c != '0'))
 }
 
 /// A name in `dir` that does not exist yet: `name`, then `name (1)`, `name (2)`, ...

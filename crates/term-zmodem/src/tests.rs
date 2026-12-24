@@ -113,6 +113,10 @@ fn names_from_the_far_side_are_made_safe() {
     assert_eq!(safe_name(b""), "received-file");
     assert_eq!(safe_name(b"a\x07b|c"), "a_b_c");
     assert_eq!(safe_name("файл.txt".as_bytes()), "файл.txt");
+    assert_eq!(safe_name("a\u{202e}cod.exe".as_bytes()), "a_cod.exe");
+    assert_eq!(safe_name(b"con"), "_con");
+    assert_eq!(safe_name(b"COM3.txt"), "_COM3.txt");
+    assert_eq!(safe_name(b"console.log"), "console.log");
 }
 
 #[test]

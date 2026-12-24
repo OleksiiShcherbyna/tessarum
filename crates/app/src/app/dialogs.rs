@@ -620,7 +620,17 @@ pub(super) fn visible(text: &str) -> String {
             '\n' => out.push_str("↵\n"),
             '\r' => out.push('↵'),
             '\t' => out.push('⇥'),
-            c if c.is_control() => out.push_str(&format!("<{:02X}>", c as u32)),
+            // Also what turns the reading order around or takes no room.
+            c if c.is_control()
+                || paste_guard::is_deceptive(c)
+                || matches!(
+                    c,
+                    '\u{ad}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2060}'
+                        ..='\u{2064}' | '\u{feff}'
+                ) =>
+            {
+                out.push_str(&format!("<{:02X}>", c as u32))
+            }
             c => out.push(c),
         }
     }

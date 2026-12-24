@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Security: the question before an agent or a paste sends text now shows characters that turn the reading order around or take no room (they could make a command read otherwise than it runs); such a paste asks first.
+- Security: a received file no longer keeps those characters in its name, or a name Windows takes for a device (`CON`, `COM1`).
 - Fixed: a program on this computer could fill the memory through the agent (MCP) port without knowing its token.
 - Input methods (Chinese, Japanese, Korean, dead keys), off until switched on under Settings, Terminal.
 - "Agents: what each is doing" (command palette) lists the agents, the ones waiting for you first; choosing one shows it.
