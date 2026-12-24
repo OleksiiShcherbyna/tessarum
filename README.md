@@ -239,13 +239,13 @@ One native program written in Rust. It keeps up with floods of output:
 
 | Output, MB/s (more is better) | Tessarum | Ghostty 1.4.0 |
 |---|---:|---:|
-| Plain text | **408** | 401 |
-| 16 colours | **333** | 309 |
-| True colour | **352** | 187 |
-| Unicode | **431** | 414 |
-| Numbered lines | **264** | 159 |
+| Plain text | **421** | 405 |
+| 16 colours | **346** | 313 |
+| True colour | **360** | 183 |
+| Unicode | **442** | 420 |
+| Numbered lines | **264** | 152 |
 
-<sub>Measured on one MacBook Air (M4) in December 2026. Differences of a few percent are a tie, other machines will differ, and this measures output only.</sub>
+<sub>Measured on one MacBook Air (M4) in December 2026: 64 MB per stream, median of three runs, both windows in front (230×60 cells in Tessarum, 209×61 in Ghostty). Differences of a few percent are a tie, other machines will differ, and this measures output only.</sub>
 
 ## Make it yours
 
@@ -307,6 +307,15 @@ You need Rust 1.100 or newer. On Linux also the development packages of xkbcommo
 ```sh
 cargo build --release -p tessarum
 ```
+
+On a Mac, `cargo xtask mac` makes `Tessarum.app` and a `.dmg`. For a faster emulator, build them guided by a profile of a training run (it takes longer to build):
+
+```sh
+rustup component add llvm-tools
+TESSARUM_PGO=1 cargo xtask mac
+```
+
+On an M4 the emulator on its own took output 7 to 33% faster this way. In a window on the same Mac the figures above did not change: there the pseudo-terminal of macOS sets the pace.
 
 </details>
 

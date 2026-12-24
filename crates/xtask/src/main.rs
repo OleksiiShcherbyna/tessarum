@@ -1,5 +1,6 @@
 #![cfg_attr(not(unix), allow(unused))]
-//! Build helpers (run on a Mac): `cargo xtask deb` builds a Debian package on Linux; `cargo xtask mac` builds Tessarum.app and a .dmg;
+//! Build helpers (run on a Mac): `cargo xtask deb` builds a Debian package on Linux; `cargo xtask mac` builds Tessarum.app and a .dmg
+//! (with `TESSARUM_PGO=1`, a faster one, guided by a profile of a training run);
 //! `cargo xtask throughput` measures how fast the terminal it runs in takes big output;
 //! `cargo xtask install-mac` pulls the latest source, builds, and replaces /Applications/Tessarum.app.
 
@@ -7,6 +8,8 @@ mod deb;
 mod frame;
 mod gui_check;
 mod packages;
+#[cfg(unix)]
+mod pgo;
 mod release;
 mod throughput;
 
@@ -128,14 +131,23 @@ fn mac() -> Result<()> {
     let triple = std::env::var("TESSARUM_TARGET")
         .ok()
         .filter(|t| !t.is_empty());
-    let mut build = vec!["build", "--release", "--locked", "-p", "tessarum"];
-    if let Some(triple) = &triple {
-        build.extend(["--target", triple]);
-    }
-    run(&root, "cargo", &build)?;
     let target = std::env::var("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|_| root.join("target"));
+    let target = if std::env::var_os("TESSARUM_PGO").is_some_and(|v| v == "1") {
+        // The training runs what was just built, so it cannot be for another processor.
+        if triple.is_some() {
+            return Err("TESSARUM_PGO cannot be used with TESSARUM_TARGET".into());
+        }
+        pgo::build(&root, &target.join("pgo"))?
+    } else {
+        let mut build = vec!["build", "--release", "--locked", "-p", "tessarum"];
+        if let Some(triple) = &triple {
+            build.extend(["--target", triple]);
+        }
+        run(&root, "cargo", &build)?;
+        target
+    };
 
     let app = root.join("dist/Tessarum.app");
     let _ = fs::remove_dir_all(&app);
