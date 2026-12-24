@@ -85,6 +85,77 @@ pub fn find(cells: &[char], at: usize) -> Option<String> {
     is_safe(&url).then_some(url)
 }
 
+/// A file named in the text: what compilers and tests print as `src/main.rs:12:5`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileRef {
+    /// The path as written.
+    pub path: String,
+    /// The line in it, when one is given.
+    pub line: Option<u32>,
+}
+
+/// The file named under character `at` of `cells`. It only looks like a file: whether there is
+/// one is for the caller to see.
+pub fn find_file(cells: &[char], at: usize) -> Option<FileRef> {
+    let stops = |c: char| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                '"' | '\'' | '<' | '>' | '`' | '\0' | '[' | ']' | '{' | '}'
+            )
+    };
+    if at >= cells.len() || stops(cells[at]) {
+        return None;
+    }
+    let start = cells[..at]
+        .iter()
+        .rposition(|c| stops(*c))
+        .map_or(0, |i| i + 1);
+    let end = cells[at..]
+        .iter()
+        .position(|c| stops(*c))
+        .map_or(cells.len(), |i| at + i);
+    let word: String = cells[start..end].iter().collect();
+    let word = word
+        .trim_start_matches(['(', '='])
+        .trim_end_matches(['.', ',', ';', ':', '!', '?']);
+    if word.len() > MAX_LEN || word.contains("://") || word.chars().any(char::is_control) {
+        return None;
+    }
+    // `path(12,5)` as C# and TypeScript print it, else `path:12:5`.
+    let (path, line) = match word.split_once('(') {
+        Some((path, rest)) => (
+            path,
+            rest.split([',', ')', ':'])
+                .next()
+                .and_then(|n| n.parse().ok()),
+        ),
+        None => {
+            let word = word.trim_end_matches(')');
+            // A drive letter is part of the path.
+            let from = if word.as_bytes().get(1) == Some(&b':') {
+                2
+            } else {
+                0
+            };
+            match word[from..].find(':') {
+                Some(i) => (
+                    &word[..from + i],
+                    word[from + i + 1..]
+                        .split(':')
+                        .next()
+                        .and_then(|n| n.parse().ok()),
+                ),
+                None => (word, None),
+            }
+        }
+    };
+    (path.contains(['/', '\\', '.']) || line.is_some()).then(|| FileRef {
+        path: path.to_string(),
+        line,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,6 +223,28 @@ mod tests {
             at("mail mailto:me@a.org", "me@").as_deref(),
             Some("mailto:me@a.org")
         );
+    }
+
+    #[test]
+    fn files_with_lines_are_found_as_tools_print_them() {
+        let file = |text: &str, needle: &str| {
+            let cells: Vec<char> = text.chars().collect();
+            let at = text[..text.find(needle)?].chars().count();
+            find_file(&cells, at).map(|f| (f.path, f.line))
+        };
+        let some = |p: &str, l| Some((p.to_string(), l));
+        assert_eq!(
+            file("  --> src/main.rs:12:5", "main"),
+            some("src/main.rs", Some(12))
+        );
+        assert_eq!(
+            file("at app.ts(3,7): error", "app"),
+            some("app.ts", Some(3))
+        );
+        assert_eq!(file("(see /tmp/a.log).", "tmp"), some("/tmp/a.log", None));
+        assert_eq!(file("Makefile:8: stop", "Make"), some("Makefile", Some(8)));
+        assert_eq!(file("plain words", "plain"), None);
+        assert_eq!(file("https://a.org/x", "a.org"), None);
     }
 
     #[test]

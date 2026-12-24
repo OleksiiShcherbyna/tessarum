@@ -24,6 +24,7 @@ mod kit;
 mod mac;
 mod models;
 mod notify;
+mod open_file;
 mod palette;
 mod password_manager;
 mod persist;

@@ -411,6 +411,24 @@ pub struct VisibleBlock {
     pub running: bool,
 }
 
+/// The characters of a row, one for each column.
+fn chars_of(
+    row: &alacritty_terminal::grid::Row<alacritty_terminal::term::cell::Cell>,
+    columns: usize,
+) -> Vec<char> {
+    (0..columns)
+        .map(|c| {
+            let cell = &row[alacritty_terminal::index::Column(c)];
+            // The right half of a wide character and empty cells hold no text of their own.
+            if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+                ' '
+            } else {
+                cell.c
+            }
+        })
+        .collect()
+}
+
 /// Notes a mark with the cursor where it is now; a finished command is added to `done`.
 fn note_mark<T: EventListener>(
     term: &Term<T>,
@@ -944,18 +962,21 @@ impl Session {
             let uri = h.uri().to_string();
             return Ok(crate::link::is_safe(&uri).then_some(uri));
         }
-        let cells: Vec<char> = (0..term.columns())
-            .map(|c| {
-                let cell = &row[Column(c)];
-                // The right half of a wide character and empty cells hold no text of their own.
-                if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
-                    ' '
-                } else {
-                    cell.c
-                }
-            })
-            .collect();
+        let cells = chars_of(row, term.columns());
         Ok(crate::link::find(&cells, col))
+    }
+
+    /// The file named under a cell, if the text there looks like one. `line` as in `link_at`.
+    pub fn file_at(&self, line: i32, col: usize) -> Result<Option<crate::link::FileRef>> {
+        use alacritty_terminal::index::Line;
+        let term = lock(&self.term)?;
+        let lo = -(term.history_size() as i32);
+        let hi = term.screen_lines() as i32 - 1;
+        if line < lo || line > hi || col >= term.columns() {
+            return Ok(None);
+        }
+        let cells = chars_of(&term.grid()[Line(line)], term.columns());
+        Ok(crate::link::find_file(&cells, col))
     }
 
     /// Changes the colors (a new scheme, a new minimum contrast); takes effect on the next snapshot.

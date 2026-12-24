@@ -7263,6 +7263,16 @@ impl App {
                     .and_then(|p| p.session.link_at(line, col).ok().flatten());
                 if let Some(url) = url {
                     open_url(&url);
+                } else if let Some(p) = self.panes.get(&pane)
+                    // On a server the name is a file there, not here.
+                    && p.kind == "local"
+                    && let Ok(Some(found)) = p.session.file_at(line, col)
+                    && let Some(path) =
+                        crate::open_file::resolve(p.session.cwd().as_deref(), &found.path)
+                    && !crate::open_file::open(&path, found.line)
+                {
+                    self.notice =
+                        Some(crate::i18n::tr("No editor was found to open the file.").to_string());
                 }
             }
             TermMessage::Resize { cols, rows } => {
