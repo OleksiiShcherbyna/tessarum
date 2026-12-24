@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Windows: Ctrl+C stops programs also when Tessarum was started from a program that had switched it off, such as Git Bash.
 - The emulator takes heavy output about 1.4 to 2.4 times as fast (measured on Linux, apart from the terminal device): history lines reuse the memory of the lines they push out, coloured lines are packed straight from the text, and plain ASCII is copied as it arrives. A full 100,000-line history takes a few megabytes more.
 - Fixed: a paste or typing into a program that was not reading (a busy one, a stalled network, a serial line held by flow control) could freeze the window. Local shells, telnet and serial ports now write from a thread of their own.
 - Fixed: closing a tab whose background program kept the terminal open left its threads and the terminal behind.

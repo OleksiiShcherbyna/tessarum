@@ -57,7 +57,20 @@ fn use_parent_console() {
     unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
 }
 
+/// Some programs (Git Bash among them) start others with Ctrl+C switched off, and the switch is
+/// inherited: the shells opened here, and what runs in them, would not stop on Ctrl+C.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn let_ctrl_c_through() {
+    use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
+    // SAFETY: no handler is given, so no function pointer is kept; a null handler with FALSE
+    // only clears the "ignore Ctrl+C" flag of this process.
+    unsafe { SetConsoleCtrlHandler(None, 0) };
+}
+
 fn main() -> iced::Result {
+    #[cfg(windows)]
+    let_ctrl_c_through();
     #[cfg(windows)]
     if std::env::args().len() > 1 {
         use_parent_console();

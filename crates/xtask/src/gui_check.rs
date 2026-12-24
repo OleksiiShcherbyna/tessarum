@@ -452,7 +452,8 @@ pub fn command(app: &str, out: &str) -> Result<()> {
     } else {
         Os::Linux
     };
-    let app = fs::canonicalize(app)?;
+    // Not `canonicalize`: on Windows that gives `\\?\` paths, which saving a picture refuses.
+    let app = std::path::absolute(app)?;
     fs::create_dir_all(out)?;
     // Short and with no `~` in it: `SendKeys` reads that as Enter.
     let work = PathBuf::from(if os == Os::Windows {
@@ -464,7 +465,7 @@ pub fn command(app: &str, out: &str) -> Result<()> {
     fs::create_dir_all(&work)?;
     let mut desk = Desk {
         os,
-        out: fs::canonicalize(out)?,
+        out: std::path::absolute(out)?,
         work,
         failed: false,
         helpers: Vec::new(),
