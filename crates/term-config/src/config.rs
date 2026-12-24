@@ -249,6 +249,9 @@ pub struct Terminal {
     /// Show the rest of a command you ran before in grey while you type it; the Right arrow
     /// accepts it (needs shell integration).
     pub suggest_commands: bool,
+    /// Start a local zsh so that it marks its commands: jumping between them, copying output,
+    /// Explain on a failed one. Nothing of yours is changed. Takes effect in new tabs.
+    pub shell_integration: bool,
 }
 
 impl Default for Terminal {
@@ -270,6 +273,7 @@ impl Default for Terminal {
             long_command_alert: true,
             notifications: true,
             suggest_commands: true,
+            shell_integration: true,
         }
     }
 }

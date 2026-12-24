@@ -44,6 +44,8 @@ impl History {
             && !command.starts_with(' ')
             && command.len() <= 500
             && !command.contains(['\n', '\r', '\u{1b}'])
+            // Whatever would be blanked out before it is sent to a model is not written to disk.
+            && crate::redact::redact(command) == command
             && !SECRET_WORDS.iter().any(|w| lower.contains(w))
             // `KEY=value cmd` and `--password=...` style secrets.
             && !lower.split_whitespace().any(|w| {
@@ -108,6 +110,8 @@ mod tests {
             "export API_KEY=abc",
             "curl -H 'Authorization: Bearer x'",
             "export TOKEN=1",
+            "sshpass -p hunter2 ssh me@host",
+            "mysql -phunter2 shop",
             " leading space is private",
             "",
             "line\nbreak",

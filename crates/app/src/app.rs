@@ -651,6 +651,38 @@ enum Pending {
 /// A command that ran at least this long is worth a note when it ends out of sight.
 const LONG_COMMAND: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// Adds to the settings of a local shell what makes it write command marks, if it can.
+fn mark_commands(settings: &mut toml::Table, dir: &std::path::Path) {
+    let program = settings.get("program").and_then(|v| v.as_str());
+    let args: Vec<String> = settings
+        .get("args")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|a| a.as_str().map(String::from))
+        .collect();
+    let env: Vec<(String, String)> = settings
+        .get("env")
+        .and_then(|v| v.as_table())
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+        .collect();
+    match term_core::shell_integration(program, &args, &env, dir) {
+        Ok(added) if !added.is_empty() => {
+            let table = settings
+                .entry("env")
+                .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+            if let Some(table) = table.as_table_mut() {
+                table.extend(added.into_iter().map(|(k, v)| (k, v.into())));
+            }
+        }
+        // Without the marks the shell is still a shell.
+        Ok(_) => {}
+        Err(e) => tracing::warn!(%e, "command blocks could not be set up"),
+    }
+}
+
 /// Lines for `~/.bashrc` that write the command marks (OSC 133).
 const SETUP_BASH: &str = r#"PS1='\[\e]133;A\a\]'"$PS1"'\[\e]133;B\a\]'
 PS0='\[\e]133;C\a\]'
@@ -2261,6 +2293,13 @@ impl App {
             settings.insert("command".into(), command.into());
         } else if let Some(line) = &cfg.after_connect {
             settings.insert("after_connect".into(), line.clone().into());
+        }
+        if cfg.kind == "local"
+            && cfg.tmux.is_none()
+            && self.settings.config.terminal.shell_integration
+            && let Some(paths) = &self.paths
+        {
+            mark_commands(&mut settings, &paths.root().join("shell"));
         }
         let transport = self
             .registry

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Command blocks work in a new local zsh without setting anything up (Settings, Terminal, Command blocks to switch it off). Jumping between commands, copying their output, Explain on a failed one and command suggestions come with it; your shell files are not changed.
+- Security: the history of suggested commands no longer keeps a command with anything that would be hidden from a model, such as `sshpass -p` or `mysql -p`.
 - The kitty keyboard protocol: a program that asks for it (Neovim, assistants) can tell Shift+Enter, Ctrl+I, Esc and combinations with Alt and Ctrl apart.
 - Wavy, double, dotted and dashed underlines, in their own colour, are drawn as such instead of as one plain line.
 - Building from source on a Mac: `TESSARUM_PGO=1 cargo xtask mac` makes a profile-guided build, whose emulator on its own is about 5 to 35% faster (measured on an M4).

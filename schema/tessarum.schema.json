@@ -229,6 +229,7 @@
         "paste_warnings": true,
         "right_click_paste": false,
         "scrollback": 100000,
+        "shell_integration": true,
         "suggest_commands": true,
         "trim_paste": true,
         "word_separators": " ()[]{}'\"",
@@ -1058,6 +1059,11 @@
           "format": "uint",
           "default": 100000,
           "minimum": 0
+        },
+        "shell_integration": {
+          "description": "Start a local zsh so that it marks its commands: jumping between them, copying output,\nExplain on a failed one. Nothing of yours is changed. Takes effect in new tabs.",
+          "type": "boolean",
+          "default": true
         },
         "suggest_commands": {
           "description": "Show the rest of a command you ran before in grey while you type it; the Right arrow\naccepts it (needs shell integration).",

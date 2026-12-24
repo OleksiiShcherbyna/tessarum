@@ -610,9 +610,9 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Підказувати команди під час введення",
     ),
     (
-        "Shows the rest of a command you ran before in grey; the Right arrow accepts it. Needs command blocks to be set up. Commands that look like they hold a secret are never kept.",
-        "Показывает серым продолжение команды, которую вы уже запускали; стрелка вправо принимает его. Нужны настроенные блоки команд. Команды, похожие на содержащие секрет, не запоминаются.",
-        "Показує сірим продовження команди, яку ви вже запускали; стрілка вправо приймає його. Потрібні налаштовані блоки команд. Команди, схожі на такі, що містять секрет, не запам'ятовуються.",
+        "Shows the rest of a command you ran before in grey; the Right arrow accepts it. Needs command blocks. Commands that look like they hold a secret are never kept.",
+        "Показывает серым продолжение команды, которую вы уже запускали; стрелка вправо принимает его. Нужны блоки команд. Команды, похожие на содержащие секрет, не запоминаются.",
+        "Показує сірим продовження команди, яку ви вже запускали; стрілка вправо приймає його. Потрібні блоки команд. Команди, схожі на такі, що містять секрет, не запам'ятовуються.",
     ),
     (
         "Sync: send settings to the folder",
@@ -668,9 +668,9 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Повідомляти про кінець довгої команди",
     ),
     (
-        "A dot on a tab whose command ran for 10 seconds or more and ended while you were in another tab. Needs command blocks to be set up.",
-        "Точка на вкладке, где команда шла 10 секунд и дольше и закончилась, пока вы были в другой вкладке. Нужны настроенные блоки команд.",
-        "Крапка на вкладці, де команда йшла 10 секунд і довше та закінчилась, поки ви були в іншій вкладці. Потрібні налаштовані блоки команд.",
+        "A dot on a tab whose command ran for 10 seconds or more and ended while you were in another tab. Needs command blocks.",
+        "Точка на вкладке, где команда шла 10 секунд и дольше и закончилась, пока вы были в другой вкладке. Нужны блоки команд.",
+        "Крапка на вкладці, де команда йшла 10 секунд і довше та закінчилась, поки ви були в іншій вкладці. Потрібні блоки команд.",
     ),
     (
         "A command finished in another tab ({} s).",
@@ -694,6 +694,11 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Налаштувати блоки команд",
     ),
     ("Command blocks", "Блоки команд", "Блоки команд"),
+    (
+        "A new local zsh marks its commands by itself: jump between them, copy their output, Explain a failed one. Your files are not changed. For other shells use Set up command blocks in the command palette.",
+        "Новый локальный zsh сам размечает команды: переход между ними, копирование вывода, «Объяснить» для неудачной. Ваши файлы не меняются. Для других оболочек есть «Настроить блоки команд» в палитре команд.",
+        "Новий локальний zsh сам розмічає команди: перехід між ними, копіювання виводу, «Пояснити» для невдалої. Ваші файли не змінюються. Для інших оболонок є «Налаштувати блоки команд» у палітрі команд.",
+    ),
     ("Output copied.", "Вывод скопирован.", "Вивід скопійовано."),
     (
         "No commands marked yet. Use Set up command blocks first.",

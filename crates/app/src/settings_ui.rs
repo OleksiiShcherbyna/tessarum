@@ -224,6 +224,7 @@ pub enum Msg {
     LongCommandAlert(bool),
     Notifications(bool),
     SuggestCommands(bool),
+    ShellIntegration(bool),
     Padding(String),
     TabWidth(String),
     ResetSection,
@@ -422,6 +423,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         Msg::LongCommandAlert(v) => config.terminal.long_command_alert = *v,
         Msg::Notifications(v) => config.terminal.notifications = *v,
         Msg::SuggestCommands(v) => config.terminal.suggest_commands = *v,
+        Msg::ShellIntegration(v) => config.terminal.shell_integration = *v,
         Msg::FontWeight(v) => config.appearance.font_weight = v.clone(),
         Msg::BoldWeight(v) => config.appearance.bold_weight = v.clone(),
         Msg::LinePadding(v) => {
@@ -799,6 +801,11 @@ pub const INDEX: &[(Section, &str, &str)] = &[
         Section::Terminal,
         "Suggest commands while typing",
         "suggest_commands history autocomplete grey",
+    ),
+    (
+        Section::Terminal,
+        "Command blocks",
+        "shell_integration zsh marks prompt exit",
     ),
     (Section::Vault, "Lock after", "autolock_minutes idle"),
     (
@@ -2256,7 +2263,7 @@ fn page_for<'a>(
             setting(
                 fg,
                 "Tell me when a long command ends",
-                "A dot on a tab whose command ran for 10 seconds or more and ended while you were in another tab. Needs command blocks to be set up.",
+                "A dot on a tab whose command ran for 10 seconds or more and ended while you were in another tab. Needs command blocks.",
                 toggler(t.long_command_alert).on_toggle(Msg::LongCommandAlert),
             ),
             setting(
@@ -2267,8 +2274,14 @@ fn page_for<'a>(
             ),
             setting(
                 fg,
+                "Command blocks",
+                "A new local zsh marks its commands by itself: jump between them, copy their output, Explain a failed one. Your files are not changed. For other shells use Set up command blocks in the command palette.",
+                toggler(t.shell_integration).on_toggle(Msg::ShellIntegration),
+            ),
+            setting(
+                fg,
                 "Suggest commands while typing",
-                "Shows the rest of a command you ran before in grey; the Right arrow accepts it. Needs command blocks to be set up. Commands that look like they hold a secret are never kept.",
+                "Shows the rest of a command you ran before in grey; the Right arrow accepts it. Needs command blocks. Commands that look like they hold a secret are never kept.",
                 toggler(t.suggest_commands).on_toggle(Msg::SuggestCommands),
             ),
             group("Mouse and paste"),
