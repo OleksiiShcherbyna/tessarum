@@ -11,6 +11,10 @@ use crate::workspace::Direction;
 /// Something the user can ask the window to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Command {
+    /// The list of agents and what each is doing.
+    Agents,
+    /// Compare the servers of the tab in front.
+    CompareServers,
     /// Write the commands of this terminal that worked into a new runbook.
     MakeRunbook,
     /// Find a command that was run before and put it on the line.
@@ -280,6 +284,8 @@ impl Command {
             Command::ReopenTab => "Reopen closed tab",
             Command::Palette => "Command palette",
             Command::History => "Search command history",
+            Command::Agents => "Agents: what each is doing",
+            Command::CompareServers => "Compare the servers of this tab",
             Command::MakeRunbook => "Make a runbook from this session",
             Command::Settings => "Open settings",
             Command::Chat => "AI chat",
@@ -336,6 +342,8 @@ impl Command {
             ("changes", Command::Changes),
             ("palette", Command::Palette),
             ("history", Command::History),
+            ("agents", Command::Agents),
+            ("servers.compare", Command::CompareServers),
             ("runbook.make", Command::MakeRunbook),
             ("tab.rename", Command::RenameTab),
             ("tab.reopen", Command::ReopenTab),

@@ -331,7 +331,7 @@ enum Msg {
     /// A click on the mark of a command: copy what it printed.
     CopyBlock(PaneId, usize),
     /// Scroll back to the line of the command at the top of the view.
-    JumpToCommand(PaneId),
+    JumpToCommand(PaneId, usize),
     Chat(crate::chat::Msg),
     ToggleChat,
     Runbook(crate::runbook::Msg),
@@ -444,6 +444,8 @@ enum Msg {
     ServerAgentOpen(PaneId),
     ServerAgent(server_agent::Msg2),
     ServerChecked(PaneId, Result<String, String>),
+    /// The readings of the servers of a tab, to be compared; shown with that pane.
+    ServersCompared(PaneId, Result<String, String>),
     /// Open all servers of a group in one tab.
     OpenGroup(String),
     ConfirmDanger,
@@ -1578,6 +1580,92 @@ impl App {
     /// The folder of runbooks: the one in the settings, else beside them.
     fn runbooks_folder(&self) -> Option<PathBuf> {
         self.folder_of(self.settings.config.runbooks_dir.as_deref(), "runbooks")
+    }
+
+    /// One line for each pane with an agent: those that wait for you first, then those that
+    /// finished, then those at work.
+    fn agent_items(&self) -> Vec<palette::Item> {
+        let mut found: Vec<(u8, palette::Item)> = Vec::new();
+        for tab in self.workspace.tabs() {
+            for pane in tab.root.panes() {
+                let agent = self
+                    .panes
+                    .get(&pane)
+                    .filter(|p| !p.ended)
+                    .and_then(|p| self.agent_of(&p.profile));
+                // An agent started by hand in a shell is known by its spinner.
+                let followed =
+                    self.agent_working.contains(&pane) || self.agent_stopped.contains_key(&pane);
+                if agent.is_none() && !followed {
+                    continue;
+                }
+                let (rank, state) = match self.agent_stopped.get(&pane) {
+                    Some(Stopped::Waiting) => (0, "waits for you"),
+                    Some(Stopped::Done) => (1, "finished"),
+                    None if self.agent_working.contains(&pane) => (2, "working"),
+                    None => (3, "open"),
+                };
+                let name = agent.map_or_else(|| self.tab_name(pane), |a| a.name.clone());
+                let facts = self.agent_facts.get(&pane).map_or("", String::as_str);
+                found.push((
+                    rank,
+                    palette::Item {
+                        title: format!("{name}: {}", crate::i18n::tr(state)),
+                        hint: format!("{} {facts}", self.tab_name(pane)),
+                        action: palette::Action::GoTo(pane),
+                    },
+                ));
+            }
+        }
+        found.sort_by_key(|(rank, _)| *rank);
+        found.into_iter().map(|(_, item)| item).collect()
+    }
+
+    /// Reads every SSH server of the tab in front (as opening a group makes it) and asks the
+    /// model what differs between them. Nothing on the servers is changed.
+    fn compare_servers(&mut self) -> Task<Msg> {
+        let panes = self
+            .workspace
+            .active_tab()
+            .map(|t| t.root.panes())
+            .unwrap_or_default();
+        let servers: Vec<(PaneId, String, Arc<dyn term_api::Transport>)> = panes
+            .into_iter()
+            .filter_map(|id| {
+                let name = self.panes.get(&id)?.profile.clone();
+                Some((id, name, self.ssh_transport(id)?))
+            })
+            .collect();
+        if servers.len() < 2 {
+            self.notice = Some(
+                crate::i18n::tr(
+                    "Open a group of servers first: this compares the SSH panes of one tab.",
+                )
+                .to_string(),
+            );
+            return Task::none();
+        }
+        self.notice = Some(crate::i18n::tr("Looking at the server...").to_string());
+        let pane = servers[0].0;
+        // Each gets its share, so that a talkative one does not push the others out.
+        let share = 24_000 / servers.len();
+        Task::perform(
+            blocking(move || {
+                let mut report = String::new();
+                for (_, name, transport) in servers {
+                    let read = transport
+                        .as_any()
+                        .and_then(|a| a.downcast_ref::<term_ssh::SshTransport>())
+                        .ok_or_else(String::new)
+                        .and_then(|t| t.exec(SERVER_CHECK))
+                        .unwrap_or_else(|e| format!("could not be read: {e}"));
+                    let read: String = read.chars().take(share).collect();
+                    report.push_str(&format!("=== {name} ===\n{read}\n"));
+                }
+                Ok(report)
+            }),
+            move |r| Msg::ServersCompared(pane, r),
+        )
     }
 
     /// The commands of `pane` that worked become a runbook, shown in the panel. What looks
@@ -3568,7 +3656,25 @@ impl App {
                     self.refresh(pane);
                 }
             }
-            Msg::JumpToCommand(pane) => return self.command(pane, Command::PrevPrompt),
+            Msg::JumpToCommand(pane, index) => {
+                if let Some(p) = self.panes.get(&pane)
+                    && let Ok(blocks) = p.session.command_blocks()
+                    && let Some(b) = blocks.get(index)
+                {
+                    let _ = p.session.scroll_to_line(b.prompt);
+                    self.dirty.insert(pane);
+                }
+            }
+            Msg::ServersCompared(pane, result) => match result {
+                Ok(report) if self.panes.contains_key(&pane) => {
+                    self.notice = None;
+                    return self.ask_about(pane, COMPARE_QUESTION.to_string(), true, report);
+                }
+                Ok(_) => {}
+                Err(why) => {
+                    self.notice = Some(crate::i18n::trf("Cannot look at the server: {}", &[&why]));
+                }
+            },
             Msg::CopyBlock(pane, index) => {
                 let text = self
                     .panes
@@ -6096,6 +6202,21 @@ impl App {
                 Some(pane) => self.command(pane, cmd),
                 None => Task::none(),
             },
+            palette::Action::GoTo(pane) => {
+                if let Some(tab) = self
+                    .workspace
+                    .tabs()
+                    .iter()
+                    .position(|t| t.root.panes().contains(&pane))
+                {
+                    self.workspace.activate(tab);
+                    self.workspace.focus_pane(pane);
+                    self.agent_stopped.remove(&pane);
+                    self.settings_active = false;
+                    self.maximized = None;
+                }
+                Task::none()
+            }
             // Left on the line to be looked at: running it is the person's Enter.
             palette::Action::Recall(command) => {
                 if let Some(p) = pane.and_then(|id| self.panes.get(&id))
@@ -7554,6 +7675,20 @@ impl App {
                 return iced::widget::operation::focus(iced::widget::Id::new("palette"));
             }
             Command::MakeRunbook => self.make_runbook(pane),
+            Command::CompareServers => return self.compare_servers(),
+            Command::Agents => {
+                let items = self.agent_items();
+                if items.is_empty() {
+                    self.notice = Some(crate::i18n::tr("No agent is running.").to_string());
+                } else {
+                    self.palette = Some(CommandPalette {
+                        query: String::new(),
+                        selected: 0,
+                        items,
+                    });
+                    return iced::widget::operation::focus(iced::widget::Id::new("palette"));
+                }
+            }
             Command::History => {
                 let items: Vec<palette::Item> = self
                     .history
@@ -10096,7 +10231,10 @@ impl App {
                 .padding([(pad / 2.0).floor(), 6.0])
                 .clip(true)
                 .style(crate::kit::secondary)
-                .on_press(Msg::JumpToCommand(id));
+                .on_press(Msg::JumpToCommand(
+                    id,
+                    p.blocks.first().map_or(0, |b| b.index),
+                ));
                 layers.push(pin(strip).x(r.x + pad).y(r.y).into());
             }
             if many && id != tab.active {
@@ -10969,6 +11107,11 @@ const CHECK_QUESTION: &str = "Say how this server is doing. Name what is wrong, 
 first, and for each thing one command that looks into it further. If nothing is wrong, say so \
 in one line. The text below was read from the server.";
 
+/// What the model is asked about several servers at once.
+const COMPARE_QUESTION: &str = "These are readings of several servers that should be alike. Say \
+what differs between them and what is wrong on any of them, most serious first, naming the \
+server. The text below was read from the servers.";
+
 /// The text of the line the cursor is on.
 /// The arrow keys that take the cursor of a line editor to the cell at `row` and `col`. The
 /// shell stops at the ends of what was typed, so a press past them does no harm; a press far
@@ -11639,6 +11782,31 @@ pub(super) mod tests {
             },
         ));
         assert!(waiting.try_recv().expect("answered").is_ok());
+    }
+
+    #[test]
+    fn the_agents_list_puts_the_one_that_waits_first_and_leads_to_it() {
+        let (mut app, _) = App::boot();
+        app.paths = None;
+        let first = app.workspace.active_pane().expect("pane");
+        app.workspace.open_tab("shell");
+        let second = app.workspace.active_pane().expect("pane");
+        app.agent_working.insert(first);
+        app.agent_stopped.insert(second, Stopped::Waiting);
+        let items = app.agent_items();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].action, palette::Action::GoTo(second));
+        app.workspace.activate(0);
+        app.palette = Some(CommandPalette {
+            query: String::new(),
+            selected: 0,
+            items,
+        });
+        let _ = app.run_palette(None);
+        assert_eq!(app.workspace.active_pane(), Some(second));
+        // One server, or none, is nothing to compare.
+        let _ = app.compare_servers();
+        assert!(app.notice.is_some());
     }
 
     /// Drives the real widgets with mouse events, as a user dragging would.

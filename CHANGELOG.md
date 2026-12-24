@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- "Agents: what each is doing" (command palette) lists the agents, the ones waiting for you first; choosing one shows it.
+- "Compare the servers of this tab" (command palette) reads each SSH server of the tab and asks the model what differs. Nothing is changed on them.
 - While you read back through a long output, the command it belongs to stays at the top; a click goes to it.
 - "Make a runbook from this session" (command palette) saves the commands that worked, without secrets.
 - bash 4.4 and newer (not started as a login shell) marks its commands without setting anything up, as zsh does.

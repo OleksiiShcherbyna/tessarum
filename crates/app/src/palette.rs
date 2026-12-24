@@ -26,6 +26,8 @@ pub enum Action {
     ReadAloud,
     StopReading,
     AiExplain,
+    /// Show this pane.
+    GoTo(term_ui::workspace::PaneId),
     /// Put this earlier command on the line, without running it.
     Recall(String),
     AiFix,
