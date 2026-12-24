@@ -31,6 +31,7 @@
   <a href="#agents-that-tell-you-when-they-need-you">Agents</a> ·
   <a href="#your-servers">Servers</a> ·
   <a href="#find-it-run-it">Search and commands</a> ·
+  <a href="#a-complete-terminal">Terminal</a> ·
   <a href="#fast">Speed</a> ·
   <a href="#install">Install</a>
 </p>
@@ -202,6 +203,19 @@ A program on the server can open its window on your screen. Turn it on in the SS
 
 **Runbooks**. Keep the steps of a task in a Markdown file: the panel on the right shows its words, and every command gets a button to run it or to type it at your prompt. The pencil edits the file, the bin removes it (it asks first). A blank like `{?service}` is asked once. Point the folder at a repository and the whole team has the same steps. Production servers still ask before a command that changes things.
 
+## A complete terminal
+
+- **Tabs and split panes**, dragged, renamed, coloured and pinned. A closed tab can be opened again, and the last session comes back at launch.
+- **Profiles** for local shells, SSH, Mosh, telnet and serial ports. Running Docker containers and Kubernetes pods are listed by themselves.
+- **tmux as tabs.** With tmux control mode in a profile, every tmux pane is a tab of its own, on this computer or over SSH.
+- **Long history, fast search**: 100,000 lines per pane by default, with regular expressions and whole words.
+- **Shell integration**: jump from prompt to prompt, copy the output of a command, be told when a long one ends, and see the rest of a command you ran before in grey.
+- **Pictures in the terminal** (Sixel, kitty and iTerm2 protocols), ligatures, 24-bit colour, links you can click.
+- **Files over the terminal itself**: what `sz` or `tsz` sends lands in Downloads; for `rz` or `trz` you drop files on the window. `tsz` and `trz` also work through tmux.
+- **Workspaces** keep a set of tabs and splits under a name. **Highlight** rules colour the words you care about.
+- **A drop-down hotkey** that shows or hides the window from any program (Settings, Window; on Linux it needs X11).
+- **A careful paste**: text with several lines or control characters is shown to you first. A program in the terminal cannot read or write your clipboard.
+
 ## Keys worth knowing
 
 | | macOS | Windows and Linux |
@@ -210,6 +224,9 @@ A program on the server can open its window on your screen. Turn it on in the SS
 | New tab | `Cmd+T` | `Ctrl+Shift+T` |
 | Split side by side | `Cmd+D` | `Ctrl+Shift+D` |
 | Split top and bottom | `Cmd+Shift+D` | `Ctrl+Shift+E` |
+| Close a pane | `Cmd+W` | `Ctrl+Shift+W` |
+| Next and previous tab | `Ctrl+Tab`, `Ctrl+Shift+Tab` | `Ctrl+Tab`, `Ctrl+Shift+Tab` |
+| Previous and next prompt | `Cmd+Up`, `Cmd+Down` | `Ctrl+Shift+Up`, `Ctrl+Shift+Down` |
 | Find | `Cmd+F` | `Ctrl+Shift+F` |
 | Type in all panes | `Cmd+Shift+I` | `Ctrl+Shift+I` |
 | Move the cursor to the mouse | `Option`-click | `Alt`-click |
@@ -285,6 +302,8 @@ Machines in a cloud come from **Settings → Profiles → From a cloud**: AWS, A
 <summary><b>Build from source</b></summary>
 <br>
 
+You need Rust 1.100 or newer. On Linux also the development packages of xkbcommon, Wayland, X11-xcb and Vulkan (`libxkbcommon-dev libwayland-dev libx11-xcb-dev libvulkan-dev pkg-config` on Debian and Ubuntu).
+
 ```sh
 cargo build --release -p tessarum
 ```
@@ -294,7 +313,7 @@ cargo build --release -p tessarum
 ---
 
 <p align="center">
-  Tessarum is young (version 0.2), so you may meet rough edges.<br>
+  Tessarum is young (version 0.3), so you may meet rough edges.<br>
   <a href="https://github.com/OleksiiShcherbyna/tessarum/issues">Tell us</a> ·
   <a href="CHANGELOG.md">What changed</a> ·
   <a href="https://github.com/OleksiiShcherbyna/tessarum/releases">All downloads</a>
