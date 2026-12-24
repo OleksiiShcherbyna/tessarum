@@ -1,9 +1,14 @@
-//! Command marks without any setting up: a local zsh is started so that it writes them by itself.
+//! Command marks without any setting up: a local zsh or bash is started so that it writes them
+//! by itself.
 //!
 //! zsh reads `.zshenv` from `ZDOTDIR`. The session is started with `ZDOTDIR` pointing at a folder
 //! of ours; the `.zshenv` there gives `ZDOTDIR` back its own value at once, reads the person's
 //! `.zshenv`, and adds the two hooks that write the marks. Every other file of zsh is then read
 //! from where it always was, and nothing of the person's is changed.
+//!
+//! bash is given `--rcfile` with a file of ours that reads the files bash would have read, then
+//! adds the marks. A login bash does not take `--rcfile` and is left alone, as is a bash older
+//! than 4.4, which cannot mark where the output starts.
 
 use std::io;
 use std::path::Path;
@@ -40,27 +45,77 @@ if [[ -o interactive ]]; then
 fi
 "#;
 
-/// The environment that makes the shell write command marks, to be added to the program's own.
-/// Empty for a program this is not done for: anything but a zsh started as a person's shell
-/// (no arguments, or `-l` and `-i`). The files it needs are written under `dir`.
+const BASHRC: &str = r#"# Written by Tessarum: command blocks. Switch off under Settings, Terminal.
+[ -r /etc/bash.bashrc ] && . /etc/bash.bashrc
+[ -r ~/.bashrc ] && . ~/.bashrc
+
+if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )) &&
+   [[ "${PROMPT_COMMAND[*]}$PS0" != *'133;'* ]]; then
+  # How the command ended is read first, before the person's own hooks change it.
+  __tess_status() { __tess_code=$?; return $__tess_code; }
+  # The prompt is marked last, after a theme has written it.
+  __tess_prompt() {
+    printf '\e]133;D;%s\a\e]133;A\a' "$__tess_code"
+    [[ $PS1 == *'133;B'* ]] || PS1="$PS1"'\[\e]133;B\a\]'
+    return $__tess_code
+  }
+  if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )); then
+    PROMPT_COMMAND=(__tess_status "${PROMPT_COMMAND[@]}" __tess_prompt)
+  else
+    PROMPT_COMMAND="__tess_status${PROMPT_COMMAND:+
+$PROMPT_COMMAND}
+__tess_prompt"
+  fi
+  PS0='\e]133;C\a'"$PS0"
+fi
+"#;
+
+/// What is added to the way a shell is started.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Integration {
+    /// Variables to set.
+    pub env: Vec<(String, String)>,
+    /// Arguments to put before the program's own.
+    pub args: Vec<String>,
+}
+
+/// Writes `text` to `folder/name` unless it is there already.
+fn keep(folder: &Path, name: &str, text: &str) -> io::Result<std::path::PathBuf> {
+    let file = folder.join(name);
+    if std::fs::read_to_string(&file).ok().as_deref() != Some(text) {
+        std::fs::create_dir_all(folder)?;
+        std::fs::write(&file, text)?;
+    }
+    Ok(file)
+}
+
+/// What makes the shell write command marks. Nothing for a program this is not done for:
+/// anything but a zsh or bash started as a person's shell (no arguments, or `-i`, and for zsh
+/// also `-l`). The files it needs are written under `dir`.
 pub fn shell_integration(
     program: Option<&str>,
     args: &[String],
     env: &[(String, String)],
     dir: &Path,
-) -> io::Result<Vec<(String, String)>> {
+) -> io::Result<Integration> {
     let own = std::env::var("SHELL").ok();
     let program = program.or(own.as_deref()).unwrap_or_default();
-    let zsh = program.rsplit('/').next() == Some("zsh");
-    if cfg!(windows) || !zsh || !args.iter().all(|a| a == "-l" || a == "-i") {
-        return Ok(Vec::new());
+    let name = program.rsplit('/').next();
+    if cfg!(windows) {
+        return Ok(Integration::default());
+    }
+    if name == Some("bash") && args.iter().all(|a| a == "-i") {
+        let file = keep(&dir.join("bash"), "rc", BASHRC)?;
+        return Ok(Integration {
+            env: Vec::new(),
+            args: vec!["--rcfile".into(), file.to_string_lossy().into_owned()],
+        });
+    }
+    if name != Some("zsh") || !args.iter().all(|a| a == "-l" || a == "-i") {
+        return Ok(Integration::default());
     }
     let folder = dir.join("zsh");
-    let file = folder.join(".zshenv");
-    if std::fs::read_to_string(&file).ok().as_deref() != Some(ZSHENV) {
-        std::fs::create_dir_all(&folder)?;
-        std::fs::write(&file, ZSHENV)?;
-    }
+    keep(&folder, ".zshenv", ZSHENV)?;
     let text = folder.to_string_lossy().into_owned();
     let mut out = vec![("ZDOTDIR".to_string(), text)];
     let set = env.iter().find(|(k, _)| k == "ZDOTDIR");
@@ -70,5 +125,8 @@ pub fn shell_integration(
     {
         out.push(("TESSARUM_ZDOTDIR".to_string(), theirs));
     }
-    Ok(out)
+    Ok(Integration {
+        env: out,
+        args: Vec::new(),
+    })
 }

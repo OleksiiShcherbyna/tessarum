@@ -677,16 +677,27 @@ fn mark_commands(settings: &mut toml::Table, dir: &std::path::Path) {
         .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
         .collect();
     match term_core::shell_integration(program, &args, &env, dir) {
-        Ok(added) if !added.is_empty() => {
-            let table = settings
-                .entry("env")
-                .or_insert_with(|| toml::Value::Table(toml::Table::new()));
-            if let Some(table) = table.as_table_mut() {
-                table.extend(added.into_iter().map(|(k, v)| (k, v.into())));
+        Ok(added) => {
+            if !added.env.is_empty() {
+                let table = settings
+                    .entry("env")
+                    .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+                if let Some(table) = table.as_table_mut() {
+                    table.extend(added.env.into_iter().map(|(k, v)| (k, v.into())));
+                }
+            }
+            // Long options go before the short ones bash is given.
+            if !added.args.is_empty() {
+                let all: Vec<toml::Value> = added
+                    .args
+                    .into_iter()
+                    .chain(args)
+                    .map(toml::Value::from)
+                    .collect();
+                settings.insert("args".into(), all.into());
             }
         }
         // Without the marks the shell is still a shell.
-        Ok(_) => {}
         Err(e) => tracing::warn!(%e, "command blocks could not be set up"),
     }
 }
