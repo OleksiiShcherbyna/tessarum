@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed: a program on this computer could fill the memory through the agent (MCP) port without knowing its token.
 - Input methods (Chinese, Japanese, Korean, dead keys), off until switched on under Settings, Terminal.
 - "Agents: what each is doing" (command palette) lists the agents, the ones waiting for you first; choosing one shows it.
 - "Compare the servers of this tab" (command palette) reads each SSH server of the tab and asks the model what differs. Nothing is changed on them.

@@ -14,7 +14,7 @@
 use std::io::{self, BufRead, Write};
 
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot};
 
@@ -184,11 +184,19 @@ pub async fn serve(listener: TcpListener, token: String, calls: mpsc::UnboundedS
         let (token, calls) = (token.clone(), calls.clone());
         tokio::spawn(async move {
             let (r, mut w) = stream.into_split();
-            let mut lines = BufReader::new(r).lines();
-            match lines.next_line().await {
-                Ok(Some(first)) if equal(first.trim().as_bytes(), token.as_bytes()) => {}
-                _ => return,
+            let mut reader = BufReader::new(r);
+            // Before the token is seen nothing is owed to the caller: no more is read than
+            // the token takes, so that a stranger cannot fill the memory with one line.
+            let mut first = Vec::new();
+            let limit = token.len() as u64 + 2;
+            let read = (&mut reader)
+                .take(limit)
+                .read_until(b'\n', &mut first)
+                .await;
+            if read.is_err() || !equal(first.trim_ascii(), token.as_bytes()) {
+                return;
             }
+            let mut lines = reader.lines();
             while let Ok(Some(line)) = lines.next_line().await {
                 if line.trim().is_empty() {
                     continue;
