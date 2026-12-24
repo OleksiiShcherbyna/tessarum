@@ -6,7 +6,7 @@ use iced::keyboard::{self, Modifiers};
 use iced::mouse::{self, Button, ScrollDelta};
 use iced::widget::canvas::{self, Action, Frame, Geometry, Path, Program, Text};
 use iced::{Color, Event, Font, Pixels, Point, Rectangle, Renderer, Size, Theme, alignment};
-use term_core::{CursorShape, Rgb, Snapshot};
+use term_core::{CursorShape, Rgb, Snapshot, Underline};
 
 use crate::input::{self, MouseButton};
 use crate::keymap::{Bindings, Command};
@@ -39,6 +39,36 @@ pub enum Message {
     MoveCursor(usize, usize),
     /// An application shortcut was pressed (new tab, split, copy, paste, ...).
     Command(Command),
+}
+
+/// The little rectangles, one point high, that draw one cell's underline: left offset, offset
+/// from the line of a plain underline, and width. `x` is where the cell starts, so that waves,
+/// dots and dashes go on evenly from one cell to the next.
+fn underline_marks(style: Underline, x: f32, width: f32) -> Vec<(f32, f32, f32)> {
+    let pattern = |period: f32, on: f32, dy: &dyn Fn(f32) -> f32, step: f32| {
+        let mut out = Vec::new();
+        let mut dx = 0.0;
+        while dx < width {
+            if (x + dx).rem_euclid(period) < on {
+                out.push((dx, dy(x + dx), step.min(width - dx)));
+            }
+            dx += step;
+        }
+        out
+    };
+    match style {
+        Underline::None => Vec::new(),
+        Underline::Single => vec![(0.0, 0.0, width)],
+        Underline::Double => vec![(0.0, -1.0, width), (0.0, 1.0, width)],
+        Underline::Curly => pattern(
+            1.0,
+            1.0,
+            &|at| (at * std::f32::consts::TAU / 6.0).sin() * 1.2,
+            1.0,
+        ),
+        Underline::Dotted => pattern(3.0, 1.0, &|_| 0.0, 1.0),
+        Underline::Dashed => pattern(7.0, 4.0, &|_| 0.0, 1.0),
+    }
 }
 
 /// Draws a snapshot. Build one per frame from the application state.
@@ -571,12 +601,15 @@ impl Program<Message> for TerminalView<'_> {
                 let c = &snap.cells[row * snap.cols + col];
                 let x = col as f32 * m.width;
                 let y = row as f32 * m.height;
-                if c.attrs.underline {
-                    frame.fill_rectangle(
-                        Point::new(x, y + m.height - 2.0),
-                        Size::new(m.width, 1.0),
-                        color(c.fg),
-                    );
+                if c.attrs.underline != Underline::None {
+                    let ink = color(c.attrs.underline_color.unwrap_or(c.fg));
+                    for (dx, dy, w) in underline_marks(c.attrs.underline, x, m.width) {
+                        frame.fill_rectangle(
+                            Point::new(x + dx, y + m.height - 2.0 + dy),
+                            Size::new(w, 1.0),
+                            ink,
+                        );
+                    }
                 }
                 if c.attrs.strikeout {
                     frame.fill_rectangle(

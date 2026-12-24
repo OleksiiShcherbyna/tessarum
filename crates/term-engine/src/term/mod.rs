@@ -88,6 +88,11 @@ bitflags! {
     }
 }
 
+/// The kitty keyboard modes the window can encode keys for.
+fn supported_keyboard_modes() -> KeyboardModes {
+    KeyboardModes::DISAMBIGUATE_ESC_CODES | KeyboardModes::REPORT_ALL_KEYS_AS_ESC
+}
+
 impl From<KeyboardModes> for TermMode {
     fn from(value: KeyboardModes) -> Self {
         let mut mode = Self::empty();
@@ -1483,6 +1488,9 @@ impl<T: EventListener> Handler for Term<T> {
             );
         }
 
+        // Only what the key encoder of the window really does is accepted: a program that asks
+        // which modes are on must not be told of others.
+        let mode = mode & supported_keyboard_modes();
         self.keyboard_mode_stack.push(mode);
         self.set_keyboard_mode(mode.into(), KeyboardModesApplyBehavior::Replace);
     }
@@ -1515,7 +1523,7 @@ impl<T: EventListener> Handler for Term<T> {
             return;
         }
 
-        self.set_keyboard_mode(mode.into(), apply);
+        self.set_keyboard_mode((mode & supported_keyboard_modes()).into(), apply);
     }
 
     #[inline]

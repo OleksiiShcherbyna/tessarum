@@ -593,3 +593,26 @@ fn closing_frees_the_terminal_though_a_background_program_holds_it() {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+#[test]
+fn a_program_can_ask_for_the_kitty_keyboard_and_for_underline_styles() {
+    // Ask for every mode there is, then print what the terminal says is on.
+    let s = sh(
+        "stty raw -echo; printf '\\033[>31u\\033[?u'; dd bs=1 count=5 2>/dev/null | od -c; \
+         stty sane; printf '\\033[4:3m\\033[58;2;255;0;0mwavy\\033[0m\\n'",
+    );
+    let (snap, _) = finish(&s);
+    assert!(snap.modes.kitty_disambiguate && snap.modes.kitty_all_keys);
+    // 9 is "disambiguate" and "all keys": the three others are not claimed.
+    let screen: String = (0..snap.rows).map(|r| snap.row_text(r) + "\n").collect();
+    assert!(screen.contains("?   9   u"), "{screen}");
+    let curly = snap
+        .cells
+        .iter()
+        .find(|c| c.ch == 'w' && c.attrs.underline == term_core::Underline::Curly)
+        .expect("a curly underline");
+    assert_eq!(
+        curly.attrs.underline_color,
+        Some(term_core::Rgb { r: 255, g: 0, b: 0 })
+    );
+}

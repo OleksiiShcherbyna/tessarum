@@ -36,4 +36,4 @@ pub use session::{
     ZmodemEvent,
 };
 pub use shell::{Block as MarkedBlock, Mark, Scanner as MarkScanner};
-pub use snapshot::{Attrs, Cell, Cursor, CursorShape, Modes, Snapshot};
+pub use snapshot::{Attrs, Cell, Cursor, CursorShape, Modes, Snapshot, Underline};

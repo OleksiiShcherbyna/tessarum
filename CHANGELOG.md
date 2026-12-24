@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The kitty keyboard protocol: a program that asks for it (Neovim, assistants) can tell Shift+Enter, Ctrl+I, Esc and combinations with Alt and Ctrl apart.
+- Wavy, double, dotted and dashed underlines, in their own colour, are drawn as such instead of as one plain line.
 - Building from source on a Mac: `TESSARUM_PGO=1 cargo xtask mac` makes a profile-guided build, whose emulator on its own is about 5 to 35% faster (measured on an M4).
 - Windows: Ctrl+C stops programs also when Tessarum was started from a program that had switched it off, such as Git Bash.
 - The emulator takes heavy output about 1.4 to 2.4 times as fast (measured on Linux, apart from the terminal device): history lines reuse the memory of the lines they push out, coloured lines are packed straight from the text, and plain ASCII is copied as it arrives. A full 100,000-line history takes a few megabytes more.

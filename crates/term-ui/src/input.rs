@@ -138,6 +138,35 @@ pub fn shortcut_key(key: &Key, physical: Physical, m: Modifiers) -> Key {
     key.clone()
 }
 
+/// A key in the form of the kitty keyboard protocol, `CSI code ; modifiers u`, for the keys
+/// that form is used for. `None` leaves the key to the usual encoding: text typed without Ctrl or
+/// Alt, plain Enter, Tab and Backspace, and the arrows and function keys (whose usual forms
+/// already say which modifiers are held).
+fn kitty_key(key: &Key, m: Modifiers, all_keys: bool) -> Option<Vec<u8>> {
+    let held = m.shift() || m.alt() || m.control();
+    let code = match key {
+        Key::Named(Named::Escape) => 27,
+        Key::Named(Named::Enter) if held || all_keys => 13,
+        Key::Named(Named::Tab) if held || all_keys => 9,
+        Key::Named(Named::Backspace) if held || all_keys => 127,
+        Key::Named(Named::Space) if m.alt() || m.control() || all_keys => 32,
+        // Where the usual form would be taken for the answer to "where is the cursor".
+        Key::Named(Named::F3) if held => {
+            let p = modifier_param(m)?;
+            return Some(format!("\x1b[13;{p}~").into_bytes());
+        }
+        Key::Character(s) if m.alt() || m.control() || all_keys => {
+            // The key itself, not what it types with the modifiers.
+            u32::from(s.chars().next()?.to_lowercase().next()?)
+        }
+        _ => return None,
+    };
+    Some(match modifier_param(m) {
+        Some(p) => format!("\x1b[{code};{p}u").into_bytes(),
+        None => format!("\x1b[{code}u").into_bytes(),
+    })
+}
+
 /// The bytes to send for a key press, or `None` if the key sends nothing (a bare modifier, or a
 /// shortcut the app handles itself such as Cmd+C).
 ///
@@ -145,6 +174,11 @@ pub fn shortcut_key(key: &Key, physical: Physical, m: Modifiers) -> Key {
 pub fn key_bytes(key: &Key, text: Option<&str>, m: Modifiers, modes: &Modes) -> Option<Vec<u8>> {
     if m.logo() {
         return None;
+    }
+    if (modes.kitty_disambiguate || modes.kitty_all_keys)
+        && let Some(bytes) = kitty_key(key, m, modes.kitty_all_keys)
+    {
+        return Some(bytes);
     }
     match key {
         Key::Named(n) => named(*n, m, modes),
@@ -386,5 +420,39 @@ mod tests {
             mouse_report(MouseButton::Left, true, 300, 0, Modifiers::empty(), &legacy),
             None
         );
+    }
+
+    #[test]
+    fn kitty_keyboard_tells_apart_what_the_old_encoding_cannot() {
+        let modes = Modes {
+            kitty_disambiguate: true,
+            bracketed_paste: true,
+            ..Modes::default()
+        };
+        let send = |k, text, m| key_bytes(&k, text, m, &modes).expect("bytes");
+        let named = |n, m| send(Key::Named(n), None, m);
+        assert_eq!(named(Named::Escape, Modifiers::empty()), b"\x1b[27u");
+        assert_eq!(named(Named::Enter, Modifiers::empty()), b"\r");
+        assert_eq!(named(Named::Enter, Modifiers::SHIFT), b"\x1b[13;2u");
+        assert_eq!(named(Named::Tab, Modifiers::empty()), b"\t");
+        assert_eq!(named(Named::Tab, Modifiers::CTRL), b"\x1b[9;5u");
+        assert_eq!(named(Named::Backspace, Modifiers::CTRL), b"\x1b[127;5u");
+        assert_eq!(named(Named::ArrowUp, Modifiers::empty()), b"\x1b[A");
+        assert_eq!(named(Named::F3, Modifiers::SHIFT), b"\x1b[13;2~");
+        // Ctrl+I and Tab are one byte in the old encoding.
+        assert_eq!(send(ch("i"), None, Modifiers::CTRL), b"\x1b[105;5u");
+        assert_eq!(
+            send(ch("a"), None, Modifiers::ALT | Modifiers::SHIFT),
+            b"\x1b[97;4u"
+        );
+        assert_eq!(send(ch("a"), Some("A"), Modifiers::SHIFT), b"A");
+        assert_eq!(send(ch("ж"), Some("ж"), Modifiers::empty()), "ж".as_bytes());
+
+        let all = Modes {
+            kitty_all_keys: true,
+            ..Modes::default()
+        };
+        let got = key_bytes(&ch("a"), Some("a"), Modifiers::empty(), &all);
+        assert_eq!(got.as_deref(), Some(&b"\x1b[97u"[..]));
     }
 }

@@ -15,7 +15,7 @@ use term_zmodem::{Detector, Direction, Progress, Wire};
 use crate::error::{Error, Result};
 use crate::local::{LocalConfig, LocalPty};
 use crate::palette::{Palette, Rgb};
-use crate::snapshot::{Attrs, Cell, Cursor, CursorShape, Modes, Snapshot};
+use crate::snapshot::{Attrs, Cell, Cursor, CursorShape, Modes, Snapshot, Underline};
 
 /// What to run and how big the screen is.
 #[derive(Debug, Clone)]
@@ -436,6 +436,8 @@ impl Session {
         let term_config = Config {
             scrolling_history: config.scrollback,
             osc52: Osc52::Disabled,
+            // Programs that ask for it get keys that cannot be told apart otherwise.
+            kitty_keyboard: true,
             ..Config::default()
         };
         let listener = Listener {
@@ -1097,7 +1099,24 @@ impl Session {
                 attrs: Attrs {
                     bold: flags.contains(Flags::BOLD),
                     italic: flags.contains(Flags::ITALIC),
-                    underline: flags.intersects(Flags::ALL_UNDERLINES),
+                    underline: if flags.contains(Flags::UNDERCURL) {
+                        Underline::Curly
+                    } else if flags.contains(Flags::DOUBLE_UNDERLINE) {
+                        Underline::Double
+                    } else if flags.contains(Flags::DOTTED_UNDERLINE) {
+                        Underline::Dotted
+                    } else if flags.contains(Flags::DASHED_UNDERLINE) {
+                        Underline::Dashed
+                    } else if flags.contains(Flags::UNDERLINE) {
+                        Underline::Single
+                    } else {
+                        Underline::None
+                    },
+                    underline_color: flags
+                        .intersects(Flags::ALL_UNDERLINES)
+                        .then(|| c.underline_color())
+                        .flatten()
+                        .map(|u| p.resolve(u, &overrides)),
                     strikeout: flags.contains(Flags::STRIKEOUT),
                     wide: flags.contains(Flags::WIDE_CHAR),
                     spacer: flags
@@ -1154,6 +1173,8 @@ impl Session {
                 mouse_report: mode.intersects(TermMode::MOUSE_MODE),
                 sgr_mouse: mode.contains(TermMode::SGR_MOUSE),
                 alternate_scroll: mode.contains(TermMode::ALTERNATE_SCROLL),
+                kitty_disambiguate: mode.contains(TermMode::DISAMBIGUATE_ESC_CODES),
+                kitty_all_keys: mode.contains(TermMode::REPORT_ALL_KEYS_AS_ESC),
             },
             images,
         })

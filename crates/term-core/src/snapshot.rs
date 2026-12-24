@@ -3,6 +3,24 @@
 
 use crate::palette::Rgb;
 
+/// A style of underline.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Underline {
+    /// Not underlined.
+    #[default]
+    None,
+    /// One line.
+    Single,
+    /// Two lines.
+    Double,
+    /// A wave, as editors mark errors.
+    Curly,
+    /// Dots.
+    Dotted,
+    /// Dashes.
+    Dashed,
+}
+
 /// Text attributes of a cell.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Attrs {
@@ -10,8 +28,10 @@ pub struct Attrs {
     pub bold: bool,
     /// Italic.
     pub italic: bool,
-    /// Underlined (any style).
-    pub underline: bool,
+    /// How it is underlined.
+    pub underline: Underline,
+    /// The underline's own colour; without one it takes the colour of the text.
+    pub underline_color: Option<Rgb>,
     /// Struck through.
     pub strikeout: bool,
     /// First half of a double-width character.
@@ -72,6 +92,10 @@ pub struct Modes {
     pub sgr_mouse: bool,
     /// Wheel scrolls become arrow keys on the alternate screen.
     pub alternate_scroll: bool,
+    /// Kitty keyboard protocol: Esc and combinations with Ctrl and Alt are told apart.
+    pub kitty_disambiguate: bool,
+    /// Kitty keyboard protocol: every key comes as an escape sequence.
+    pub kitty_all_keys: bool,
 }
 
 /// The visible screen.
