@@ -1,0 +1,248 @@
+//! What the window listens to.
+
+use super::*;
+
+pub(super) struct Watch {
+    pub(super) pane: PaneId,
+    pub(super) session: Arc<Session>,
+}
+
+impl Hash for Watch {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.pane.hash(state);
+        (Arc::as_ptr(&self.session) as usize).hash(state);
+    }
+}
+
+/// Forwards one pane's session events from a blocking thread into the iced runtime.
+pub(super) fn watch(w: &Watch) -> impl iced::futures::Stream<Item = Msg> + use<> {
+    let session = Arc::clone(&w.session);
+    let pane = w.pane;
+    iced::stream::channel(32, async move |mut out| {
+        let (tx, mut rx) = mpsc::unbounded();
+        let spawned = std::thread::Builder::new()
+            .name("tessarum-events".into())
+            .spawn(move || {
+                loop {
+                    if let Some(e) = session.wait_event(Duration::from_secs(1)) {
+                        let done = matches!(e, SessionEvent::Exited(_));
+                        if tx.unbounded_send(e).is_err() || done {
+                            break;
+                        }
+                    } else if tx.is_closed() {
+                        break;
+                    }
+                }
+            });
+        if spawned.is_err() {
+            return;
+        }
+        while let Some(e) = rx.next().await {
+            if out.send(Msg::Session(pane, e)).await.is_err() {
+                break;
+            }
+        }
+    })
+}
+
+pub(super) struct ConfigWatch(Paths);
+
+impl Hash for ConfigWatch {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.root().hash(state);
+    }
+}
+
+/// Reports changes of the config file and scheme files.
+pub(super) fn config_events(w: &ConfigWatch) -> impl iced::futures::Stream<Item = Msg> + use<> {
+    let paths = w.0.clone();
+    iced::stream::channel(4, async move |mut out| {
+        let (tx, mut rx) = mpsc::unbounded();
+        let _watch = match watch_config(&paths, move || {
+            let _ = tx.unbounded_send(());
+        }) {
+            Ok(w) => w,
+            Err(e) => {
+                tracing::warn!(%e, "settings will not reload automatically");
+                return;
+            }
+        };
+        while rx.next().await.is_some() {
+            if out.send(Msg::ConfigChanged).await.is_err() {
+                break;
+            }
+        }
+    })
+}
+
+impl App {
+    pub(super) fn subscription(&self) -> Subscription<Msg> {
+        let mut subs = vec![
+            iced::system::theme_changes().map(Msg::SystemTheme),
+            window::resize_events().map(|(_, size)| Msg::Resized(size)),
+            window::close_requests().map(|_| Msg::CloseRequested),
+            iced::time::every(Duration::from_secs(5)).map(|_| Msg::Autosave),
+            iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                    ..
+                }) => Some(Msg::Escape),
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::F11),
+                    ..
+                }) => Some(Msg::Fullscreen),
+                _ => None,
+            }),
+        ];
+        // The global shortcut is looked at a few times a second, and only when one is set.
+        if !self.secondary
+            && self
+                .settings
+                .config
+                .window
+                .quake_hotkey
+                .as_deref()
+                .is_some_and(|k| !k.trim().is_empty())
+        {
+            subs.push(iced::time::every(Duration::from_millis(150)).map(|_| Msg::QuakePoll));
+        }
+        // Frames tick only while some pane has output waiting to be drawn; an idle window
+        // does no work at all.
+        if !self.dirty.is_empty() || self.anim.active() || self.switch_kick {
+            subs.push(window::frames().map(Msg::Frame));
+        }
+        subs.push(iced::event::listen_with(|event, _, _| match event {
+            iced::Event::Window(window::Event::FileDropped(p)) => Some(Msg::Dropped(p)),
+            iced::Event::Window(window::Event::Focused) => Some(Msg::Away(false)),
+            iced::Event::Window(window::Event::Unfocused) => Some(Msg::Away(true)),
+            _ => None,
+        }));
+        if let Some(paths) = &self.paths {
+            subs.push(Subscription::run_with(
+                ConfigWatch(paths.clone()),
+                config_events,
+            ));
+        }
+        // A running file transfer moves its bar and speed by itself.
+        if !self.transfers.is_empty() || self.sftp.values().any(|p| p.transfer.is_some()) {
+            subs.push(iced::time::every(Duration::from_millis(400)).map(|_| Msg::Tick));
+        }
+        if self.settings.config.features.mcp
+            && !self.secondary
+            && let Some(paths) = &self.paths
+        {
+            subs.push(Subscription::run_with(McpKey(paths.mcp()), mcp_events));
+        }
+        if !self.tmux.is_empty() {
+            subs.push(iced::time::every(Duration::from_millis(500)).map(|_| Msg::TmuxPoll));
+        }
+        if self.settings.config.features.agent_info
+            && self
+                .panes
+                .values()
+                .any(|p| self.agent_of(&p.profile).is_some())
+        {
+            // Listing the processes is not free, on Windows least of all.
+            let every = Duration::from_secs(if cfg!(windows) { 10 } else { 4 });
+            subs.push(iced::time::every(every).map(|_| Msg::PollAgents));
+        }
+        if self.settings.config.features.server_load {
+            subs.push(iced::time::every(Duration::from_secs(5)).map(|_| Msg::PollLoad));
+        }
+        if self.settings.config.terminal.cursor_blink {
+            subs.push(iced::time::every(Duration::from_millis(530)).map(|_| Msg::Blink));
+        }
+        if self
+            .settings_page
+            .as_ref()
+            .is_some_and(|p| p.capturing.is_some())
+        {
+            subs.push(iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key,
+                    physical_key,
+                    modifiers,
+                    ..
+                }) => {
+                    let key = term_ui::input::shortcut_key(&key, physical_key, modifiers);
+                    Some(Msg::HotkeyKey(key, modifiers))
+                }
+                _ => None,
+            }));
+        }
+        if self.sidebar_hover && !self.sidebar_pinned {
+            // While the sidebar is open only because the pointer is on it, watch the pointer
+            // itself: leaving the window or moving off the sidebar closes it.
+            subs.push(iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                    Some(Msg::SidebarPointer(position))
+                }
+                iced::Event::Mouse(mouse::Event::CursorLeft) => Some(Msg::SidebarHover(false)),
+                _ => None,
+            }));
+        }
+        if self.profile_menu {
+            subs.push(iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::ArrowDown),
+                    ..
+                }) => Some(Msg::PickerMove(1)),
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::ArrowUp),
+                    ..
+                }) => Some(Msg::PickerMove(-1)),
+                _ => None,
+            }));
+        }
+        if self.palette.is_some() {
+            subs.push(iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::ArrowDown),
+                    ..
+                }) => Some(Msg::PaletteMove(1)),
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::ArrowUp),
+                    ..
+                }) => Some(Msg::PaletteMove(-1)),
+                _ => None,
+            }));
+        }
+        if self.changes.open && self.settings.config.features.changes && !self.away {
+            // Over a connection it costs a channel each time.
+            let every = Duration::from_secs(if self.changes.remote { 6 } else { 3 });
+            subs.push(iced::time::every(every).map(|_| Msg::PollChanges));
+        }
+        if self.players.values().any(|p| p.replay.playing()) {
+            subs.push(iced::time::every(Duration::from_millis(200)).map(|_| Msg::Tick));
+        }
+        if self.chat_dock() > 0.0 || !self.players.is_empty() {
+            subs.push(iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                    Some(Msg::DockPress)
+                }
+                _ => None,
+            }));
+        }
+        if self.divider_drag.is_some() || self.tab_drag.is_some() {
+            subs.push(iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                    Some(Msg::PointerMoved(position))
+                }
+                iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                    Some(Msg::PointerReleased)
+                }
+                _ => None,
+            }));
+        }
+        for (id, pane) in &self.panes {
+            subs.push(Subscription::run_with(
+                Watch {
+                    pane: *id,
+                    session: Arc::clone(&pane.session),
+                },
+                watch,
+            ));
+        }
+        Subscription::batch(subs)
+    }
+}
