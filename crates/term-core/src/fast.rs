@@ -13,7 +13,7 @@ use std::ops::Range;
 use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::{Dimensions, GridCell};
 use alacritty_terminal::index::{Column, Line, Point};
-use alacritty_terminal::term::cell::{Cell, Flags, packed_text};
+use alacritty_terminal::term::cell::{Cell, Flags, LineBuilder};
 use alacritty_terminal::term::{Term, TermMode};
 use alacritty_terminal::vte::ansi::{
     Attr, CharsetIndex, Color, Handler, NamedColor, Processor, Rgb, StandardCharset,
@@ -50,7 +50,9 @@ pub struct Fast {
     text: Vec<u16>,
     /// What the lines with sequences are made of, in order, so that each sequence is read once.
     ops: Vec<Op>,
-    /// The cells of a styled line on its way into the history.
+    /// A line with a style on its way into the history.
+    builder: LineBuilder,
+    /// The same as cells, for a line that cannot be packed.
     cells: Vec<Cell>,
     /// The last character written directly, which the parser has not heard of. It needs it
     /// for `CSI b`, which repeats the character printed last.
@@ -73,6 +75,7 @@ impl Fast {
             lines: Vec::new(),
             text: Vec::new(),
             ops: Vec::new(),
+            builder: LineBuilder::default(),
             cells: Vec::new(),
             unheard: None,
         }
@@ -300,10 +303,20 @@ impl Fast {
         let mut plain = true;
         for scanned in &self.lines[..direct] {
             if plain && !scanned.styled {
-                term.push_history_text(packed_text(&self.text[scanned.text.clone()]));
+                match &scanned.text {
+                    Plain::Ascii(at) => term.push_history_ascii(&bytes[at.clone()]),
+                    Plain::Codes(at) => {
+                        let codes = &self.text[at.clone()];
+                        if codes.contains(&0xFFFF) {
+                            self.builder.plain_with_wide(codes);
+                            term.push_history_built(&self.builder);
+                        } else {
+                            term.push_history_codes(codes);
+                        }
+                    }
+                }
                 continue;
             }
-            self.cells.clear();
             // A line without sequences is here because of a style left on: it is one run of text.
             let mut whole = [Op::Text(scanned.start..scanned.end)];
             let ops = if scanned.styled {
@@ -311,13 +324,8 @@ impl Fast {
             } else {
                 &mut whole[..]
             };
-            styled_cells(term, &mut self.cells, bytes, ops);
+            styled_line(term, &mut self.builder, &mut self.cells, bytes, ops);
             plain = is_plain(&term.grid().cursor.template);
-            match Cell::pack(&self.cells) {
-                Some(text) => term.push_history_text(text),
-                // The row takes the buffer as it is and leaves its old one for the next line.
-                None => term.push_history_line(|cells| std::mem::swap(cells, &mut self.cells)),
-            }
         }
         for (row, scanned) in self.lines[direct..].iter().enumerate() {
             let (s, e) = (scanned.start, scanned.end);
@@ -410,10 +418,19 @@ struct Scanned {
     end: usize,
     /// Whether it has colour or style sequences.
     styled: bool,
-    /// Its cells as code points, when it has no sequences.
-    text: Range<usize>,
+    /// Its text, when it has no sequences.
+    text: Plain,
     /// Its parts, when it has.
     ops: Range<usize>,
+}
+
+/// Where the cells of a line without sequences are.
+#[derive(Debug)]
+enum Plain {
+    /// In the stream itself: nothing but printable ASCII.
+    Ascii(Range<usize>),
+    /// Decoded into code points.
+    Codes(Range<usize>),
 }
 
 /// A part of a line with sequences.
@@ -447,9 +464,16 @@ fn scan_line(
             }
             e
         } else {
-            let e = take_text(bytes, p, out);
-            cells = out.len() - mark;
-            e
+            let e = ascii_end(bytes, p);
+            if bytes.get(e).is_some_and(|b| *b >= 0x80) {
+                out.extend(bytes[p..e].iter().map(|b| u16::from(*b)));
+                let e = take_text(bytes, e, out);
+                cells = out.len() - mark;
+                e
+            } else {
+                cells = e - p;
+                e
+            }
         };
         if cells > columns {
             break;
@@ -462,11 +486,18 @@ fn scan_line(
             while out.len() > mark && out.last() == Some(&0x20) {
                 out.pop();
             }
+            let text = if styled || out.len() > mark {
+                Plain::Codes(mark..out.len())
+            } else {
+                let line = &bytes[from..e];
+                let used = line.iter().rposition(|b| *b != b' ').map_or(0, |i| i + 1);
+                Plain::Ascii(from..from + used)
+            };
             return Some(Scanned {
                 start: from,
                 end: e,
                 styled,
-                text: mark..out.len(),
+                text,
                 ops: first_op..ops.len(),
             });
         }
@@ -554,16 +585,21 @@ fn run_end(line: &[u8], from: usize) -> usize {
         .map_or(line.len(), |p| from + p)
 }
 
-/// The cells of a line with colour and style sequences, without the blanks at its end. The
-/// sequences are put into force on `term` as they come.
-fn styled_cells<L: EventListener>(
+/// Puts a line with colour and style sequences into the history, without the blanks at its end.
+/// The sequences are put into force on `term` as they come. The line is packed straight from
+/// the text; cells are made only if that cannot be done.
+fn styled_line<L: EventListener>(
     term: &mut Term<L>,
+    builder: &mut LineBuilder,
     cells: &mut Vec<Cell>,
     bytes: &[u8],
     ops: &mut [Op],
 ) {
+    builder.clear();
+    cells.clear();
+    let mut spilled = false;
     for op in ops {
-        let (mut i, end) = match op {
+        let (start, end) = match op {
             Op::Set(attr) => {
                 if let Some(attr) = attr.take() {
                     term.terminal_attribute(attr);
@@ -574,43 +610,88 @@ fn styled_cells<L: EventListener>(
         };
         let line = &bytes[..end];
         let t = &term.grid().cursor.template;
-        let (fg, bg, flags) = (t.fg, t.bg, t.flags);
-        if line[i..end].is_ascii() {
-            cells.extend(line[i..end].iter().map(|b| Cell {
-                c: char::from(*b),
-                fg,
-                bg,
-                flags,
-                extra: None,
-            }));
-            i = end;
+        let style = (t.fg, t.bg, t.flags);
+        let mut from = start;
+        if !spilled {
+            match build_run(builder, style, line, start) {
+                Ok(()) => continue,
+                Err(stopped) => {
+                    builder.cells(cells);
+                    spilled = true;
+                    from = stopped;
+                }
+            }
         }
-        while i < end {
-            let (c, len, w) = decode(line, i);
-            let mut cell = Cell {
-                c,
-                fg,
-                bg,
-                flags,
-                ..Cell::default()
-            };
-            if w == 2 {
-                cell.flags |= Flags::WIDE_CHAR;
-                cells.push(cell);
-                cells.push(Cell {
-                    fg,
-                    bg,
-                    flags: flags | Flags::WIDE_CHAR_SPACER,
-                    ..Cell::default()
-                });
-            } else {
-                cells.push(cell);
+        push_cells(cells, style, line, from);
+    }
+    if spilled {
+        while cells.last().is_some_and(GridCell::is_blank) {
+            cells.pop();
+        }
+        // The row takes the buffer as it is and leaves its old one for the next line.
+        term.push_history_line(|row| std::mem::swap(row, cells));
+    } else {
+        builder.trim_blanks();
+        term.push_history_built(builder);
+    }
+}
+
+/// Adds the text of `line` from `from` on to the builder; where it stopped if it could not.
+fn build_run(
+    builder: &mut LineBuilder,
+    (fg, bg, flags): (Color, Color, Flags),
+    line: &[u8],
+    from: usize,
+) -> Result<(), usize> {
+    let mut i = from;
+    while i < line.len() {
+        let ascii = ascii_end(line, i);
+        if ascii > i {
+            if !builder.ascii(fg, bg, flags, &line[i..ascii]) {
+                return Err(i);
+            }
+            i = ascii;
+        } else {
+            let (c, len, width) = decode(line, i);
+            if !builder.glyph(fg, bg, flags, c, width == 2) {
+                return Err(i);
             }
             i += len;
         }
     }
-    while cells.last().is_some_and(GridCell::is_blank) {
-        cells.pop();
+    Ok(())
+}
+
+/// Adds the text of `line` from `from` on as cells of the given style.
+fn push_cells(
+    cells: &mut Vec<Cell>,
+    (fg, bg, flags): (Color, Color, Flags),
+    line: &[u8],
+    from: usize,
+) {
+    let mut i = from;
+    while i < line.len() {
+        let (c, len, width) = decode(line, i);
+        let mut cell = Cell {
+            c,
+            fg,
+            bg,
+            flags,
+            ..Cell::default()
+        };
+        if width == 2 {
+            cell.flags |= Flags::WIDE_CHAR;
+            cells.push(cell);
+            cells.push(Cell {
+                fg,
+                bg,
+                flags: flags | Flags::WIDE_CHAR_SPACER,
+                ..Cell::default()
+            });
+        } else {
+            cells.push(cell);
+        }
+        i += len;
     }
 }
 
@@ -696,6 +777,28 @@ fn printable(eight: [u8; 8]) -> usize {
 
 fn all_printable(block: &[u8]) -> bool {
     block.iter().all(|b| b.wrapping_sub(0x20) < 0x5f)
+}
+
+/// The end of the run of printable ASCII that starts at `from`.
+fn ascii_end(bytes: &[u8], from: usize) -> usize {
+    let mut i = from;
+    while let Some(&eight) = bytes[i..].first_chunk::<8>() {
+        let n = printable(eight);
+        i += n;
+        if n < 8 {
+            return i;
+        }
+        // A long run: sixteen at a time (the compiler turns this into vector code).
+        while let Some(block) = bytes.get(i..i + 16)
+            && all_printable(block)
+        {
+            i += 16;
+        }
+    }
+    while bytes.get(i).is_some_and(|b| b.wrapping_sub(0x20) < 0x5f) {
+        i += 1;
+    }
+    i
 }
 
 /// The end of the run of text that starts at `from`.
@@ -1284,6 +1387,23 @@ mod tests {
             size /= 2;
         }
         data
+    }
+
+    #[test]
+    fn a_flood_with_more_colours_than_can_be_packed_stays_the_same() {
+        // Far more styles than the shared table holds: lines start packed and go on as cells,
+        // some in the middle of a line, with wide characters and blanks at the end.
+        let mut data = Vec::new();
+        for i in 0..900u32 {
+            let (r, g) = (i % 256, i / 256);
+            data.extend_from_slice(
+                format!("\x1b[38;2;{r};{g};1mab \x1b[38;2;{r};{g};2m漢字 \x1b[0m   \r\n")
+                    .as_bytes(),
+            );
+        }
+        for cut in [data.len(), 40_000] {
+            assert!(!differs(40, 10, &data, cut), "cut at {cut}");
+        }
     }
 
     #[test]

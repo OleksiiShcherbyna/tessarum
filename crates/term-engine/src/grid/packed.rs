@@ -8,8 +8,16 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 enum Chars {
-    Bytes(Box<[u8]>),
-    Wide(Box<[u16]>),
+    Bytes(Vec<u8>),
+    Wide(Vec<u16>),
+}
+
+/// The text of a line on its way into the history.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Text<'a> {
+    Ascii(&'a [u8]),
+    /// A code point of the basic plane for each cell.
+    Codes(&'a [u16]),
 }
 
 /// The style in force up to (not including) the column `end`.
@@ -21,35 +29,76 @@ struct Run {
 }
 
 /// Reading a cell of it gives a shared one (see [`GridCell::packed_at`](super::GridCell)).
+///
+/// The buffers are kept when the line is filled again, so a full history takes new lines without
+/// asking for memory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Packed {
     chars: Chars,
     /// Empty: the whole line is of style 0, the default one.
-    runs: Box<[Run]>,
+    runs: Vec<Run>,
+}
+
+impl Default for Packed {
+    fn default() -> Self {
+        Packed {
+            chars: Chars::Bytes(Vec::new()),
+            runs: Vec::new(),
+        }
+    }
+}
+
+/// Empties `v` for `need` items. A buffer left by a much longer line is given back.
+fn refit<T>(v: &mut Vec<T>, need: usize) {
+    v.clear();
+    if v.capacity() > need * 2 + 32 {
+        v.shrink_to(need);
+    }
+    v.reserve_exact(need);
 }
 
 impl Packed {
-    /// Text of the default style: a code point of the basic plane for each cell.
-    pub fn plain(codes: &[u16]) -> Self {
-        Self::new(codes, Vec::new())
+    /// Replaces the line. `styles` gives the number of each style and the column where it ends.
+    pub(crate) fn fill(&mut self, text: Text<'_>, styles: &[(u16, u16)]) {
+        match text {
+            Text::Ascii(text) => {
+                let mut bytes = self.take_bytes(text.len());
+                bytes.extend_from_slice(text);
+                self.chars = Chars::Bytes(bytes);
+            }
+            Text::Codes(codes) if codes.iter().all(|c| *c < 0x100) => {
+                let mut bytes = self.take_bytes(codes.len());
+                bytes.extend(codes.iter().map(|c| *c as u8));
+                self.chars = Chars::Bytes(bytes);
+            }
+            Text::Codes(codes) => {
+                if !matches!(self.chars, Chars::Wide(_)) {
+                    self.chars = Chars::Wide(Vec::new());
+                }
+                if let Chars::Wide(w) = &mut self.chars {
+                    refit(w, codes.len());
+                    w.extend_from_slice(codes);
+                }
+            }
+        }
+        let styles = match styles {
+            [(0, _)] => &[],
+            _ => styles,
+        };
+        refit(&mut self.runs, styles.len());
+        self.runs
+            .extend(styles.iter().map(|&(style, end)| Run { end, style }));
     }
 
-    /// `styles` gives the number of each style and the column where it ends.
-    pub(crate) fn new(codes: &[u16], styles: Vec<(u16, u16)>) -> Self {
-        let chars = if codes.iter().all(|c| *c < 0x100) {
-            Chars::Bytes(codes.iter().map(|c| *c as u8).collect())
-        } else {
-            Chars::Wide(codes.into())
+    /// The byte buffer of the line, taken out, emptied and with room for `need`.
+    fn take_bytes(&mut self, need: usize) -> Vec<u8> {
+        let mut bytes = match &mut self.chars {
+            Chars::Bytes(b) => std::mem::take(b),
+            Chars::Wide(_) => Vec::new(),
         };
-        let runs = match styles.as_slice() {
-            [(0, _)] => Box::default(),
-            _ => styles
-                .into_iter()
-                .map(|(style, end)| Run { end, style })
-                .collect(),
-        };
-        Packed { chars, runs }
+        refit(&mut bytes, need);
+        bytes
     }
 
     pub fn len(&self) -> usize {

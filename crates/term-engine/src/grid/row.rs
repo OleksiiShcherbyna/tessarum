@@ -7,7 +7,7 @@ use std::{ptr, slice};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-use crate::grid::{GridCell, Packed};
+use crate::grid::{GridCell, Packed, Text};
 use crate::index::Column;
 use crate::term::cell::ResetDiscriminant;
 
@@ -168,19 +168,38 @@ impl<T: GridCell + Clone + Default> Row<T> {
         Self::trim_capacity(&mut top.inner);
     }
 
-    /// Like [`hand_over_and_fill`](Self::hand_over_and_fill), for a line of plain text.
+    /// Like [`hand_over_and_fill`](Self::hand_over_and_fill), for a line given as its text.
     #[inline]
-    pub fn hand_over_text(top: &mut Row<T>, bottom: &mut Row<T>, columns: usize, text: Packed) {
+    pub(crate) fn hand_over_text(
+        top: &mut Row<T>,
+        bottom: &mut Row<T>,
+        columns: usize,
+        text: Text<'_>,
+        runs: &[(u16, u16)],
+    ) {
         if top.inner.len() != columns {
             top.grow(columns);
         }
         std::mem::swap(&mut top.inner, &mut bottom.inner);
-        bottom.text = None;
+        // With a full history `bottom` is the oldest line: its buffers take the new one.
+        let mut line = bottom.text.take().unwrap_or_default();
+        line.fill(text, runs);
         bottom.occ = 0;
         // What `bottom` had (a small buffer, or nothing) is not needed any more.
         top.inner = Vec::new();
-        top.occ = text.len();
-        top.text = Some(Box::new(text));
+        top.occ = line.len();
+        top.text = Some(line);
+    }
+
+    /// The cells packed into the buffers of `spare`, which stays if they cannot be.
+    fn pack(cells: &[T], spare: &mut Option<Box<Packed>>) -> Option<Box<Packed>> {
+        let mut line = spare.take().unwrap_or_default();
+        if T::pack_into(cells, &mut line) {
+            Some(line)
+        } else {
+            *spare = Some(line);
+            None
+        }
     }
 
     #[cfg(test)]
@@ -197,20 +216,24 @@ impl<T: GridCell + Clone + Default> Row<T> {
     /// size either way.
     #[inline]
     pub fn swap_in_compact(top: &mut Row<T>, bottom: &mut Row<T>, columns: usize) {
-        bottom.text = None;
+        let mut spare = bottom.text.take();
         let len = top.inner.len();
         // Every cell after `occ` equals the last one; the last one must be untouched.
         let hi = top.occ.min(len);
         // A line that is full, or filled to its end with a background colour, is worth moving only
         // when it packs: then all of it is kept.
         let full = len == columns && (hi == len || !top.inner[len - 1].is_blank());
-        let packed = if full { T::pack(&top.inner) } else { None };
+        let packed = if full {
+            Self::pack(&top.inner, &mut spare)
+        } else {
+            None
+        };
         if let Some(line) = packed {
             std::mem::swap(&mut top.inner, &mut bottom.inner);
             std::mem::swap(&mut top.occ, &mut bottom.occ);
             top.inner = Vec::new();
             top.occ = line.len();
-            top.text = Some(Box::new(line));
+            top.text = Some(line);
             return;
         }
         if len != columns || (hi < len && !top.inner[len - 1].is_blank()) || hi == len {
@@ -228,10 +251,10 @@ impl<T: GridCell + Clone + Default> Row<T> {
         std::mem::swap(&mut top.occ, &mut bottom.occ);
         // `bottom` now has the full buffer with the old cells; `top` has the small old buffer.
         // A line that packs is kept that way only.
-        if let Some(line) = T::pack(&bottom.inner[..used]) {
+        if let Some(line) = Self::pack(&bottom.inner[..used], &mut spare) {
             top.inner = Vec::new();
             top.occ = used;
-            top.text = Some(Box::new(line));
+            top.text = Some(line);
             return;
         }
         top.inner.clear();

@@ -14,6 +14,7 @@ use log::{debug, trace};
 use unicode_width::UnicodeWidthChar;
 
 use crate::event::{Event, EventListener};
+use crate::grid::Text;
 use crate::grid::{Dimensions, Grid, GridIterator, Scroll};
 use crate::index::{self, Boundary, Column, Direction, Line, Point, Side};
 use crate::selection::{Selection, SelectionRange, SelectionType};
@@ -551,11 +552,26 @@ impl<T> Term<T> {
         self.mark_fully_damaged();
     }
 
-    /// Like [`push_history_line`](Self::push_history_line), for a line of plain text given as
-    /// code points below U+0530 (the plain style, no trailing blanks).
-    pub fn push_history_text(&mut self, text: crate::grid::Packed) {
+    /// Like [`push_history_line`](Self::push_history_line), for a line of the plain style
+    /// without trailing blanks, given as printable ASCII.
+    pub fn push_history_ascii(&mut self, text: &[u8]) {
+        self.push_history_packed(Text::Ascii(text), &[]);
+    }
+
+    /// The same, given as code points of the basic plane, none of them of a wide character.
+    pub fn push_history_codes(&mut self, codes: &[u16]) {
+        self.push_history_packed(Text::Codes(codes), &[]);
+    }
+
+    /// The same, for a line put together by a [`LineBuilder`](cell::LineBuilder).
+    pub fn push_history_built(&mut self, line: &cell::LineBuilder) {
+        let (text, runs) = line.line();
+        self.push_history_packed(text, runs);
+    }
+
+    fn push_history_packed(&mut self, text: Text<'_>, runs: &[(u16, u16)]) {
         let viewport_top = Line(-(self.grid.display_offset() as i32));
-        self.grid.push_history_text(text);
+        self.grid.push_history_text(text, runs);
         let end = Line(self.screen_lines() as i32);
         let line = &mut self.vi_mode_cursor.point.line;
         if viewport_top <= *line && end > *line {

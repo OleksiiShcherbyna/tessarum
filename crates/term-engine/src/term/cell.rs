@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -6,7 +7,7 @@ use bitflags::bitflags;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-use crate::grid::{self, GridCell, Packed};
+use crate::grid::{self, GridCell, Packed, Text};
 use crate::index::Column;
 use crate::vte::ansi::{Color, Hyperlink as VteHyperlink, NamedColor};
 
@@ -349,38 +350,6 @@ fn style_number(fg: Color, bg: Color, flags: Flags) -> Option<u16> {
     Some(number as u16)
 }
 
-/// Text of the default style given as code points of the basic plane, each wide character
-/// followed by 0xFFFF for its second half.
-pub fn packed_text(codes: &[u16]) -> Packed {
-    if !codes.contains(&0xFFFF) {
-        return Packed::plain(codes);
-    }
-    let plain = default_cells();
-    // Registers the two styles of wide characters on the first use.
-    let _ = style_number(plain.fg, plain.bg, Flags::WIDE_CHAR);
-    let mut runs: Vec<(u16, u16)> = Vec::new();
-    let codes: Vec<u16> = codes
-        .iter()
-        .enumerate()
-        .map(|(i, &code)| {
-            let (style, code) = if code == 0xFFFF {
-                (2, 0x20)
-            } else if codes.get(i + 1) == Some(&0xFFFF) {
-                (1, code)
-            } else {
-                (0, code)
-            };
-            let end = u16::try_from(i + 1).unwrap_or(u16::MAX);
-            match runs.last_mut() {
-                Some(run) if run.0 == style => run.1 = end,
-                _ => runs.push((style, end)),
-            }
-            code
-        })
-        .collect();
-    Packed::new(&codes, runs)
-}
-
 /// Makes the table a code of a style is read from; `false` when there are too many already.
 fn prepare(style: u16, high: u16) -> bool {
     static MADE: AtomicUsize = AtomicUsize::new(0);
@@ -402,11 +371,24 @@ fn prepare(style: u16, high: u16) -> bool {
 }
 
 /// A line without emoji of the upper planes, links or combining marks, packed.
-fn pack_cells(cells: &[Cell]) -> Option<Packed> {
-    let mut codes = Vec::with_capacity(cells.len());
-    let mut runs: Vec<(u16, u16)> = Vec::new();
+fn pack_cells(cells: &[Cell], line: &mut Packed) -> bool {
+    thread_local! {
+        static SCRATCH: RefCell<(Vec<u16>, Vec<(u16, u16)>)> = RefCell::default();
+    }
+    SCRATCH.with_borrow_mut(|(codes, runs)| {
+        codes.clear();
+        runs.clear();
+        let filled = collect_cells(cells, codes, runs).is_some();
+        if filled {
+            line.fill(Text::Codes(codes), runs);
+        }
+        filled
+    })
+}
+
+fn collect_cells(cells: &[Cell], codes: &mut Vec<u16>, runs: &mut Vec<(u16, u16)>) -> Option<()> {
     let mut last: Option<(&Cell, u16)> = None;
-    for (i, cell) in cells.iter().enumerate() {
+    for cell in cells {
         if cell.extra.is_some() {
             return None;
         }
@@ -430,14 +412,165 @@ fn pack_cells(cells: &[Cell]) -> Option<Packed> {
             }
         };
         last = Some((cell, style));
-        let end = u16::try_from(i + 1).ok()?;
-        match runs.last_mut() {
-            Some(run) if run.0 == style => run.1 = end,
-            _ => runs.push((style, end)),
-        }
         codes.push(code);
+        end_run(runs, style, codes.len());
     }
-    Some(Packed::new(&codes, runs))
+    Some(())
+}
+
+/// Says that the cells up to `len` are of `style`.
+#[inline]
+fn end_run(runs: &mut Vec<(u16, u16)>, style: u16, len: usize) {
+    let end = u16::try_from(len).unwrap_or(u16::MAX);
+    match runs.last_mut() {
+        Some(run) if run.0 == style => run.1 = end,
+        _ => runs.push((style, end)),
+    }
+}
+
+/// Styles a builder remembers, so that the shared table is not asked (and locked) each time.
+const REMEMBERED: usize = 256;
+
+type StyleKey = (u32, u32, u16);
+
+/// Puts together a line for the history straight from text and its style, without making cells
+/// first. One is used for line after line.
+#[derive(Debug)]
+pub struct LineBuilder {
+    codes: Vec<u16>,
+    runs: Vec<(u16, u16)>,
+    known: Box<[Option<(StyleKey, u16)>; REMEMBERED]>,
+}
+
+impl Default for LineBuilder {
+    fn default() -> Self {
+        LineBuilder {
+            codes: Vec::new(),
+            runs: Vec::new(),
+            known: Box::new([None; REMEMBERED]),
+        }
+    }
+}
+
+impl LineBuilder {
+    /// Starts an empty line.
+    pub fn clear(&mut self) {
+        self.codes.clear();
+        self.runs.clear();
+    }
+
+    fn style(&mut self, fg: Color, bg: Color, flags: Flags) -> Option<u16> {
+        let key = (color_key(fg), color_key(bg), flags.bits());
+        let mixed =
+            (key.0 ^ key.1.rotate_left(13) ^ u32::from(key.2) << 7).wrapping_mul(0x9E37_79B1);
+        let slot = &mut self.known[(mixed >> 24) as usize % REMEMBERED];
+        match slot {
+            Some((same, number)) if *same == key => Some(*number),
+            _ => {
+                let number = style_number(fg, bg, flags)?;
+                *slot = Some((key, number));
+                Some(number)
+            }
+        }
+    }
+
+    /// Adds printable ASCII text. `false` (and nothing added) when the style has no number.
+    #[must_use]
+    pub fn ascii(&mut self, fg: Color, bg: Color, flags: Flags, text: &[u8]) -> bool {
+        let Some(style) = self.style(fg, bg, flags).filter(|s| prepare(*s, 0)) else {
+            return false;
+        };
+        self.codes.extend(text.iter().map(|b| u16::from(*b)));
+        if !text.is_empty() {
+            end_run(&mut self.runs, style, self.codes.len());
+        }
+        true
+    }
+
+    /// Adds one character of the basic plane, `wide` when it takes two cells. `false` (and
+    /// nothing added) when it cannot be packed.
+    #[must_use]
+    pub fn glyph(&mut self, fg: Color, bg: Color, flags: Flags, c: char, wide: bool) -> bool {
+        let Ok(code) = u16::try_from(u32::from(c)) else {
+            return false;
+        };
+        let first = if wide {
+            flags | Flags::WIDE_CHAR
+        } else {
+            flags
+        };
+        let Some(style) = self.style(fg, bg, first).filter(|s| prepare(*s, code >> 8)) else {
+            return false;
+        };
+        let spacer = if wide {
+            let flags = flags | Flags::WIDE_CHAR_SPACER;
+            match self.style(fg, bg, flags).filter(|s| prepare(*s, 0)) {
+                Some(spacer) => Some(spacer),
+                None => return false,
+            }
+        } else {
+            None
+        };
+        self.codes.push(code);
+        end_run(&mut self.runs, style, self.codes.len());
+        if let Some(spacer) = spacer {
+            self.codes.push(0x20);
+            end_run(&mut self.runs, spacer, self.codes.len());
+        }
+        true
+    }
+
+    /// Fills the line with text of the default style given as code points of the basic plane,
+    /// each wide character followed by 0xFFFF for its second half.
+    pub fn plain_with_wide(&mut self, codes: &[u16]) {
+        self.clear();
+        // Registers the two styles of wide characters on the first use.
+        let plain = default_cells();
+        let _ = style_number(plain.fg, plain.bg, Flags::WIDE_CHAR);
+        for (i, &code) in codes.iter().enumerate() {
+            let (style, code) = if code == 0xFFFF {
+                (2, 0x20)
+            } else if codes.get(i + 1) == Some(&0xFFFF) {
+                (1, code)
+            } else {
+                (0, code)
+            };
+            self.codes.push(code);
+            end_run(&mut self.runs, style, self.codes.len());
+        }
+    }
+
+    /// Drops the untouched cells at the end, which a line does not keep.
+    pub fn trim_blanks(&mut self) {
+        while self.codes.last() == Some(&0x20) && self.runs.last().is_some_and(|r| r.0 == 0) {
+            self.codes.pop();
+            let len = self.codes.len();
+            let start = self.runs.len().checked_sub(2).map_or(0, |i| self.runs[i].1);
+            if len <= usize::from(start) {
+                self.runs.pop();
+            } else if let Some(run) = self.runs.last_mut() {
+                run.1 -= 1;
+            }
+        }
+    }
+
+    /// The line so far as cells, for when the rest of it cannot be packed.
+    pub fn cells(&self, out: &mut Vec<Cell>) {
+        let mut at = 0;
+        for &(style, end) in &self.runs {
+            let end = usize::from(end);
+            out.extend(
+                self.codes[at..end]
+                    .iter()
+                    .map(|&code| shared_cell(style, code).clone()),
+            );
+            at = end;
+        }
+    }
+
+    pub(crate) fn line(&self) -> (Text<'_>, &[(u16, u16)]) {
+        (Text::Codes(&self.codes), &self.runs)
+    }
 }
 
 impl GridCell for Cell {
@@ -447,8 +580,8 @@ impl GridCell for Cell {
     }
 
     #[inline]
-    fn pack(cells: &[Self]) -> Option<Packed> {
-        pack_cells(cells)
+    fn pack_into(cells: &[Self], line: &mut Packed) -> bool {
+        pack_cells(cells, line)
     }
 
     #[inline]

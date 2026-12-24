@@ -20,6 +20,7 @@ mod storage;
 mod tests;
 
 pub use self::packed::Packed;
+pub(crate) use self::packed::Text;
 pub use self::row::Row;
 use self::storage::Storage;
 
@@ -44,9 +45,9 @@ pub trait GridCell: Sized + Clone + Default + 'static {
         Self::blank()
     }
 
-    /// The cells of a line in little room, when they allow it.
-    fn pack(_cells: &[Self]) -> Option<Packed> {
-        None
+    /// Puts the cells of a line into `line` in little room; `false` when they do not allow it.
+    fn pack_into(_cells: &[Self], _line: &mut Packed) -> bool {
+        false
     }
 
     /// Copies `src` to the end of `dst`.
@@ -211,13 +212,13 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
     }
 
     /// Like [`push_history_with`](Self::push_history_with), for a line of plain text.
-    pub fn push_history_text(&mut self, text: Packed) {
+    pub(crate) fn push_history_text(&mut self, text: Text<'_>, runs: &[(u16, u16)]) {
         self.increase_scroll_limit(1);
         self.raw.rotate(-1);
         let columns = self.columns;
         let bottom = Line(self.lines as i32 - 1);
         let (top, rest) = self.raw.pair_mut(Line(-1), bottom);
-        Row::hand_over_text(top, rest, columns, text);
+        Row::hand_over_text(top, rest, columns, text, runs);
     }
 
     /// Turns the compact storage of history lines on or off (on by default; for tests).

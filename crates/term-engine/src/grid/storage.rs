@@ -152,7 +152,10 @@ impl<T: GridCell> Storage<T> {
         if self.len + additional_rows > self.inner.len() {
             self.rezero();
 
-            let realloc_size = self.inner.len() + max(additional_rows, MAX_CACHE_SIZE);
+            // Grows by half at least: moving the ring to make room must not happen for every
+            // thousand lines of a long history.
+            let spare = max(MAX_CACHE_SIZE, self.inner.len() / 2);
+            let realloc_size = self.inner.len() + max(additional_rows, spare);
             self.inner.resize_with(realloc_size, Row::default);
         }
 
