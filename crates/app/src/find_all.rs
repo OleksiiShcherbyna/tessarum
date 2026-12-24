@@ -1,6 +1,7 @@
 //! Find in all tabs: one box, the lines that match in every pane, and a click goes there.
 
 use iced::widget::{button, column, container, row, text};
+use std::sync::Arc;
 
 use super::*;
 
@@ -69,28 +70,45 @@ impl App {
             ..Everywhere::default()
         };
         if found.query.trim().chars().count() >= SHORTEST {
-            'tabs: for tab in self.workspace.tabs() {
-                for pane in tab.root.panes() {
-                    let Some(p) = self.panes.get(&pane) else {
-                        continue;
-                    };
-                    for (n, line) in lines_with(&p.session, &found.query).into_iter().enumerate() {
-                        if n == PER_PANE {
-                            found.more = true;
-                            break;
-                        }
-                        if found.hits.len() == IN_ALL {
-                            found.more = true;
-                            break 'tabs;
-                        }
-                        if let Some(text) = line_text(&p.session, line) {
-                            found.hits.push(Hit {
-                                pane,
-                                line,
-                                tab: tab.shown_title().to_string(),
-                                text,
-                            });
-                        }
+            let panes: Vec<_> = self
+                .workspace
+                .tabs()
+                .iter()
+                .flat_map(|tab| tab.root.panes().into_iter().map(move |pane| (tab, pane)))
+                .filter_map(|(tab, pane)| {
+                    let session = Arc::clone(&self.panes.get(&pane)?.session);
+                    Some((tab.shown_title().to_string(), pane, session))
+                })
+                .collect();
+            // A long history takes a while to look through: all panes at once, as this is done
+            // again at every letter typed.
+            let lines: Vec<Vec<i32>> = std::thread::scope(|scope| {
+                let query = &found.query;
+                let work: Vec<_> = panes
+                    .iter()
+                    .map(|(_, _, session)| scope.spawn(move || lines_with(session, query)))
+                    .collect();
+                work.into_iter()
+                    .map(|w| w.join().unwrap_or_default())
+                    .collect()
+            });
+            'panes: for ((tab, pane, session), lines) in panes.iter().zip(lines) {
+                for (n, line) in lines.into_iter().enumerate() {
+                    if n == PER_PANE {
+                        found.more = true;
+                        break;
+                    }
+                    if found.hits.len() == IN_ALL {
+                        found.more = true;
+                        break 'panes;
+                    }
+                    if let Some(text) = line_text(session, line) {
+                        found.hits.push(Hit {
+                            pane: *pane,
+                            line,
+                            tab: tab.clone(),
+                            text,
+                        });
                     }
                 }
             }

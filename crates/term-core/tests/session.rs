@@ -660,3 +660,32 @@ fn a_command_that_still_runs_takes_all_it_has_printed() {
         "{out:?}"
     );
 }
+
+#[test]
+fn a_search_with_too_many_matches_keeps_the_newest() {
+    let s = Session::spawn(SessionConfig {
+        program: Some("/bin/sh".into()),
+        args: vec![
+            "-c".into(),
+            "awk 'BEGIN{for(i=0;i<6000;i++) print \"xx\"; print \"x last\"}'".into(),
+        ],
+        cols: 40,
+        rows: 6,
+        scrollback: 10_000,
+        ..SessionConfig::default()
+    })
+    .expect("spawn");
+    finish(&s);
+    let found = s.search("x", false).expect("search");
+    assert_eq!(found.len(), term_core::MAX_MATCHES);
+    let newest = found.last().expect("a match");
+    let line = s
+        .text_in_range((newest.line, 0), (newest.line, usize::MAX))
+        .expect("text");
+    assert_eq!(line.trim(), "x last");
+    assert!(
+        found
+            .windows(2)
+            .all(|w| (w[0].line, w[0].start_col) < (w[1].line, w[1].start_col))
+    );
+}

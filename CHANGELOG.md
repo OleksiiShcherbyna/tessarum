@@ -2,6 +2,8 @@
 
 ## 0.4.1 (2026-12-24)
 
+- Search in a long history with very many matches now finds the newest ones; before, it stopped at the oldest ten thousand.
+- Search across all panes looks through them at the same time.
 - A tab with many panes and long histories no longer freezes while the window or a divider is dragged: slow panes wrap their history once, when the dragging stops, and several of them at the same time.
 - The record of open tabs is written to the disk only when it changed.
 - Removed the strip that kept a command at the top of a long output: during `ssh` it stayed for the whole session, covering a line.

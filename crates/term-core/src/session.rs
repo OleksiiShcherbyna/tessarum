@@ -961,7 +961,7 @@ impl Session {
     }
 
     /// Finds `query` in the scrollback and on screen, top to bottom. Matches never span lines.
-    /// At most [`MAX_MATCHES`] are returned.
+    /// At most [`MAX_MATCHES`] are returned, the newest ones.
     pub fn search(&self, query: &str, case_sensitive: bool) -> Result<Vec<Match>> {
         self.search_with(
             query,
@@ -1008,7 +1008,9 @@ impl Session {
         let lo = -(term.history_size() as i32);
         let hi = term.screen_lines() as i32 - 1;
         let mut found = Vec::new();
-        for line in lo..=hi {
+        // From the newest line up: when there are more matches than are returned, it is the
+        // old ones that are left out.
+        for line in (lo..=hi).rev() {
             let mut text = String::new();
             // For each char of `text`: the first and last column it covers.
             let mut cols: Vec<(usize, usize)> = Vec::new();
@@ -1032,6 +1034,7 @@ impl Session {
             }
             // Byte offset of each char, to turn regex offsets into columns.
             let starts: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
+            let mut on_line = Vec::new();
             for m in re.find_iter(&text) {
                 if m.is_empty() {
                     continue;
@@ -1041,16 +1044,18 @@ impl Session {
                 let (Some(f), Some(l)) = (cols.get(first), cols.get(last)) else {
                     continue;
                 };
-                found.push(Match {
+                on_line.push(Match {
                     line,
                     start_col: f.0,
                     end_col: l.1,
                 });
-                if found.len() >= MAX_MATCHES {
-                    return Ok(found);
-                }
+            }
+            found.extend(on_line.into_iter().rev().take(MAX_MATCHES - found.len()));
+            if found.len() >= MAX_MATCHES {
+                break;
             }
         }
+        found.reverse();
         Ok(found)
     }
 
