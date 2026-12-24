@@ -423,6 +423,25 @@ impl App {
                 }
             },
             Msg::ApplySizes => self.apply_sizes(Instant::now()),
+            Msg::AgentTunnels(pane, id, opened) => {
+                if !self.panes.contains_key(&pane) {
+                    return Task::none();
+                }
+                match opened {
+                    Ok(tunnels) => {
+                        for (provider, port, token) in tunnels {
+                            self.agent_tunnels.insert((pane, provider), (port, token));
+                        }
+                        return self.agent_here(pane, &id);
+                    }
+                    Err(e) => {
+                        self.notice = Some(crate::i18n::trf(
+                            "Cannot give the agent a key through the connection: {}",
+                            &[&e],
+                        ));
+                    }
+                }
+            }
             Msg::Resized(size) => self.window = size,
             Msg::Pasted(Some(text)) if !text.is_empty() => {
                 if let Some(pane) = self.workspace.active_pane() {

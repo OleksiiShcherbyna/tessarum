@@ -441,6 +441,9 @@ enum Msg {
     ServerCheck(PaneId),
     /// Time to give the panes the sizes they were asked for.
     ApplySizes,
+    /// The server answered where an agent's requests can come back through: pane, agent, and
+    /// for each provider its port and throw-away token.
+    AgentTunnels(PaneId, String, Result<Vec<(String, u16, String)>, String>),
     /// A screen reader began to read the window.
     #[cfg(target_os = "macos")]
     Watched,
@@ -2757,7 +2760,7 @@ impl App {
             }
             palette::Action::AgentHere(id) => {
                 if let Some(pane) = pane {
-                    self.agent_here(pane, &id);
+                    return self.agent_here(pane, &id);
                 }
                 Task::none()
             }
@@ -2826,23 +2829,21 @@ impl App {
     /// Starts an agent inside the SSH session of `pane`. A stored API key never goes to the
     /// server: the agent there gets a throw-away token and an address that leads back through
     /// the connection to a gate on this computer, which adds the real key to each request.
-    fn agent_here(&mut self, pane: PaneId, id: &str) {
+    ///
+    /// The way back is asked of the server, which may take long to answer: it is asked for in the
+    /// background, and the agent starts when it is there.
+    fn agent_here(&mut self, pane: PaneId, id: &str) -> Task<Msg> {
         let Some(agent) = self.settings.agents.iter().find(|a| a.id == id).cloned() else {
-            return;
+            return Task::none();
         };
         let Some(transport) = self.ssh_transport(pane) else {
             self.notice = Some(crate::i18n::tr("This pane is not an SSH session.").into());
-            return;
-        };
-        let Some(ssh) = transport
-            .as_any()
-            .and_then(|a| a.downcast_ref::<term_ssh::SshTransport>())
-        else {
-            return;
+            return Task::none();
         };
         self.vault_used = std::time::Instant::now();
         let mut env: Vec<(String, String)> = Vec::new();
         let mut problem = None;
+        let mut to_open = Vec::new();
         for pid in &agent.providers {
             let Some(provider) = term_config::provider(pid) else {
                 continue;
@@ -2855,40 +2856,26 @@ impl App {
             else {
                 continue;
             };
-            let (port, token) = match self.agent_tunnels.get(&(pane, pid.clone())) {
-                Some(t) => t.clone(),
-                None => {
-                    let Ok(token) = term_aigate::new_token() else {
-                        problem = Some("no randomness".to_string());
-                        break;
-                    };
-                    let gate = term_aigate::Gate::new(
-                        token.clone(),
-                        secret,
-                        match provider.header {
-                            term_config::KeyHeader::XApiKey => term_aigate::KeyHeader::XApiKey,
-                            term_config::KeyHeader::Bearer => term_aigate::KeyHeader::Bearer,
-                            term_config::KeyHeader::XGoogApiKey => {
-                                term_aigate::KeyHeader::XGoogApiKey
-                            }
-                        },
-                        term_aigate::Upstream::Tls {
-                            host: provider.upstream_host.to_string(),
-                            port: 443,
-                        },
-                    );
-                    match ssh.add_tunnel(Arc::new(GateTunnel(Arc::new(gate)))) {
-                        Ok(port) => {
-                            self.agent_tunnels
-                                .insert((pane, pid.clone()), (port, token.clone()));
-                            (port, token)
-                        }
-                        Err(e) => {
-                            problem = Some(e);
-                            break;
-                        }
-                    }
-                }
+            let Some((port, token)) = self.agent_tunnels.get(&(pane, pid.clone())).cloned() else {
+                let Ok(token) = term_aigate::new_token() else {
+                    problem = Some("no randomness".to_string());
+                    break;
+                };
+                let gate = term_aigate::Gate::new(
+                    token.clone(),
+                    secret,
+                    match provider.header {
+                        term_config::KeyHeader::XApiKey => term_aigate::KeyHeader::XApiKey,
+                        term_config::KeyHeader::Bearer => term_aigate::KeyHeader::Bearer,
+                        term_config::KeyHeader::XGoogApiKey => term_aigate::KeyHeader::XGoogApiKey,
+                    },
+                    term_aigate::Upstream::Tls {
+                        host: provider.upstream_host.to_string(),
+                        port: 443,
+                    },
+                );
+                to_open.push((pid.clone(), token, gate));
+                continue;
             };
             env.push((provider.key_env.to_string(), token));
             env.push((
@@ -2901,7 +2888,26 @@ impl App {
                 "Cannot give the agent a key through the connection: {}",
                 &[&e],
             ));
-            return;
+            return Task::none();
+        }
+        if !to_open.is_empty() {
+            let id = id.to_string();
+            return Task::perform(
+                blocking(move || {
+                    let ssh = transport
+                        .as_any()
+                        .and_then(|a| a.downcast_ref::<term_ssh::SshTransport>())
+                        .ok_or_else(|| "not an SSH session".to_string())?;
+                    to_open
+                        .into_iter()
+                        .map(|(pid, token, gate)| {
+                            let port = ssh.add_tunnel(Arc::new(GateTunnel(Arc::new(gate))))?;
+                            Ok((pid, port, token))
+                        })
+                        .collect()
+                }),
+                move |opened| Msg::AgentTunnels(pane, id.clone(), opened),
+            );
         }
         if env.is_empty() && !agent.providers.is_empty() && self.vault.is_none() {
             self.notice = Some(
@@ -2914,6 +2920,7 @@ impl App {
         let mut line = term_config::launch_line(&agent.program, &agent.args, &env).into_bytes();
         line.push(b'\r');
         self.send(pane, &line);
+        Task::none()
     }
 
     /// Open agent tabs as (pane, tab name), in tab order.
