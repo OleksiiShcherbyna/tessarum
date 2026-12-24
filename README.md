@@ -315,7 +315,7 @@ rustup component add llvm-tools
 TESSARUM_PGO=1 cargo xtask mac
 ```
 
-On an M4 the emulator on its own took output 7 to 33% faster this way. In a window on the same Mac the figures above did not change: there the pseudo-terminal of macOS sets the pace.
+On an M4 the emulator on its own took output about 5 to 35% faster this way. In a window on the same Mac the figures above did not change: there the pseudo-terminal of macOS sets the pace.
 
 </details>
 
