@@ -1,0 +1,9 @@
+# The `block` crate 0.1.6 by Steven Sheldon (MIT), unmaintained, with one declaration changed
+# so that it goes on compiling. Used through `[patch]` in the workspace.
+[package]
+name = "block"
+version = "0.1.6"
+authors = ["Steven Sheldon"]
+license = "MIT"
+repository = "http://github.com/SSheldon/rust-block"
+publish = false

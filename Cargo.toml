@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
+exclude = ["vendor/block"]
 
 [workspace.package]
 edition = "2024"
@@ -14,6 +15,10 @@ unsafe_code = "deny"
 [workspace.lints.clippy]
 unwrap_used = "deny"
 expect_used = "warn"
+
+# Comes in through iced (wgpu, Metal) and is no longer maintained.
+[patch.crates-io]
+block = { path = "vendor/block" }
 
 [profile.release]
 strip = true
