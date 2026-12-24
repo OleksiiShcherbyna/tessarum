@@ -1,6 +1,6 @@
 # Packages
 
-`update.sh VERSION` writes, from the checksums of a published release:
+`cargo xtask packages VERSION` writes, from the checksums of a published release:
 
 - `homebrew/tessarum.rb`, a cask. It goes into a tap, a repository named
   `homebrew-tap`, as `Casks/tessarum.rb`; then `brew install --cask OWNER/tap/tessarum`.

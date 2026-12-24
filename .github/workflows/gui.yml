@@ -3,7 +3,7 @@ name: GUI
 on:
   workflow_dispatch:
   push:
-    paths: ['crates/**', '.github/gui/**', '.github/workflows/gui.yml']
+    paths: ['crates/**', '.github/workflows/gui.yml']
 
 permissions:
   contents: read
@@ -38,17 +38,12 @@ jobs:
             GALLERY_OUT="$PWD/shots/pages-$lang" PICTURE_LANG=$lang \
               cargo test --locked -p tessarum pictures_of_every_page -- --ignored
           done
-      - run: cargo build --release --locked -p tessarum
-      - if: runner.os == 'Linux'
-        timeout-minutes: 5
-        run: .github/gui/linux.sh "$PWD/target/release/tessarum" "$PWD/shots/window"
-      - if: runner.os == 'macOS'
-        timeout-minutes: 5
-        run: .github/gui/macos.sh "$PWD/target/release/tessarum" "$PWD/shots/window"
-      - if: runner.os == 'Windows'
-        timeout-minutes: 5
-        shell: powershell
-        run: .github\gui\windows.ps1 "$PWD\target\release\tessarum.exe" "$PWD\shots\window"
+      - run: cargo build --release --locked -p tessarum -p xtask
+      # Types into the real program and checks what the shell did (crates/xtask/src/gui_check.rs).
+      - name: Run the window
+        shell: bash
+        timeout-minutes: 8
+        run: cargo xtask gui-check "target/release/tessarum${{ runner.os == 'Windows' && '.exe' || '' }}" shots/window
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

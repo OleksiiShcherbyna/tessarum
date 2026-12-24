@@ -4,6 +4,9 @@
 //! `cargo xtask install-mac` pulls the latest source, builds, and replaces /Applications/Tessarum.app.
 
 mod deb;
+mod frame;
+mod gui_check;
+mod packages;
 mod release;
 mod throughput;
 
@@ -25,12 +28,15 @@ fn main() {
         ["mac"] => mac(),
         ["install-mac"] => install_mac(),
         ["deb"] => deb::command(),
+        ["gui-check", app, out] => gui_check::command(app, out),
+        ["packages", version] => packages::command(version),
+        ["frame", from, to] => frame::command(from, to),
         ["throughput"] => throughput::command(),
         ["update-key", path] => release::new_key(path),
         ["release-manifest", dir, tag] => root()
             .and_then(|r| version(&r))
             .and_then(|v| release::manifest(dir, tag, &v)),
-        _ => Err("usage: cargo xtask mac | install-mac | deb | throughput | update-key <file> | release-manifest <dir> <tag>".into()),
+        _ => Err("usage: cargo xtask mac | install-mac | deb | packages <version> | frame <in> <out> | gui-check <program> <folder> | throughput | update-key <file> | release-manifest <dir> <tag>".into()),
     };
     if let Err(e) = result {
         eprintln!("error: {e}");
