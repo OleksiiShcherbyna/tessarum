@@ -41,6 +41,8 @@ fn settle(app: &mut App) {
 fn fresh(size: Size) -> (App, PaneId) {
     let (mut app, _) = App::boot();
     app.paths = None;
+    // Not the settings of whoever runs this.
+    app.settings.config = term_config::Config::default();
     app.window = size;
     app.welcome = None;
     app.problems.clear();

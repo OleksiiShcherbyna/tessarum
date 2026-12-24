@@ -411,6 +411,9 @@ pub struct VisibleBlock {
     pub running: bool,
     /// The line it was typed on is above the view.
     pub above: bool,
+    /// The row of the command itself, if in view: the last one typed, just over the output. A
+    /// prompt of several lines begins higher, often with an empty one.
+    pub command: Option<usize>,
 }
 
 /// The characters of a row, one for each column.
@@ -828,6 +831,9 @@ impl Session {
                     exit: b.exit,
                     running: b.running,
                     above: top < 0,
+                    command: usize::try_from(row(first - 1).max(top))
+                        .ok()
+                        .filter(|r| *r < rows),
                 })
             })
             .collect();

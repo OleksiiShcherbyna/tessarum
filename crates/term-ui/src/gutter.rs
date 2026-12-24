@@ -37,7 +37,7 @@ pub struct Hover(Option<usize>);
 impl Gutter<'_> {
     /// A command still running has no mark, and neither has one whose line is above the view.
     fn marked(&self, b: &VisibleBlock) -> bool {
-        !b.above && !b.running && b.exit.is_some_and(|code| self.successful || code != 0)
+        b.command.is_some() && !b.running && b.exit.is_some_and(|code| self.successful || code != 0)
     }
 
     fn at(&self, p: Point, width: f32) -> Option<&VisibleBlock> {
@@ -48,7 +48,7 @@ impl Gutter<'_> {
         let row = row as usize;
         self.blocks
             .iter()
-            .find(|b| self.marked(b) && b.rows.0 == row)
+            .find(|b| self.marked(b) && b.command == Some(row))
     }
 
     fn under(&self, bounds: Rectangle, cursor: mouse::Cursor) -> Option<&VisibleBlock> {
@@ -102,20 +102,21 @@ impl Program<Pressed> for Gutter<'_> {
             .under(bounds, cursor)
             .map(|b| b.index)
             .filter(|i| state.0.is_none_or(|s| s == *i));
-        for b in self.blocks.iter().filter(|b| self.marked(b)) {
+        for (b, row) in self
+            .blocks
+            .iter()
+            .filter(|b| self.marked(b))
+            .filter_map(|b| b.command.map(|row| (b, row)))
+        {
             let failed = b.exit != Some(0);
             let hot = under == Some(b.index);
             let colour = if failed { self.failed } else { self.ok };
             // Quiet until wanted, except for what went wrong.
-            let alpha = match (hot, failed) {
-                (true, _) => 1.0,
-                (false, true) => 0.9,
-                (false, false) => 0.45,
-            };
-            let middle = (b.rows.0 as f32 + 0.5) * self.row;
+            let alpha = if hot || failed { 1.0 } else { 0.8 };
+            let middle = (row as f32 + 0.5) * self.row;
             let centre = Point::new(bounds.width - self.edge / 2.0, middle);
             frame.fill(
-                &Path::circle(centre, if hot { 4.5 } else { 3.0 }),
+                &Path::circle(centre, if hot { 5.5 } else { 4.5 }),
                 colour.scale_alpha(alpha),
             );
             if !hot {
@@ -175,6 +176,8 @@ mod tests {
             exit,
             running: exit.is_none(),
             above,
+            // The second row of the block, under an empty line of the prompt.
+            command: (!above).then_some(rows.0 + 1),
         }
     }
 
@@ -205,12 +208,12 @@ mod tests {
                 .at(Point::new(x, y), 200.0)
                 .map(|b| b.index)
         };
-        assert_eq!(at(false, 195.0, 35.0), Some(1));
-        assert_eq!(at(false, 5.0, 35.0), None, "the left edge");
-        assert_eq!(at(false, 195.0, 45.0), None, "the output");
+        assert_eq!(at(false, 195.0, 45.0), Some(1));
+        assert_eq!(at(false, 195.0, 35.0), None, "the empty line of the prompt");
+        assert_eq!(at(false, 5.0, 45.0), None, "the left edge");
         assert_eq!(at(true, 195.0, 5.0), None, "its line is above the view");
-        assert_eq!(at(false, 195.0, 55.0), None, "it ended well");
-        assert_eq!(at(true, 195.0, 55.0), Some(2));
-        assert_eq!(at(true, 195.0, 95.0), None, "it still runs");
+        assert_eq!(at(false, 195.0, 65.0), None, "it ended well");
+        assert_eq!(at(true, 195.0, 65.0), Some(2));
+        assert_eq!(at(true, 195.0, 105.0), None, "it still runs");
     }
 }

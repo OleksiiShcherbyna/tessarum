@@ -56,7 +56,7 @@ impl App {
         let marks = Canvas::new(Gutter {
             blocks: &p.blocks,
             row: self.metrics.height,
-            edge: pad.max(14.0),
+            edge: pad.max(16.0),
             successful: self.settings.config.command_marks.successful,
             label: crate::i18n::tr("Copy output"),
             ok: crate::tokens::OK,
