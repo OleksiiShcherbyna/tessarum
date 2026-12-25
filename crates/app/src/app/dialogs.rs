@@ -260,7 +260,8 @@ pub(super) fn palette_view(p: &CommandPalette, window: Size) -> Element<'_, Msg>
 /// into spaces.
 pub(super) fn prepare_paste(text: &str, t: &term_config::Terminal) -> String {
     let text = if t.trim_paste { text.trim() } else { text };
-    if t.paste_newlines_as_spaces {
+    // Not where a comment would take the commands after it along: they would be lost unseen.
+    if t.paste_newlines_as_spaces && !crate::answer::a_comment_would_swallow(text) {
         text.replace("\r\n", " ").replace(['\n', '\r'], " ")
     } else {
         text.to_string()

@@ -3452,7 +3452,10 @@ impl App {
 
     fn paste(&mut self, pane: PaneId, text: &str) {
         // A setting turned on long ago looks like a broken paste: say that it was applied.
-        if self.settings.config.terminal.paste_newlines_as_spaces && text.trim().contains('\n') {
+        if self.settings.config.terminal.paste_newlines_as_spaces
+            && text.trim().contains('\n')
+            && !crate::answer::a_comment_would_swallow(text)
+        {
             self.notice = Some(
                 crate::i18n::tr(
                     "Pasted on one line: line breaks become spaces (Settings, Terminal).",

@@ -99,6 +99,89 @@ pub fn parse(text: &str) -> Vec<Block> {
     out
 }
 
+/// Where the comment of a shell line starts, and whether a quote is left open at its end.
+fn comment_and_quote(line: &str) -> (Option<usize>, bool) {
+    let (mut quote, mut escaped, mut after_space) = (None, false, true);
+    for (i, c) in line.char_indices() {
+        let start_of_word = std::mem::replace(&mut after_space, c.is_whitespace());
+        if std::mem::take(&mut escaped) {
+            continue;
+        }
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some('"'), '\\') | (None, '\\') => escaped = true,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '#') if start_of_word => return (Some(i), false),
+            (None, _) => {}
+        }
+    }
+    (None, quote.is_some())
+}
+
+/// The line without its comment. An interactive zsh does not know comments, and a line joined
+/// to the next would lose what follows.
+fn without_comment(line: &str) -> &str {
+    let (at, _) = comment_and_quote(line);
+    line[..at.unwrap_or(line.len())].trim_end()
+}
+
+/// Whether joining these lines into one would make a comment swallow what follows it.
+pub(crate) fn a_comment_would_swallow(text: &str) -> bool {
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    lines
+        .iter()
+        .take(lines.len().saturating_sub(1))
+        .any(|l| comment_and_quote(l).0.is_some())
+}
+
+/// A piece of a block of code: the lines as shown and, when they are a command of their own,
+/// what is typed for it.
+type Unit<'a> = (Vec<&'a str>, Option<String>);
+
+/// The commands of a block one by one. `None` when they cannot be told apart: a loop, a
+/// condition, a here-document, a quote over several lines, or only one command.
+fn commands(code: &str) -> Option<Vec<Unit<'_>>> {
+    let mut out: Vec<Unit<'_>> = Vec::new();
+    let mut open: Vec<&str> = Vec::new();
+    let mut so_far = String::new();
+    let mut count = 0;
+    for line in code.lines() {
+        let bare = without_comment(line).trim();
+        if bare.is_empty() && open.is_empty() {
+            if !line.trim().is_empty() {
+                out.push((vec![line], None));
+            }
+            continue;
+        }
+        let first = bare.split_whitespace().next().unwrap_or_default();
+        if matches!(
+            first,
+            "if" | "for" | "while" | "until" | "case" | "function" | "select" | "{" | "("
+        ) || bare.ends_with('{')
+            || bare.contains("<<")
+            || comment_and_quote(line).1
+        {
+            return None;
+        }
+        open.push(line);
+        if let Some(part) = bare.strip_suffix('\\') {
+            so_far.push_str(part);
+        } else if bare.ends_with('|') || bare.ends_with("&&") {
+            so_far.push_str(bare);
+            so_far.push(' ');
+        } else {
+            so_far.push_str(bare);
+            out.push((std::mem::take(&mut open), Some(std::mem::take(&mut so_far))));
+            count += 1;
+        }
+    }
+    if !open.is_empty() {
+        return None;
+    }
+    (count > 1).then_some(out)
+}
+
 /// Text with `code` and **bold** marks turned into styled spans.
 fn inline(text: &str, tk: Tokens, mono: Font) -> Vec<Span<'static, (), Font>> {
     let mut spans = Vec::new();
@@ -361,9 +444,45 @@ pub(crate) fn block_view<'a, M: Clone + 'a>(
         .spacing(8)
         .into(),
         Block::Code(code) => {
+            let shown = |l: &str| rich_text(shell_spans(l, tk, mono)).size(13);
             let mut lines = column![].spacing(2);
-            for l in code.lines() {
-                lines = lines.push(rich_text(shell_spans(l, tk, mono)).size(13));
+            let apart = commands(&code);
+            let several = apart.is_some();
+            match apart {
+                // Each command of several has its own buttons, to take just the one wanted.
+                Some(units) => {
+                    for (text_lines, command) in units {
+                        let words = text_lines
+                            .into_iter()
+                            .fold(column![].spacing(2), |all, l| all.push(shown(l)));
+                        let mut line = row![words.width(Fill)].spacing(2).align_y(iced::Center);
+                        if let Some(command) = command {
+                            let small = |glyph: Icon, label: &'static str, message: M| {
+                                crate::kit::hint(
+                                    button(icon(glyph, 11.0).center())
+                                        .padding([3, 5])
+                                        .style(crate::kit::ghost)
+                                        .on_press(message),
+                                    label,
+                                    None,
+                                )
+                            };
+                            line = line
+                                .push(small(Icon::Copy, "Copy", on_copy(command.clone())))
+                                .push(small(
+                                    Icon::Terminal,
+                                    "Type at prompt",
+                                    on_type(pane, command),
+                                ));
+                        }
+                        lines = lines.push(line);
+                    }
+                }
+                None => {
+                    for l in code.lines() {
+                        lines = lines.push(shown(l));
+                    }
+                }
             }
             let part = |glyph: Icon, label: &'static str| -> Element<'a, M> {
                 row![
@@ -377,8 +496,9 @@ pub(crate) fn block_view<'a, M: Clone + 'a>(
                 .align_y(iced::Center)
                 .into()
             };
-            let mut parts = vec![(part(Icon::Copy, "Copy"), on_copy(code.clone()))];
-            // One command can be typed at the prompt; several lines are only copied.
+            let whole = if several { "Copy all" } else { "Copy" };
+            let mut parts = vec![(part(Icon::Copy, whole), on_copy(code.clone()))];
+            // One command can be typed at the prompt; a longer piece is only copied.
             if code.lines().filter(|l| !l.trim().is_empty()).count() == 1 {
                 parts.push((
                     part(Icon::Terminal, "Type at prompt"),
@@ -409,6 +529,37 @@ pub(crate) fn block_view<'a, M: Clone + 'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_command_of_a_block_can_be_taken_alone() {
+        let code = "last -a | head -20   # who came in\nfree -h\n# disks\ndf -h |\n  sort\necho '#1' \\\n  done";
+        let typed: Vec<String> = commands(code)
+            .expect("apart")
+            .into_iter()
+            .filter_map(|(_, c)| c)
+            .collect();
+        assert_eq!(
+            typed,
+            [
+                "last -a | head -20",
+                "free -h",
+                "df -h | sort",
+                "echo '#1' done"
+            ]
+        );
+        // What cannot be told apart stays whole.
+        for whole in [
+            "for i in 1 2; do\n  echo $i\ndone",
+            "cat <<EOF\nx\nEOF",
+            "echo 'a\nb'",
+            "ls",
+        ] {
+            assert!(commands(whole).is_none(), "{whole}");
+        }
+        assert!(a_comment_would_swallow("ls # here\nfree -h"));
+        assert!(!a_comment_would_swallow("free -h\nls # here"));
+        assert!(!a_comment_would_swallow("echo '# x' a#b\nls"));
+    }
 
     #[test]
     fn an_answer_is_split_into_blocks() {
