@@ -221,13 +221,13 @@ impl App {
             ));
         }
         if let Some(p) = &self.pending_paste {
-            layers.push(paste_dialog(p, window));
+            layers.push(paste_dialog(p, window, self.picked));
         }
         if let Some(c) = &self.pending_close {
-            layers.push(close_dialog(c));
+            layers.push(close_dialog(c, self.picked));
         }
         if let Some(m) = &self.pending_mcp {
-            layers.push(mcp_dialog(m, window));
+            layers.push(mcp_dialog(m, window, self.picked));
         }
         if let Some(p) = &self.palette {
             layers.push(palette_view(p, window));
@@ -258,7 +258,7 @@ impl App {
             layers.push(self.server_agent_box(run));
         }
         if let Some(d) = &self.danger {
-            layers.push(danger_dialog(d));
+            layers.push(danger_dialog(d, self.picked));
         }
         if let Some(u) = &self.unlock {
             layers.push(unlock_dialog(u));
@@ -307,7 +307,7 @@ impl App {
             }
         }
         let heading = |t: String| -> Element<'_, Msg> {
-            container(text(t.to_uppercase()).size(11).color(MUTED))
+            container(text(t.to_uppercase()).size(11).style(crate::kit::muted))
                 .padding(iced::Padding::ZERO.top(12).bottom(2).left(12))
                 .into()
         };
@@ -348,22 +348,29 @@ impl App {
             let line = iced::widget::text::Wrapping::None;
             let mut words = column![text(shown).size(14).wrapping(line)].spacing(1);
             if !detail.is_empty() {
-                words = words.push(text(detail).size(11).color(MUTED).wrapping(line));
+                words = words.push(
+                    text(detail)
+                        .size(11)
+                        .style(crate::kit::muted)
+                        .wrapping(line),
+                );
             }
             let words = container(words).width(Fill).clip(true);
             let open = button(
                 container(
                     row![
-                        icon(glyph, 13.0).color(if production {
-                            crate::tokens::DANGER
-                        } else if current {
-                            accent
-                        } else {
-                            MUTED
+                        icon(glyph, 13.0).style(move |t: &Theme| iced::widget::text::Style {
+                            color: Some(if production {
+                                crate::tokens::DANGER
+                            } else if current {
+                                accent
+                            } else {
+                                crate::kit::tk(t).text_muted
+                            }),
                         }),
                         words,
                     ]
-                    .spacing(9)
+                    .spacing(8)
                     .align_y(iced::Center),
                 )
                 .center_y(Fill),
@@ -400,7 +407,7 @@ impl App {
                             ..accent
                         },
                         width: 1.0,
-                        radius: 10.0.into(),
+                        radius: 8.0.into(),
                     },
                     ..button::Style::default()
                 }
@@ -1183,7 +1190,11 @@ impl App {
                 TabAction::TogglePin,
             ));
         col = col
-            .push(text(crate::i18n::tr("Color")).size(11).color(MUTED))
+            .push(
+                text(crate::i18n::tr("Color"))
+                    .size(11)
+                    .style(crate::kit::muted),
+            )
             .push(swatches);
         if is_ssh {
             col = col

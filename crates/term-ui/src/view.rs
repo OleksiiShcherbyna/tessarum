@@ -564,6 +564,14 @@ impl Program<Message> for TerminalView<'_> {
                     col += 1;
                     continue;
                 }
+                let marks = snap.marks_at(row * snap.cols + col);
+                if !marks.is_empty() {
+                    // On its own, so that its marks are shaped with it and nothing shifts.
+                    let text = format!("{}{marks}", cell.ch);
+                    self.draw_marked(&mut frame, text, col, y, &cell);
+                    col += if cell.attrs.wide { 2 } else { 1 };
+                    continue;
+                }
                 if cell.attrs.wide {
                     self.draw_text(&mut frame, cell.ch.to_string(), col, y, &cell);
                     col += 2;
@@ -577,6 +585,7 @@ impl Program<Message> for TerminalView<'_> {
                         || is_powerline(c.ch)
                         || crate::boxdraw::is_box(c.ch)
                         || is_symbol(c.ch)
+                        || !snap.marks_at(row * snap.cols + col).is_empty()
                         || c.fg != cell.fg
                         || c.attrs.bold != cell.attrs.bold
                         || c.attrs.italic != cell.attrs.italic
@@ -820,6 +829,18 @@ impl TerminalView<'_> {
         }
     }
 
+    /// A character with its marks: shaped in full, whatever the ligature setting.
+    fn draw_marked(
+        &self,
+        frame: &mut Frame,
+        content: String,
+        col: usize,
+        y: f32,
+        cell: &term_core::Cell,
+    ) {
+        self.draw_shaped(frame, content, col, y, cell, true);
+    }
+
     fn draw_text(
         &self,
         frame: &mut Frame,
@@ -827,6 +848,18 @@ impl TerminalView<'_> {
         col: usize,
         y: f32,
         cell: &term_core::Cell,
+    ) {
+        self.draw_shaped(frame, content, col, y, cell, self.ligatures);
+    }
+
+    fn draw_shaped(
+        &self,
+        frame: &mut Frame,
+        content: String,
+        col: usize,
+        y: f32,
+        cell: &term_core::Cell,
+        full: bool,
     ) {
         let mut font = self.font;
         font.weight = if cell.attrs.bold {
@@ -846,7 +879,7 @@ impl TerminalView<'_> {
             font,
             align_x: iced::advanced::text::Alignment::Left,
             align_y: alignment::Vertical::Top,
-            shaping: if self.ligatures {
+            shaping: if full {
                 iced::advanced::text::Shaping::Advanced
             } else {
                 iced::advanced::text::Shaping::Basic

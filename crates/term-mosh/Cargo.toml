@@ -13,7 +13,6 @@ workspace = true
 term-api.workspace = true
 term-ssh.workspace = true
 toml.workspace = true
-zeroize.workspace = true
 flate2 = "1"
 ocb3 = "0.2"
 aes = "0.9"

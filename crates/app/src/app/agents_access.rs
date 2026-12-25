@@ -127,7 +127,9 @@ impl App {
             Some(label) => format!("{title} · {label}"),
             None => title,
         };
+        let production = self.is_production(pane);
         self.pending_mcp = Some(McpSend {
+            production,
             pane,
             text,
             run,

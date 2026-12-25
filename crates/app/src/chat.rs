@@ -288,7 +288,13 @@ impl Chat {
                 if self.waiting == Some(ticket) {
                     self.waiting = None;
                     let failed = answer.is_err();
-                    let text = answer.unwrap_or_else(|e| e);
+                    // What had come of a failed answer is shown with the reason, as a failed
+                    // turn: nothing in it can be typed at the prompt.
+                    let text = match answer {
+                        Ok(text) => text,
+                        Err(why) if self.partial.is_empty() => why,
+                        Err(why) => format!("{}\n\n{why}", self.partial),
+                    };
                     self.partial.clear();
                     self.turns.push(Turn {
                         mine: false,
@@ -308,11 +314,13 @@ impl Chat {
                     // What had come stays; without any, the question is left unanswered.
                     let text = std::mem::take(&mut self.partial);
                     if !text.is_empty() {
+                        // Stopped inside a block of code, its command is not whole.
+                        let cut = text.matches("```").count() % 2 == 1;
                         self.turns.push(Turn {
                             mine: false,
                             text,
                             attached: String::new(),
-                            failed: false,
+                            failed: cut,
                         });
                     }
                     return Some(Action::Stop);
@@ -497,7 +505,7 @@ impl Chat {
                         .size(12)
                         .wrapping(iced::widget::text::Wrapping::None),
                 ]
-                .spacing(5)
+                .spacing(4)
                 .align_y(iced::Center),
             )
             .padding([3, 8])
@@ -542,7 +550,7 @@ impl Chat {
             from_terminal,
             ask,
         ]
-        .spacing(10)
+        .spacing(8)
         .padding(12);
         // A press anywhere in the panel brings the keyboard here.
         iced::widget::mouse_area(
@@ -584,7 +592,7 @@ fn said<'a>(turn: &'a Turn, tk: Tokens, mono: Font, pane: PaneId) -> Element<'a,
                 },
                 ..container::Style::default()
             });
-        let mut mine = Column::new().spacing(3).align_x(iced::Right).push(bubble);
+        let mut mine = Column::new().spacing(4).align_x(iced::Right).push(bubble);
         if !turn.attached.is_empty() {
             mine = mine.push(text(lines_of(&turn.attached)).size(11).color(tk.text_muted));
         }
@@ -623,7 +631,7 @@ fn written<'a>(answer: &str, tk: Tokens, mono: Font, pane: PaneId) -> Element<'a
             icon(Icon::Copy, 11.0),
             rich_text![iced::widget::span::<(), Font>(crate::i18n::tr("Copy"))].size(11)
         ]
-        .spacing(5)
+        .spacing(4)
         .align_y(iced::Center),
     )
     .padding([2, 6])

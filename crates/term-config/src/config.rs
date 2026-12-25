@@ -33,7 +33,7 @@ impl std::fmt::Display for Issue {
 
 /// A saved way to open a tab.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
 pub struct Profile {
     /// Kind of connection; matches a registered module (`local`, `ssh`, ...).
     #[serde(default = "local")]
@@ -148,7 +148,8 @@ fn local() -> String {
 
 /// Look and fonts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
+#[schemars(deny_unknown_fields)]
 pub struct Appearance {
     /// Name of the color scheme.
     pub scheme: String,
@@ -210,7 +211,8 @@ impl Default for Appearance {
 
 /// Terminal behaviour.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
+#[schemars(deny_unknown_fields)]
 pub struct Terminal {
     /// Lines of history kept per pane.
     pub scrollback: usize,
@@ -303,7 +305,8 @@ pub enum TabPosition {
 
 /// Window behaviour.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
+#[schemars(deny_unknown_fields)]
 pub struct Window {
     /// Tab strip position.
     pub tab_position: TabPosition,
@@ -403,7 +406,8 @@ pub const CONFIG_VERSION: u32 = 1;
 
 /// The whole settings file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
+#[schemars(deny_unknown_fields)]
 pub struct Config {
     /// Version of the file format. Newer files than this program knows are refused instead of
     /// being half understood; older ones are upgraded when read.
@@ -474,7 +478,8 @@ pub struct Config {
 
 /// Who answers in the AI chat.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
+#[schemars(deny_unknown_fields)]
 pub struct AiChat {
     /// `auto` (whoever answers the other questions), `claude`, `codex`, `anthropic`, `openai`
     /// or `openrouter`.
@@ -497,7 +502,8 @@ impl Default for AiChat {
 
 /// Playing recorded sessions back.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
+#[schemars(deny_unknown_fields)]
 pub struct Player {
     /// The speed playing starts with: 1, 2, 4 or 16.
     pub speed: u32,
@@ -519,7 +525,8 @@ impl Default for Player {
 
 /// The model behind "Ask AI".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
+#[schemars(deny_unknown_fields)]
 pub struct AskAi {
     /// `auto` (the first provider that has a key in the vault) or a provider id: `anthropic`,
     /// `openai`, `openrouter`.
@@ -543,14 +550,16 @@ pub struct Gone;
 
 impl<'de> Deserialize<'de> for Gone {
     fn deserialize<D: serde::Deserializer<'de>>(from: D) -> std::result::Result<Self, D::Error> {
-        serde::de::IgnoredAny::deserialize(from).map(|_| Gone)
+        // Read as a value, not skipped: skipping would report it as a setting nobody knows.
+        serde_json::Value::deserialize(from).map(|_| Gone)
     }
 }
 
 /// Extra features. Every one is off by default but the AI chat, which sends nothing until you
 /// write in it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
+#[schemars(deny_unknown_fields)]
 pub struct Features {
     /// Ask before a tab, or several tabs at once, are closed.
     pub confirm_close: bool,
@@ -610,7 +619,7 @@ impl Default for Features {
             auto_sudo: false,
             one_time_codes: false,
             server_load: false,
-            backups: false,
+            backups: true,
             mcp: false,
             read_aloud: false,
             chat: true,
@@ -713,7 +722,7 @@ impl Features {
 
 /// What you changed about a category of commands.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
 pub struct QuickCategory {
     /// A ready category (`kubernetes`, `docker`, `linux`, `ansible`, `aws`, `azure`, `google`,
     /// `git`) or the id of your own one, which commands name in `group`.
@@ -728,7 +737,7 @@ pub struct QuickCategory {
 
 /// A command typed into the session for you.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
 pub struct QuickCommand {
     /// Shown in the menu.
     pub name: String,
@@ -749,7 +758,7 @@ fn yes() -> bool {
 
 /// One highlight rule: text that matches the pattern is drawn in the colour.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
 pub struct HighlightRule {
     /// A regular expression (Rust `regex` syntax). It cannot make a line slow.
     pub pattern: String,
@@ -772,7 +781,8 @@ pub fn parse_hex_color(s: &str) -> Option<(u8, u8, u8)> {
 
 /// Vault behaviour.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
+#[schemars(deny_unknown_fields)]
 pub struct VaultSettings {
     /// Lock the vault after this many idle minutes. 0 keeps it open until you lock it.
     pub autolock_minutes: u32,
@@ -791,7 +801,8 @@ impl Default for VaultSettings {
 
 /// The rights the user gave one plugin.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema, Default)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
+#[schemars(deny_unknown_fields)]
 pub struct PluginRights {
     /// Permissions granted, such as `terminal.write` and `notify`.
     pub allow: Vec<String>,
@@ -910,7 +921,27 @@ impl Config {
     /// Parses a settings file. Errors name the line and column and say what was expected.
     /// `known_schemes` lists the color schemes that exist, for checking references.
     pub fn parse(text: &str, file: &str, known_schemes: &[&str]) -> Result<Config> {
-        let config: Config = toml::from_str(text).map_err(|e| {
+        let (config, unknown) = Config::parse_lenient(text, file, known_schemes)?;
+        match unknown.into_iter().next() {
+            Some(first) => Err(Error::Parse(first)),
+            None => Ok(config),
+        }
+    }
+
+    /// Like [`Config::parse`], but a setting this version does not know (a newer file kept in
+    /// step between computers, or a typo) is reported instead of refusing the whole file.
+    pub fn parse_lenient(
+        text: &str,
+        file: &str,
+        known_schemes: &[&str],
+    ) -> Result<(Config, Vec<String>)> {
+        let mut unknown = Vec::new();
+        let read = toml::Deserializer::parse(text).and_then(|from| {
+            serde_ignored::deserialize(from, |path| {
+                unknown.push(format!("{file}: unknown field `{path}`, ignored"));
+            })
+        });
+        let config: Config = read.map_err(|e: toml::de::Error| {
             let place = e
                 .span()
                 .map(|s| {
@@ -936,8 +967,14 @@ impl Config {
             config.profiles.entry(name).or_insert(profile);
         }
         let issues = config.validate(known_schemes);
+        // Told, not refused: the rest of the file is fine.
+        for (name, p) in &config.profiles {
+            if p.kind == "ssh" && p.host.as_deref().is_some_and(|h| h.trim().is_empty()) {
+                unknown.push(format!("{file}: profiles.{name}.host is empty"));
+            }
+        }
         if issues.is_empty() {
-            Ok(config)
+            Ok((config, unknown))
         } else {
             Err(Error::Parse(
                 issues
@@ -1268,10 +1305,17 @@ mod tests {
         let err = Config::parse("[appearance]\nfont_sise = 12\n", "c.toml", SCHEMES)
             .expect_err("typo")
             .to_string();
-        assert!(
-            err.contains("font_sise") && err.contains("font_size"),
-            "{err}"
-        );
+        assert!(err.contains("appearance.font_sise"), "{err}");
+
+        // Loaded from disk the file still counts, and the typo is told.
+        let (config, unknown) = Config::parse_lenient(
+            "[appearance]\nfont_sise = 12\nfont_size = 17\n",
+            "c.toml",
+            SCHEMES,
+        )
+        .expect("loads");
+        assert_eq!(config.appearance.font_size, 17.0);
+        assert_eq!(unknown.len(), 1);
     }
 
     #[test]

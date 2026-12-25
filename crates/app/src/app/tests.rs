@@ -286,6 +286,7 @@ fn the_agents_list_puts_the_one_that_waits_first_and_leads_to_it() {
     assert_eq!(items[0].action, palette::Action::GoTo(second));
     app.workspace.activate(0);
     app.palette = Some(CommandPalette {
+        keys: Default::default(),
         query: String::new(),
         selected: 0,
         items,
@@ -1068,4 +1069,141 @@ fn waiting_to_reconnect_does_not_hold_the_window_up() {
     let mut looking = std::task::Context::from_waker(std::task::Waker::noop());
     assert!(waiting.as_mut().poll(&mut looking).is_pending());
     assert!(started.elapsed() < std::time::Duration::from_secs(1));
+}
+
+/// A terminal whose far side only keeps what is written to it.
+fn written_to(app: &mut App, pane: PaneId, screen: &str) -> Arc<std::sync::Mutex<Vec<u8>>> {
+    struct Keep {
+        screen: std::sync::Mutex<std::collections::VecDeque<u8>>,
+        written: Arc<std::sync::Mutex<Vec<u8>>>,
+    }
+    impl term_api::Transport for Keep {
+        fn read(&self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = {
+                let mut screen = self.screen.lock().expect("lock");
+                let n = buf.len().min(screen.len());
+                for (to, byte) in buf.iter_mut().zip(screen.drain(..n)) {
+                    *to = byte;
+                }
+                n
+            };
+            if n == 0 {
+                std::thread::sleep(std::time::Duration::from_secs(30));
+            }
+            Ok(n)
+        }
+        fn write_all(&self, bytes: &[u8]) -> std::io::Result<()> {
+            self.written.lock().expect("lock").extend_from_slice(bytes);
+            Ok(())
+        }
+        fn resize(&self, _: u16, _: u16) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn close(&self) {}
+    }
+    let written = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let transport = Arc::new(Keep {
+        screen: std::sync::Mutex::new(screen.bytes().collect()),
+        written: Arc::clone(&written),
+    });
+    let session = Session::with_transport(transport, &SessionConfig::default()).expect("session");
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    app.panes.get_mut(&pane).expect("pane").session = Arc::new(session);
+    app.refresh(pane);
+    written
+}
+
+fn sent(written: &std::sync::Mutex<Vec<u8>>) -> String {
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    String::from_utf8_lossy(&written.lock().expect("lock")).into_owned()
+}
+
+#[test]
+fn a_command_from_a_model_never_runs_on_its_own() {
+    for answer in [
+        "ls\n",
+        "ls\r",
+        "ls\u{1b}[2K\u{3}",
+        "touch a\ntouch b",
+        "echo\rrm -rf x",
+    ] {
+        let (mut app, _) = App::boot();
+        let id = app.workspace.active_pane().expect("pane");
+        let written = written_to(&mut app, id, "$ ");
+        let _ = app.update(Msg::AiType(id, answer.into()));
+        let out = sent(&written);
+        assert!(
+            !out.contains(['\n', '\r', '\u{1b}', '\u{3}']),
+            "{answer:?} -> {out:?}"
+        );
+        // Several lines, and no paste to hold them together: nothing until the person says so.
+        if answer.trim_end().contains(['\n', '\r']) {
+            assert!(out.is_empty() && app.pending_paste.is_some(), "{answer:?}");
+        }
+    }
+}
+
+#[test]
+fn several_lines_go_in_as_one_paste_where_the_shell_takes_it() {
+    let (mut app, _) = App::boot();
+    let id = app.workspace.active_pane().expect("pane");
+    let written = written_to(&mut app, id, "\u{1b}[?2004h$ ");
+    let _ = app.update(Msg::AiType(id, "touch a\r\ntouch b\n".into()));
+    assert_eq!(sent(&written), "\u{1b}[200~touch a\ntouch b\u{1b}[201~");
+}
+
+#[test]
+fn a_question_is_answered_from_the_keyboard_and_starts_on_the_safe_button() {
+    let (mut app, _) = App::boot();
+    let id = app.workspace.active_pane().expect("pane");
+    let written = written_to(&mut app, id, "$ ");
+    let ask = |app: &mut App| {
+        let _ = app.update(Msg::AiType(id, "one\ntwo".into()));
+        assert!(app.pending_paste.is_some());
+    };
+    ask(&mut app);
+    let _ = app.update(Msg::DialogKey(true));
+    assert!(app.pending_paste.is_none());
+    assert_eq!(sent(&written), "", "Enter alone stands back");
+    ask(&mut app);
+    let _ = app.update(Msg::DialogKey(false));
+    let _ = app.update(Msg::DialogKey(true));
+    assert!(sent(&written).contains("one"), "Tab, Enter goes ahead");
+    ask(&mut app);
+    assert!(!app.picked);
+}
+
+#[test]
+fn a_settings_file_written_elsewhere_is_read_again_not_written_over() {
+    let dir = tempfile::tempdir().expect("dir");
+    let paths = term_config::Paths::at(dir.path());
+    let (mut app, _) = App::boot();
+    app.paths = Some(paths.clone());
+    term_config::write_private(&paths.config(), "[appearance]\nfont_size = 14\n").expect("write");
+    app.reload();
+    term_config::write_private(&paths.config(), "[appearance]\nfont_size = 20\n").expect("write");
+    app.settings.config.appearance.font_size = 11.0;
+    app.save_config();
+    assert_eq!(app.settings.config.appearance.font_size, 20.0);
+    assert!(app.notice.is_some());
+}
+
+#[test]
+fn a_broken_settings_file_is_never_written_over() {
+    let (mut app, _) = App::boot();
+    // Tests run without a folder; this one gets its own.
+    let folder = tempfile::tempdir().expect("dir");
+    let paths = term_config::Paths::at(folder.path());
+    app.paths = Some(paths.clone());
+    let broken =
+        "# mine\n[appearance]\nfont_size = \"big\"\n[profiles.web]\nkind = \"ssh\"\nhost = \"h\"\n";
+    term_config::write_private(&paths.config(), broken).expect("write");
+    app.reload();
+    app.settings.config.appearance.font_size = 15.0;
+    app.save_config();
+    assert_eq!(
+        std::fs::read_to_string(paths.config()).expect("read"),
+        broken
+    );
+    assert!(app.notice.is_some());
 }

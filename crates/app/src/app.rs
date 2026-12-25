@@ -10,9 +10,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use crate::press::button;
 use iced::futures::{SinkExt, StreamExt, channel::mpsc};
 use iced::widget::{
-    Canvas, Column, Row, button, center, container, mouse_area, pin, responsive, row, stack, text,
+    Canvas, Column, Row, center, container, mouse_area, pin, responsive, row, stack, text,
     text_editor,
 };
 use iced::{
@@ -122,7 +123,6 @@ fn strip_lead() -> f32 {
 /// Width of the servers sidebar.
 const SIDEBAR_W: f32 = 270.0;
 const UI_FONT: Font = Font::with_name("Source Sans 3");
-const MUTED: Color = Color::from_rgb(0.55, 0.57, 0.6);
 
 /// The program icon for the window and the task bar. A broken picture only means no icon.
 fn window_icon() -> Option<window::Icon> {
@@ -361,6 +361,10 @@ enum Msg {
     ConfirmPaste,
     CancelPaste,
     ConfirmClose,
+    /// Tab (`false`) or Enter (`true`) that nothing else took: for a question with two buttons.
+    DialogKey(bool),
+    /// Tab that no terminal and no field took: on to the next button, or back with Shift.
+    Walk(bool),
     CancelClose,
     // Tabs
     TabPress(usize),
@@ -623,6 +627,8 @@ struct McpSend {
     /// Where it would be typed, as the person knows it.
     place: String,
     reply: tokio::sync::oneshot::Sender<Result<String, String>>,
+    /// The terminal is on a server marked as production.
+    production: bool,
 }
 
 /// A close that waits for the answer to "Close this?".
@@ -781,6 +787,8 @@ struct CommandPalette {
     query: String,
     selected: usize,
     items: Vec<palette::Item>,
+    /// The shortcut of each command that has one, by command id, as people read it.
+    keys: std::collections::HashMap<String, String>,
 }
 
 /// The text being asked about and what the person writes about it.
@@ -886,6 +894,28 @@ fn shifted(bg: Color, amount: f32) -> Color {
 }
 
 /// A button without chrome: transparent, with a soft highlight on hover. Used in the tab strip.
+/// Where the settings are.
+#[cfg(not(test))]
+fn settings_folder() -> term_config::Result<Paths> {
+    Paths::default_location()
+}
+
+/// A test never touches the person's own folder: each gets one of its own, unless
+/// `TESSARUM_HOME` names another.
+#[cfg(test)]
+fn settings_folder() -> term_config::Result<Paths> {
+    if std::env::var_os("TESSARUM_HOME").is_some() {
+        return Paths::default_location();
+    }
+    thread_local! {
+        static HOME: Option<tempfile::TempDir> = tempfile::tempdir().ok();
+    }
+    HOME.with(|home| match home {
+        Some(dir) => Ok(Paths::at(dir.path())),
+        None => Paths::default_location(),
+    })
+}
+
 /// Whether the window should blur the desktop behind it. The toolkit takes this only when the
 /// window is created, so it is read from the settings file before the app starts.
 fn startup_blur() -> bool {
@@ -893,7 +923,7 @@ fn startup_blur() -> bool {
 }
 
 fn startup_config() -> Option<term_config::Config> {
-    Paths::default_location()
+    settings_folder()
         .ok()
         .map(|p| load(&p, None).settings.config)
 }
@@ -958,7 +988,7 @@ fn flat(fg: Color) -> impl Fn(&Theme, button::Status) -> button::Style {
                 fg
             },
             border: Border {
-                radius: 5.0.into(),
+                radius: 6.0.into(),
                 ..Border::default()
             },
             ..button::Style::default()
@@ -1043,6 +1073,11 @@ struct App {
     /// An extra window opened from another one: it does not restore, save or share the
     /// session, the global shortcut or the agent connection.
     secondary: bool,
+    /// Held by the first window to run: the one that keeps the open tabs.
+    #[allow(dead_code)] // Only kept: the lock goes when the file does.
+    lock: Option<std::fs::File>,
+    /// The settings file as last read, to tell when someone else has written it.
+    config_seen: Option<String>,
     registry: Registry,
     paths: Option<Paths>,
     settings: Settings,
@@ -1176,6 +1211,13 @@ struct App {
     server_agent: Option<server_agent::Run>,
     /// The window is not in front: what happens is said through the system.
     away: bool,
+    /// The pane whose program was last told it has the focus.
+    focus_told: Option<PaneId>,
+    /// In a question with two buttons, the keyboard is on the one that goes ahead.
+    picked: bool,
+    /// Where Tab was last pressed (settings shown, something over the window): elsewhere the
+    /// button it reached lets go of the keyboard.
+    walked: Option<(bool, bool)>,
     /// When each pane last had a notification, so that one cannot flood the screen.
     told: HashMap<PaneId, std::time::Instant>,
     /// What would have been shown, for the tests.
@@ -1228,6 +1270,21 @@ fn server_system(answer: &str) -> Option<String> {
     (!clean.trim().is_empty()).then(|| clean.trim().to_string())
 }
 
+/// The lock of the settings folder, or `None` while another program holds it.
+fn first_window(root: &std::path::Path) -> Option<std::fs::File> {
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join("instance.lock"))
+        .ok()?;
+    match file.try_lock() {
+        // A file system without locks: as before.
+        Ok(()) | Err(std::fs::TryLockError::Error(_)) => Some(file),
+        Err(std::fs::TryLockError::WouldBlock) => None,
+    }
+}
+
 /// Runs `work`, which blocks, away from the window.
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
@@ -1254,7 +1311,7 @@ impl App {
                 &[&e.to_string()],
             ));
         }
-        let paths = Paths::default_location()
+        let paths = settings_folder()
             .inspect_err(|e| tracing::warn!(%e, "no config directory; nothing will be saved"))
             .ok();
         if let Some(p) = &paths
@@ -1366,6 +1423,10 @@ impl App {
             progress: HashMap::new(),
             quake: crate::quake::Quake::new(),
             secondary: std::env::args().any(|a| a == "--window"),
+            lock: None,
+            config_seen: paths
+                .as_ref()
+                .and_then(|p| std::fs::read_to_string(p.config()).ok()),
             history: crate::history::History::default(),
             notice_seen: None,
             transfers: std::collections::HashSet::new(),
@@ -1393,6 +1454,9 @@ impl App {
             quick_form: None,
             server_agent: None,
             away: false,
+            focus_told: None,
+            picked: false,
+            walked: None,
             told: HashMap::new(),
             #[cfg(test)]
             said: Vec::new(),
@@ -1409,6 +1473,14 @@ impl App {
             problems: all_problems,
             notice,
         };
+        // A second program started by hand is a second window, not a second owner of the
+        // tabs: both would write them down, the last one winning.
+        if let Some(paths) = paths.as_ref().filter(|_| !app.secondary && !cfg!(test)) {
+            match first_window(paths.root()) {
+                Some(lock) => app.lock = Some(lock),
+                None => app.secondary = true,
+            }
+        }
         app.load_recent();
         app.load_history();
         app.load_plugins();
@@ -2286,10 +2358,7 @@ impl App {
         if !bytes.iter().any(|b| *b == b'\r' || *b == b'\n') {
             return false;
         }
-        let targets = match self.workspace.active_tab() {
-            Some(tab) if self.broadcast && tab.root.panes().contains(&pane) => tab.root.panes(),
-            _ => vec![pane],
-        };
+        let targets = self.targets(pane);
         let typed = String::from_utf8_lossy(bytes);
         let kube = self.kube_production(&targets, &typed);
         let found = targets
@@ -2367,6 +2436,87 @@ impl App {
                 &[&GROUP_PANES.to_string()],
             ));
         }
+    }
+
+    /// Puts text that a model wrote at the prompt, to be read and then run by the person.
+    /// Nothing of it runs on its own: control characters are dropped, and several lines go
+    /// in as one paste, or are asked about where the program there cannot take one.
+    fn type_at_prompt(&mut self, pane: PaneId, text: &str) {
+        let text = tidy_for_prompt(text);
+        if text.is_empty() {
+            return;
+        }
+        let targets = self.targets(pane);
+        let bracketed = targets.iter().all(|id| {
+            self.panes
+                .get(id)
+                .is_some_and(|p| p.snapshot.modes.bracketed_paste)
+        });
+        let several = text.contains('\n');
+        // On production a question too: the guard at Enter reads only the last of the lines.
+        if several && (!bracketed || targets.iter().any(|id| self.is_production(*id))) {
+            self.pending_paste = Some(PendingPaste {
+                pane,
+                text,
+                warnings: vec![Warning::MultipleLines],
+            });
+            return;
+        }
+        // Without a paste to wrap it in, a tab would ask the shell to complete.
+        let bytes = if bracketed {
+            paste_guard::encode(&text, true)
+        } else {
+            text.replace('\t', " ").into_bytes()
+        };
+        self.send(pane, &bytes);
+    }
+
+    /// The panes that what is typed in `pane` goes to.
+    fn targets(&self, pane: PaneId) -> Vec<PaneId> {
+        match self.workspace.active_tab() {
+            Some(tab) if self.broadcast && tab.root.panes().contains(&pane) => tab.root.panes(),
+            _ => vec![pane],
+        }
+    }
+
+    /// The question on top, as what its two buttons do: stand back, or go ahead.
+    fn question(&self) -> Option<(Msg, Msg)> {
+        // In the order they are drawn, the top one first.
+        if self.danger.is_some() {
+            Some((Msg::CancelDanger, Msg::ConfirmDanger))
+        } else if self.pending_mcp.is_some() {
+            Some((Msg::McpAnswer(false), Msg::McpAnswer(true)))
+        } else if self.pending_close.is_some() {
+            Some((Msg::CancelClose, Msg::ConfirmClose))
+        } else if self.pending_paste.is_some() {
+            Some((Msg::CancelPaste, Msg::ConfirmPaste))
+        } else {
+            None
+        }
+    }
+
+    /// Tells the programs that asked (vim, tmux) when their pane gains or loses the keyboard.
+    fn tell_focus(&mut self) {
+        let now = self.workspace.active_pane().filter(|id| {
+            !self.away
+                && !self.settings_active
+                && self
+                    .panes
+                    .get(id)
+                    .is_some_and(|p| p.snapshot.modes.focus_events)
+        });
+        if now == self.focus_told {
+            return;
+        }
+        for (pane, report) in [(self.focus_told, b"\x1b[O"), (now, b"\x1b[I")] {
+            if let Some(p) = pane.and_then(|id| self.panes.get(&id))
+                && p.snapshot.modes.focus_events
+                && let Err(e) = p.session.write(report)
+            {
+                tracing::warn!(%e, "cannot report the focus");
+            }
+        }
+        self.focus_told = now;
     }
 
     fn send(&mut self, pane: PaneId, bytes: &[u8]) {
@@ -2569,6 +2719,23 @@ impl App {
         });
         self.plugins = plugins;
         self.problems.extend(problems);
+    }
+
+    /// What the palette shows beside each command: the keys that run it.
+    fn shortcut_labels(&self) -> std::collections::HashMap<String, String> {
+        let mac = cfg!(target_os = "macos");
+        let defaults = settings_ui::default_shortcuts(mac);
+        Command::all()
+            .into_iter()
+            .filter_map(|(id, cmd)| {
+                let spec = match self.settings.config.keys.get(id) {
+                    Some(k) => Some(k.as_str())
+                        .filter(|k| !k.trim().is_empty() && !k.eq_ignore_ascii_case("none")),
+                    None => defaults.get(&cmd).map(String::as_str),
+                };
+                spec.map(|s| (id.to_string(), term_ui::keymap::pretty_spec(s, mac)))
+            })
+            .collect()
     }
 
     fn palette_items(&self) -> Vec<palette::Item> {
@@ -2986,7 +3153,10 @@ impl App {
                     match e {
                         term_plugin::Effect::SendText(t) => {
                             if let Some(pane) = self.workspace.active_pane() {
-                                self.send(pane, t.as_bytes());
+                                // A plugin's line is asked about on production like a typed one.
+                                if !self.held_back(pane, t.as_bytes()) {
+                                    self.send(pane, t.as_bytes());
+                                }
                             }
                         }
                         term_plugin::Effect::Notify(m) => {
@@ -3859,6 +4029,7 @@ impl App {
             Command::Changes => return self.toggle_changes(),
             Command::Palette => {
                 self.palette = Some(CommandPalette {
+                    keys: self.shortcut_labels(),
                     query: String::new(),
                     selected: 0,
                     items: self.palette_items(),
@@ -3873,6 +4044,7 @@ impl App {
                     self.notice = Some(crate::i18n::tr("No agent is running.").to_string());
                 } else {
                     self.palette = Some(CommandPalette {
+                        keys: self.shortcut_labels(),
                         query: String::new(),
                         selected: 0,
                         items,
@@ -3895,6 +4067,7 @@ impl App {
                         Some(crate::i18n::tr("No commands are remembered yet.").to_string());
                 } else {
                     self.palette = Some(CommandPalette {
+                        keys: self.shortcut_labels(),
                         query: String::new(),
                         selected: 0,
                         items,
@@ -4271,6 +4444,18 @@ mod find_all;
 
 #[path = "server_agent.rs"]
 mod server_agent;
+
+/// Text from a model as it may be put at a prompt: no control characters but line breaks and
+/// tabs, and no line break at its end.
+fn tidy_for_prompt(text: &str) -> String {
+    text.replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .chars()
+        .filter(|c| matches!(c, '\n' | '\t') || !c.is_control())
+        .collect::<String>()
+        .trim_end()
+        .to_string()
+}
 
 #[cfg(test)]
 #[path = "pictures.rs"]

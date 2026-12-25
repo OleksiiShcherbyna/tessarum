@@ -2,8 +2,9 @@
 //! accent and corner choices to compare. It is the place to look at a change before it reaches the
 //! real screens, and the page golden screenshots are taken from.
 
+use crate::press::button;
 use iced::widget::{
-    Column, Row, button, column, container, pick_list, row, scrollable, text, text_input, toggler,
+    Column, Row, column, container, pick_list, row, scrollable, text, text_input, toggler,
 };
 use iced::{Background, Border, Color, Element, Fill, Theme};
 
@@ -244,7 +245,7 @@ fn view<'a>(g: &'a Gallery) -> Element<'a, Msg> {
                     |_| Msg::Noop
                 ),
             ]
-            .spacing(10)
+            .spacing(8)
             .into()
         ),
         heading("Type"),
@@ -264,7 +265,7 @@ fn view<'a>(g: &'a Gallery) -> Element<'a, Msg> {
             .into()
         ),
     ]
-    .spacing(14)
+    .spacing(12)
     .padding(24)
     .max_width(820);
 

@@ -10,6 +10,7 @@ description = "SFTP file transfer for Tessarum"
 workspace = true
 
 [dependencies]
+tracing.workspace = true
 term-api.workspace = true
 russh-sftp = "4"
 thiserror.workspace = true

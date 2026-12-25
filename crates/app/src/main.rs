@@ -29,6 +29,7 @@ mod palette;
 mod password_manager;
 mod persist;
 mod ports_panel;
+mod press;
 mod profile_form;
 mod quake;
 mod quick;
@@ -69,6 +70,47 @@ fn let_ctrl_c_through() {
     unsafe { SetConsoleCtrlHandler(None, 0) };
 }
 
+fn now_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Where the log is: beside the settings, so that "why did it not work" has an answer even
+/// for an app started from the desktop. One older file is kept.
+fn log_file() -> Option<std::fs::File> {
+    let root = term_config::Paths::default_location()
+        .ok()?
+        .root()
+        .to_path_buf();
+    std::fs::create_dir_all(&root).ok()?;
+    let path = root.join("tessarum.log");
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1024 * 1024) {
+        let _ = std::fs::rename(&path, root.join("tessarum.log.old"));
+    }
+    let mut open = std::fs::OpenOptions::new();
+    open.create(true).append(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    open.open(path).ok()
+}
+
+/// Warnings and errors to the terminal and to the log file; `RUST_LOG` asks for more.
+fn start_log() {
+    use tracing_subscriber::fmt::writer::MakeWriterExt;
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn"));
+    let log = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_ansi(false);
+    match log_file() {
+        Some(file) => log
+            .with_writer(std::io::stderr.and(std::sync::Mutex::new(file)))
+            .init(),
+        None => log.with_writer(std::io::stderr).init(),
+    }
+}
+
 fn main() -> iced::Result {
     #[cfg(windows)]
     let_ctrl_c_through();
@@ -76,9 +118,7 @@ fn main() -> iced::Result {
     if std::env::args().len() > 1 {
         use_parent_console();
     }
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
-        .init();
+    start_log();
     if std::env::args().any(|a| a == "--version" || a == "-V") {
         println!("Tessarum {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
@@ -136,6 +176,16 @@ fn import(path: Option<&str>) -> i32 {
         let imported = term_config::import_file(path, &bytes).map_err(|e| e.to_string())?;
         let paths = term_config::Paths::default_location().map_err(|e| e.to_string())?;
         let loaded = term_config::load(&paths, None);
+        let names: Vec<&str> = loaded
+            .settings
+            .schemes
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect();
+        if let Some(why) = term_config::unreadable(&paths, &names) {
+            return Err(format!("fix the settings file first: {why}"));
+        }
+        term_config::backup(&paths.config(), now_seconds(), 20).map_err(|e| e.to_string())?;
         let mut config = loaded.settings.config.clone();
         let (profiles, keys) = imported.merge_into(&mut config);
         let toml = config.to_toml().map_err(|e| e.to_string())?;

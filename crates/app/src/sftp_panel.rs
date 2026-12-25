@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use iced::widget::{Column, Row, button, container, row, text, text_input};
+use crate::press::button;
+use iced::widget::{Column, Row, container, row, text, text_input};
 use iced::{Background, Border, Color, Element, Fill, Length, Theme};
 use term_sftp::{Entry, Progress, SftpClient, human_size};
 
@@ -276,7 +277,7 @@ pub fn toast<'a, M: 'a>(card: &Card<'a>, fg: Color) -> Element<'a, M> {
             text(label).size(13).width(Fill),
             text(shown).size(13).color(colour),
         ]
-        .spacing(10)
+        .spacing(8)
         .align_y(iced::Center),
     );
     if !detail.is_empty() {
@@ -433,7 +434,7 @@ fn action<'a>(i: Icon, label: &'static str, words: bool, fg: Color, msg: Msg) ->
             .then(|| Background::Color(Color { a: 0.12, ..fg })),
         text_color: Color { a: 0.85, ..fg },
         border: Border {
-            radius: 5.0.into(),
+            radius: 6.0.into(),
             ..Border::default()
         },
         ..button::Style::default()
@@ -554,7 +555,7 @@ pub fn view<'a>(
                     .color(muted(fg))
                     .width(90)
                 }))
-                .spacing(10)
+                .spacing(8)
                 .align_y(iced::Center);
                 let open = button(label)
                     .width(Fill)
@@ -645,7 +646,7 @@ pub fn view<'a>(
     let status_line: Element<'a, Msg> = match (&panel.transfer, &panel.message) {
         (Some(t), _) => {
             let running = text(format!("{} {}%", t.label, percent(&t.progress))).size(12);
-            let mut line = row![running].spacing(10).align_y(iced::Center);
+            let mut line = row![running].spacing(8).align_y(iced::Center);
             if !panel.queue.is_empty() {
                 let count = panel.queue.len().to_string();
                 line = line

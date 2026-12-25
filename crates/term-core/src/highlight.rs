@@ -202,6 +202,7 @@ mod tests {
             cols: cells.len(),
             rows: 1,
             cells,
+            marks: Vec::new(),
             cursor: None,
             display_offset: 0,
             history: 0,

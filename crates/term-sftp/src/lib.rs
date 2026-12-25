@@ -322,6 +322,22 @@ impl SftpClient {
                 let mut remote_tail = vec![0u8; local_tail.len()];
                 resume =
                     src.read_exact(&mut remote_tail).await.is_ok() && remote_tail == local_tail;
+                // A file rewritten since may still end the same way: its start tells.
+                if resume {
+                    let n = RESUME_CHECK.min(have as usize);
+                    let (mut ours, mut theirs) = (vec![0u8; n], vec![0u8; n]);
+                    part.seek(std::io::SeekFrom::Start(0))
+                        .await
+                        .map_err(local_err)?;
+                    part.read_exact(&mut ours).await.map_err(local_err)?;
+                    src.seek(std::io::SeekFrom::Start(0))
+                        .await
+                        .map_err(remote)?;
+                    resume = src.read_exact(&mut theirs).await.is_ok() && ours == theirs;
+                    src.seek(std::io::SeekFrom::Start(have))
+                        .await
+                        .map_err(remote)?;
+                }
             }
             let mut dst = if resume {
                 moved = have;
@@ -398,6 +414,18 @@ impl SftpClient {
                     src.read_exact(&mut local_tail).await.map_err(local_err)?;
                     resume = remote_tail == local_tail;
                 }
+                if resume {
+                    let n = RESUME_CHECK.min(have as usize);
+                    let (mut ours, mut theirs) = (vec![0u8; n], vec![0u8; n]);
+                    src.seek(std::io::SeekFrom::Start(0))
+                        .await
+                        .map_err(local_err)?;
+                    src.read_exact(&mut ours).await.map_err(local_err)?;
+                    resume = match self.session.open(part.as_str()).await {
+                        Ok(mut r) => r.read_exact(&mut theirs).await.is_ok() && ours == theirs,
+                        Err(_) => false,
+                    };
+                }
             }
             let mut dst = if resume {
                 let mut f = self
@@ -428,19 +456,73 @@ impl SftpClient {
                 progress.moved(moved);
             }
             dst.shutdown().await.map_err(remote)?;
-            // A rename onto an existing file fails on many servers: clear the way first.
-            if self.session.metadata(remote_path).await.is_ok() {
-                self.session
-                    .remove_file(remote_path)
-                    .await
-                    .map_err(remote)?;
-            }
-            self.session
-                .rename(part.as_str(), remote_path)
-                .await
-                .map_err(remote)?;
+            self.put_in_place(&part, remote_path).await?;
             Ok(moved)
         })
+    }
+
+    /// Gives the finished `part` the name `remote_path`. What stands there is never gone before
+    /// the new file is in: a link stays a link, and the permissions stay as they were.
+    async fn put_in_place(&self, part: &str, remote_path: &str) -> Result<()> {
+        let mut target = remote_path.to_string();
+        if self
+            .session
+            .symlink_metadata(remote_path)
+            .await
+            .is_ok_and(|m| m.is_symlink())
+        {
+            // The file the link leads to is the one to replace.
+            let real = self
+                .session
+                .canonicalize(remote_path)
+                .await
+                .map_err(remote)?;
+            target = real.to_string();
+        }
+        let old = self.session.metadata(target.as_str()).await.ok();
+        if let Some(mode) = old.as_ref().and_then(|m| m.permissions) {
+            let attributes = FileAttributes {
+                permissions: Some(mode & 0o7777),
+                ..FileAttributes::empty()
+            };
+            // Some servers keep no permissions; the file is still worth having.
+            if let Err(e) = self.session.set_metadata(part, attributes).await {
+                tracing::debug!(%e, "cannot keep the permissions");
+            }
+        }
+        // In one step where the server can (OpenSSH).
+        if self
+            .session
+            .posix_rename(part, target.as_str())
+            .await
+            .map_err(remote)?
+        {
+            return Ok(());
+        }
+        if old.is_none() {
+            return self
+                .session
+                .rename(part, target.as_str())
+                .await
+                .map_err(remote);
+        }
+        // Elsewhere a rename onto a file fails: the old one steps aside and comes back if the
+        // new one cannot take its place.
+        let aside = format!("{target}.tessarum-old");
+        self.session
+            .rename(target.as_str(), aside.as_str())
+            .await
+            .map_err(remote)?;
+        if let Err(e) = self.session.rename(part, target.as_str()).await {
+            if let Err(back) = self.session.rename(aside.as_str(), target.as_str()).await {
+                tracing::warn!(%back, %aside, "the old file is left under this name");
+            }
+            return Err(remote(e));
+        }
+        if let Err(e) = self.session.remove_file(aside.as_str()).await {
+            tracing::warn!(%e, %aside, "cannot remove the old copy");
+        }
+        Ok(())
     }
 
     /// Copies a remote folder, with everything in it, to `local` (which is made). Returns the

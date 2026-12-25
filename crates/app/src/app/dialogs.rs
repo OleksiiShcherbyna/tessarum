@@ -62,7 +62,7 @@ pub(super) fn detail_box(d: &AiDetail, width: f32) -> Element<'_, Msg> {
     let actions = row![
         text(crate::i18n::tr("Shift+Enter: new line"))
             .size(11)
-            .color(MUTED)
+            .style(crate::kit::muted)
             .width(Fill),
         crate::segments::segmented(vec![
             (
@@ -115,7 +115,7 @@ pub(super) fn zsend_bar(typed: &str) -> Element<'_, Msg> {
 pub(super) fn ask_bar(a: &AskAi) -> Element<'_, Msg> {
     top_box(
         row![
-            icon(Icon::Agent, 13.0).color(MUTED),
+            icon(Icon::Agent, 13.0).style(crate::kit::muted),
             crate::kit::text_input(
                 crate::i18n::tr(if a.busy {
                     "Asking…"
@@ -162,6 +162,25 @@ pub(super) fn palette_rows(window: Size) -> usize {
     (((window.height - TAB_BAR - 120.0) / 32.0).max(0.0) as usize).clamp(4, 12)
 }
 
+/// What stands to the right of a line in the palette: its keys, or what tells it from its
+/// neighbours. Never the name the program knows it by.
+fn beside<'a>(p: &'a CommandPalette, item: &'a palette::Item) -> &'a str {
+    match &item.action {
+        palette::Action::Builtin(_) => p.keys.get(&item.hint).map_or("", String::as_str),
+        palette::Action::Profile(_)
+        | palette::Action::GoTo(_)
+        | palette::Action::Recall(_)
+        | palette::Action::Plugin { .. } => {
+            if item.hint.starts_with("agent.") {
+                ""
+            } else {
+                &item.hint
+            }
+        }
+        _ => "",
+    }
+}
+
 pub(super) fn palette_view(p: &CommandPalette, window: Size) -> Element<'_, Msg> {
     let shown = palette::filter(&p.items, &p.query);
     let mut list = Column::new().spacing(1);
@@ -175,7 +194,7 @@ pub(super) fn palette_view(p: &CommandPalette, window: Size) -> Element<'_, Msg>
             button(
                 row![
                     text(item.title.as_str()).size(14).width(Fill),
-                    text(item.hint.as_str()).size(11).color(MUTED),
+                    text(beside(p, item)).size(12).style(crate::kit::muted),
                 ]
                 .spacing(12)
                 .align_y(iced::Center),
@@ -193,7 +212,7 @@ pub(super) fn palette_view(p: &CommandPalette, window: Size) -> Element<'_, Msg>
                     ),
                     text_color,
                     border: Border {
-                        radius: 5.0.into(),
+                        radius: 6.0.into(),
                         ..Border::default()
                     },
                     ..button::Style::default()
@@ -206,7 +225,7 @@ pub(super) fn palette_view(p: &CommandPalette, window: Size) -> Element<'_, Msg>
         list = list.push(
             text(crate::i18n::tr("Nothing matches"))
                 .size(13)
-                .color(MUTED),
+                .style(crate::kit::muted),
         );
     }
     let panel = container(
@@ -275,7 +294,7 @@ pub(super) fn unlock_dialog(u: &Unlock) -> Element<'_, Msg> {
                 .style(crate::kit::primary)
                 .on_press(Msg::UnlockSubmit),
         ]
-        .spacing(10),
+        .spacing(8),
     );
     modal(col, 460.0)
 }
@@ -296,7 +315,7 @@ pub(super) fn preview<'a>(shown: String, window: Size, taken: f32) -> Element<'a
     .into()
 }
 
-pub(super) fn paste_dialog(p: &PendingPaste, window: Size) -> Element<'_, Msg> {
+pub(super) fn paste_dialog(p: &PendingPaste, window: Size, picked: bool) -> Element<'_, Msg> {
     let reasons: Vec<&str> = p
         .warnings
         .iter()
@@ -315,39 +334,63 @@ pub(super) fn paste_dialog(p: &PendingPaste, window: Size) -> Element<'_, Msg> {
             preview(visible(&p.text), window, 260.0),
             row![
                 button(text(crate::i18n::tr("Cancel")))
-                    .style(crate::kit::secondary)
+                    .style(crate::kit::ringed(crate::kit::secondary, !picked))
                     .on_press(Msg::CancelPaste),
                 button(text(crate::i18n::tr("Paste anyway")))
                     .on_press(Msg::ConfirmPaste)
-                    .style(crate::kit::danger),
+                    .style(crate::kit::ringed(crate::kit::danger, picked)),
             ]
-            .spacing(10),
+            .spacing(8),
         ]
         .spacing(12),
         720.0,
     )
 }
 
-pub(super) fn mcp_dialog(m: &McpSend, window: Size) -> Element<'_, Msg> {
+pub(super) fn mcp_dialog(m: &McpSend, window: Size, picked: bool) -> Element<'_, Msg> {
     let (question, yes) = if m.run {
         ("An agent wants to run a command.", "Run it")
     } else {
         ("An agent wants to type into a terminal.", "Type it")
     };
+    let mut warnings = Vec::new();
+    if m.production {
+        warnings.push(crate::i18n::tr("This is a production server."));
+    }
+    if m.run && crate::guard::dangerous(&m.text) {
+        warnings.push(crate::i18n::tr(
+            "The command deletes, stops or restarts something.",
+        ));
+    }
+    if !m.run && m.text.contains(['\n', '\r']) {
+        warnings.push(crate::i18n::tr(
+            "The text ends a line: what is on it will run.",
+        ));
+    }
+    let warnings = column(warnings.into_iter().map(|w| {
+        text(w)
+            .size(13)
+            .style(|t: &iced::Theme| iced::widget::text::Style {
+                color: Some(crate::kit::tk(t).danger),
+            })
+            .into()
+    }))
+    .spacing(4);
     modal(
         column![
             text(crate::i18n::tr(question)).size(18),
             text(visible(&m.place)).size(13),
+            warnings,
             preview(visible(&m.text), window, 190.0),
             row![
                 button(text(crate::i18n::tr("Decline")))
-                    .style(crate::kit::secondary)
+                    .style(crate::kit::ringed(crate::kit::secondary, !picked))
                     .on_press(Msg::McpAnswer(false)),
                 button(text(crate::i18n::tr(yes)))
-                    .style(crate::kit::danger)
+                    .style(crate::kit::ringed(crate::kit::danger, picked))
                     .on_press(Msg::McpAnswer(true)),
             ]
-            .spacing(10),
+            .spacing(8),
         ]
         .spacing(12),
         560.0,
@@ -414,7 +457,7 @@ pub(super) fn cursor_line(snapshot: &Snapshot) -> String {
     line.trim_end().to_string()
 }
 
-pub(super) fn danger_dialog(d: &Danger) -> Element<'_, Msg> {
+pub(super) fn danger_dialog(d: &Danger, picked: bool) -> Element<'_, Msg> {
     modal(
         column![
             text(crate::i18n::trf("Run this on {}?", &[&d.server])).size(18),
@@ -429,13 +472,13 @@ pub(super) fn danger_dialog(d: &Danger) -> Element<'_, Msg> {
             .size(13),
             row![
                 button(text(crate::i18n::tr("Cancel")))
-                    .style(crate::kit::secondary)
+                    .style(crate::kit::ringed(crate::kit::secondary, !picked))
                     .on_press(Msg::CancelDanger),
                 button(text(crate::i18n::tr("Run it")))
-                    .style(crate::kit::danger)
+                    .style(crate::kit::ringed(crate::kit::danger, picked))
                     .on_press(Msg::ConfirmDanger),
             ]
-            .spacing(10),
+            .spacing(8),
         ]
         .spacing(12),
         520.0,
@@ -525,7 +568,7 @@ pub(super) fn quick_dialog(f: &QuickForm) -> Element<'_, Msg> {
     for (i, (name, value)) in f.names.iter().zip(&f.values).enumerate() {
         fields = fields.push(
             column![
-                text(name.clone()).size(12).color(MUTED),
+                text(name.clone()).size(12).style(crate::kit::muted),
                 crate::kit::text_input(name, value)
                     .id(blank_id(i))
                     .on_input(move |v| Msg::QuickValue(i, v))
@@ -552,14 +595,14 @@ pub(super) fn quick_dialog(f: &QuickForm) -> Element<'_, Msg> {
                     .style(crate::kit::primary)
                     .on_press_maybe(f.ready().then_some(Msg::QuickSubmit)),
             ]
-            .spacing(10),
+            .spacing(8),
         ]
         .spacing(12),
         520.0,
     )
 }
 
-pub(super) fn close_dialog(c: &Closing) -> Element<'_, Msg> {
+pub(super) fn close_dialog(c: &Closing, picked: bool) -> Element<'_, Msg> {
     let mut many = false;
     let what = match c {
         Closing::Pane(_) => crate::i18n::tr("Close this pane?").to_string(),
@@ -580,13 +623,13 @@ pub(super) fn close_dialog(c: &Closing) -> Element<'_, Msg> {
             .size(13),
             row![
                 button(text(crate::i18n::tr("Cancel")))
-                    .style(crate::kit::secondary)
+                    .style(crate::kit::ringed(crate::kit::secondary, !picked))
                     .on_press(Msg::CancelClose),
                 button(text(crate::i18n::tr("Close")))
-                    .style(crate::kit::danger)
+                    .style(crate::kit::ringed(crate::kit::danger, picked))
                     .on_press(Msg::ConfirmClose),
             ]
-            .spacing(10),
+            .spacing(8),
         ]
         .spacing(12),
         440.0,

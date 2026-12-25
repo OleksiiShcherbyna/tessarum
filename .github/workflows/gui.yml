@@ -18,8 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # An Intel Mac: Apple silicon machines are often not to be had, and the job then fails.
-        os: [ubuntu-24.04, macos-15-intel, windows-latest]
+        os: [ubuntu-24.04, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:

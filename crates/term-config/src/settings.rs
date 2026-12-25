@@ -226,9 +226,11 @@ pub struct Loaded {
 
 /// The hosts of `~/.ssh/config`, if there is one. Not part of [`load`]: the window asks for them.
 pub fn read_ssh_hosts() -> BTreeMap<String, Profile> {
-    dirs::home_dir()
-        .and_then(|h| std::fs::read_to_string(h.join(".ssh").join("config")).ok())
-        .map(|t| crate::ssh_config::parse(&t))
+    let Some(ssh) = dirs::home_dir().map(|h| h.join(".ssh")) else {
+        return BTreeMap::new();
+    };
+    std::fs::read_to_string(ssh.join("config"))
+        .map(|t| crate::ssh_config::parse_in(&t, Some(&ssh)))
         .unwrap_or_default()
 }
 
@@ -282,10 +284,16 @@ pub fn load(paths: &Paths, previous: Option<&Settings>) -> Loaded {
     let names: Vec<&str> = schemes.iter().map(|s| s.name.as_str()).collect();
     let fallback = || previous.map(|s| s.config.clone()).unwrap_or_default();
     let config = match read_private(&paths.config()) {
-        Ok(Some(text)) => Config::parse(&text, "config.toml", &names).unwrap_or_else(|e| {
-            problems.push(e.to_string());
-            fallback()
-        }),
+        Ok(Some(text)) => match Config::parse_lenient(&text, "config.toml", &names) {
+            Ok((config, unknown)) => {
+                problems.extend(unknown);
+                config
+            }
+            Err(e) => {
+                problems.push(e.to_string());
+                fallback()
+            }
+        },
         Ok(None) => {
             if let Err(e) = write_private(&paths.config(), DEFAULT_CONFIG) {
                 tracing::debug!(%e, "could not write the default config");
@@ -310,6 +318,18 @@ pub fn load(paths: &Paths, previous: Option<&Settings>) -> Loaded {
     settings.refresh_agents();
     settings.refresh_shells();
     Loaded { settings, problems }
+}
+
+/// Why the settings file must not be written over: it is there and could not be read, so
+/// what is in memory is not what the person has in it.
+pub fn unreadable(paths: &Paths, known_schemes: &[&str]) -> Option<String> {
+    match read_private(&paths.config()) {
+        Ok(Some(text)) => Config::parse_lenient(&text, "config.toml", known_schemes)
+            .err()
+            .map(|e| e.to_string()),
+        Ok(None) => None,
+        Err(e) => Some(e.to_string()),
+    }
 }
 
 /// Keeps a file watcher alive; dropping it stops watching.

@@ -19,11 +19,35 @@ pub fn delta(line: &str) -> Option<String> {
     text.filter(|t| !t.is_empty()).map(str::to_string)
 }
 
-/// Why Claude Code's last line says there is no answer.
+/// Why a line says there is no answer, or no more of it: Claude Code's last line, or an
+/// error event of an API.
 pub fn failure(line: &str) -> Option<String> {
-    let json: serde_json::Value = serde_json::from_str(line.trim()).ok()?;
-    (json["type"] == "result" && json["is_error"] == true)
-        .then(|| json["result"].as_str().unwrap_or_default().to_string())
+    let line = line.strip_prefix("data:").unwrap_or(line).trim();
+    let json: serde_json::Value = serde_json::from_str(line).ok()?;
+    if json["type"] == "result" && json["is_error"] == true {
+        return Some(json["result"].as_str().unwrap_or_default().to_string());
+    }
+    // Claude Code's other lines may carry a passing error of their own: not these.
+    if !(json["type"].is_null() || json["type"] == "error") {
+        return None;
+    }
+    let error = json.get("error").filter(|e| !e.is_null())?;
+    let why = error["message"].as_str().or_else(|| error.as_str());
+    Some(format!(
+        "the provider reports: {}",
+        why.unwrap_or("an error")
+    ))
+}
+
+/// Whether this line of an API's stream says that the answer is complete.
+pub fn ended(line: &str) -> bool {
+    let line = line.strip_prefix("data:").unwrap_or(line).trim();
+    if line == "[DONE]" {
+        return true;
+    }
+    serde_json::from_str::<serde_json::Value>(line).is_ok_and(|json| {
+        json["type"] == "message_stop" || json["choices"][0]["finish_reason"].is_string()
+    })
 }
 
 /// The bytes of an HTTP response as they come: the head once, then the body without the chunk

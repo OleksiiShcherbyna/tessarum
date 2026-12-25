@@ -3,10 +3,11 @@
 //!
 //! Understood: `Host` (plain names; patterns with `*`, `?` or `!` are not hosts), `HostName`,
 //! `User`, `Port`, `IdentityFile` and `ProxyJump` (one hop). Values from a `Host *` block fill in
-//! what a host does not say. `Match` blocks, `Include` and everything else are ignored. A host
+//! what a host does not say. `Include` is followed. `Match` blocks and everything else are ignored. A host
 //! that needs more than one jump is left out rather than imported wrongly.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use crate::Profile;
 
@@ -71,10 +72,51 @@ fn is_pattern(name: &str) -> bool {
     name.contains(['*', '?', '!'])
 }
 
-/// Profiles for every plain host in the config text, by name.
-pub fn parse(text: &str) -> BTreeMap<String, Profile> {
-    let mut blocks: Vec<(Vec<String>, Options)> = Vec::new();
-    let mut current: Option<usize> = None;
+/// The files an `Include` names: from `~/.ssh` unless the path says otherwise, with `*` in
+/// the file name.
+fn included(value: &str, ssh: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for word in value.split_whitespace() {
+        let word = word.trim_matches('"');
+        let path = match (word.strip_prefix("~/"), ssh.parent()) {
+            (Some(rest), Some(home)) => home.join(rest),
+            _ => ssh.join(word),
+        };
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if !name.contains('*') {
+            out.push(path);
+            continue;
+        }
+        let (before, after) = name.split_once('*').unwrap_or((name, ""));
+        let folder = path.parent().unwrap_or(ssh);
+        let mut found: Vec<PathBuf> = std::fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                    !n.starts_with('.')
+                        && n.len() >= before.len() + after.len()
+                        && n.starts_with(before)
+                        && n.ends_with(after)
+                })
+            })
+            .collect();
+        found.sort();
+        out.extend(found);
+    }
+    out
+}
+
+/// Reads the blocks of `text`, following `Include` where `ssh` says which folder to start from.
+fn read_blocks(
+    text: &str,
+    ssh: Option<&Path>,
+    depth: u8,
+    blocks: &mut Vec<(Vec<String>, Options)>,
+    current: &mut Option<usize>,
+) {
     for line in text.lines() {
         let Some((key, value)) = split(line) else {
             continue;
@@ -85,17 +127,38 @@ pub fn parse(text: &str) -> BTreeMap<String, Profile> {
                     value.split_whitespace().map(str::to_string).collect(),
                     Options::default(),
                 ));
-                current = Some(blocks.len() - 1);
+                *current = Some(blocks.len() - 1);
             }
             // The options of a Match block are not for any host we list.
-            "match" => current = None,
+            "match" => *current = None,
+            // A file that includes itself would never end.
+            "include" if depth < 8 => {
+                for file in ssh.map(|ssh| included(&value, ssh)).unwrap_or_default() {
+                    if let Ok(text) = std::fs::read_to_string(file) {
+                        // What follows the line belongs to the block it was in.
+                        let mut inside = *current;
+                        read_blocks(&text, ssh, depth + 1, blocks, &mut inside);
+                    }
+                }
+            }
             _ => {
-                if let Some(i) = current {
+                if let Some(i) = *current {
                     blocks[i].1.set(&key, &value);
                 }
             }
         }
     }
+}
+
+/// Profiles for every plain host in the config text, by name.
+pub fn parse(text: &str) -> BTreeMap<String, Profile> {
+    parse_in(text, None)
+}
+
+/// Like [`parse`], following `Include` lines from the folder `ssh` (`~/.ssh`).
+pub fn parse_in(text: &str, ssh: Option<&Path>) -> BTreeMap<String, Profile> {
+    let mut blocks: Vec<(Vec<String>, Options)> = Vec::new();
+    read_blocks(text, ssh, 0, &mut blocks, &mut None);
     // What `Host *` says applies to everyone as a default.
     let mut defaults = Options::default();
     for (names, o) in &blocks {
@@ -191,6 +254,26 @@ Host *
     IdentityFile ~/.ssh/id_default
     ServerAliveInterval 30
 "#;
+
+    #[test]
+    fn included_files_are_read_and_the_block_goes_on_after_them() {
+        let dir = tempfile::tempdir().expect("dir");
+        std::fs::create_dir(dir.path().join("conf.d")).expect("folder");
+        std::fs::write(
+            dir.path().join("conf.d/work.conf"),
+            "Host work\n  HostName work.example\nInclude conf.d/*.conf\n",
+        )
+        .expect("write");
+        let p = parse_in(
+            "Host home\n  Include conf.d/*.conf\n  User me\n",
+            Some(dir.path()),
+        );
+        assert_eq!(
+            p["work (.ssh/config)"].host.as_deref(),
+            Some("work.example")
+        );
+        assert_eq!(p["home (.ssh/config)"].user.as_deref(), Some("me"));
+    }
 
     #[test]
     fn hosts_become_profiles_with_their_options() {

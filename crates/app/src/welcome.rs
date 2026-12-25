@@ -1,6 +1,7 @@
 //! The card shown the first time Tessarum is opened: servers, colours and AI in one place.
 
-use iced::widget::{button, column, row, text};
+use crate::press::button;
+use iced::widget::{column, row, text};
 use iced::{Element, Fill};
 
 use crate::i18n::{tr, trf};

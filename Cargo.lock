@@ -5530,6 +5530,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_ignored"
+version = "0.1.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "115dffd5f3853e06e746965a20dcbae6ee747ae30b543d91b0e089668bb07798"
+dependencies = [
+ "serde",
+ "serde_core",
+]
+
+[[package]]
 name = "serde_json"
 version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6165,6 +6175,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde-saphyr",
+ "serde_ignored",
  "serde_json",
  "sha1",
  "tempfile",
@@ -6230,7 +6241,6 @@ dependencies = [
  "term-api",
  "term-ssh",
  "toml",
- "zeroize",
 ]
 
 [[package]]
@@ -6264,6 +6274,7 @@ dependencies = [
  "term-api",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -6285,7 +6296,6 @@ dependencies = [
  "tempfile",
  "term-api",
  "term-sftp",
- "thiserror 2.0.21",
  "tokio",
  "toml",
  "zeroize",
@@ -6328,9 +6338,7 @@ dependencies = [
  "iced",
  "serde",
  "term-core",
- "thiserror 2.0.21",
  "toml",
- "tracing",
 ]
 
 [[package]]
@@ -6389,6 +6397,7 @@ dependencies = [
  "dirs",
  "global-hotkey",
  "iced",
+ "iced_runtime",
  "iced_test",
  "objc2 0.5.3",
  "objc2-app-kit 0.2.2",
@@ -6417,7 +6426,6 @@ dependencies = [
  "term-ui",
  "term-update",
  "term-vault",
- "thiserror 2.0.21",
  "tokio",
  "toml",
  "tracing",

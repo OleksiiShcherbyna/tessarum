@@ -7,6 +7,21 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+/// A pattern written here, which `every_rule_compiles` builds.
+trait Static {
+    fn expect_static(self) -> Regex;
+}
+
+impl Static for Result<Regex, regex::Error> {
+    fn expect_static(self) -> Regex {
+        // A pattern that does not build must not let secrets through in silence.
+        match self {
+            Ok(r) => r,
+            Err(e) => panic!("a fixed pattern does not build: {e}"),
+        }
+    }
+}
+
 /// What stands where a secret was.
 const HIDDEN: &str = "[hidden]";
 
@@ -24,11 +39,51 @@ static RULES: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
         ),
         // Tokens that are recognised by how they begin.
         (
-            r"\b(?:sk-[A-Za-z0-9_\-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_\-]{16,}|xox[abprs]-[A-Za-z0-9\-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_\-]{30,}|eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,})",
+            r"\b(?:sk-[A-Za-z0-9_\-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_\-]{16,}|xox[abprs]-[A-Za-z0-9\-]{10,}|A[KS]IA[0-9A-Z]{16}|[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|npm_[A-Za-z0-9]{30,}|AIza[0-9A-Za-z_\-]{30,}|eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,})",
             "[hidden]",
         ),
-        // The password in `scheme://user:password@host`.
-        (r"(?P<k>://[^/\s:@]*:)[^/\s@]+@", "${k}[hidden]@"),
+        // The password in `scheme://user:password@host`, with a slash in it or without. Not
+        // `host:8080/a@b`, where what stands before the slash is a port.
+        (
+            r"(?P<k>://[^/\s:@]*:)(?:[^/\s@]+|[^\s@/]*[^0-9\s@/][^\s@]*)@",
+            "${k}[hidden]@",
+        ),
+        // Cookies, and `Authorization:` whatever the scheme is called.
+        (
+            r#"(?i)(?P<k>\b(?:set-)?cookie:[ \t]*)[^\r\n'"]+"#,
+            "${k}[hidden]",
+        ),
+        (
+            r#"(?i)(?P<k>\bauthorization["']?[ \t]*[:=][ \t]*["']?(?:(?:token|apikey|key)[ \t]+)?)[A-Za-z0-9._~+/=\-]{12,}"#,
+            "${k}[hidden]",
+        ),
+        // Programs that take `user:password` or a password after an option.
+        (
+            r#"(?P<k>\bcurl\b[^\n|;&]*?[ \t](?:-u|--user)[ \t]*["']?[^:\s"']+:)[^\s"']+"#,
+            "${k}[hidden]",
+        ),
+        (
+            r"(?P<k>\bredis-cli\b[^\n|;&]*?[ \t]-a[ \t]+)\S+",
+            "${k}[hidden]",
+        ),
+        (
+            r"(?P<k>hooks\.slack\.com/services/)[A-Za-z0-9/_\-]{20,}",
+            "${k}[hidden]",
+        ),
+        // A YAML block under a secret name, and the values of a Kubernetes Secret.
+        (
+            r"(?im)^(?P<k>[ \t]*[A-Za-z0-9_\-]*(?:password|secret|token|private[_\-]?key)[A-Za-z0-9_\-]*:[ \t]*[|>][-+0-9]*[ \t]*\r?\n)(?:[ \t]+\S.*(?:\r?\n|\z))+",
+            "${k}  [hidden]\n",
+        ),
+        (
+            r"(?m)^(?P<k>[ \t]*data:[ \t]*\r?\n)(?:[ \t]+[\w.\-]+:[ \t]*[A-Za-z0-9+/]{8,}={0,2}[ \t]*(?:\r?\n|\z))+",
+            "${k}  [hidden]\n",
+        ),
+        // The same inside a string of a string: `\"password\":\"…\"`.
+        (
+            r#"(?i)(?P<k>(?:password|passwd|secret|token|api[_\-]?key)[A-Za-z0-9_\-]*\\"[ \t]*:[ \t]*\\")[^"\\\n]+"#,
+            "${k}[hidden]",
+        ),
         // `Authorization: Bearer …`.
         (
             r"(?i)(?P<k>\b(?:bearer|basic)\s+)[A-Za-z0-9._~+/=\-]{12,}",
@@ -36,7 +91,7 @@ static RULES: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
         ),
         // `PASSWORD=…`, `"api_key": "…"`, `token: …`.
         (
-            r#"(?i)(?P<k>[A-Za-z0-9_\-]*(?:password|passwd|passphrase|secret|token|api[_\-]?key|access[_\-]?key|private[_\-]?key)[A-Za-z0-9_\-]*["']?[ \t]*[=:][ \t]*)(?:"[^"\n]*"|'[^'\n]*'|[^\s"',;]+)"#,
+            r#"(?i)(?P<k>[A-Za-z0-9_\-]*(?:password|passwd|passphrase|secret|token|api[_\-]?key|access[_\-]?key|private[_\-]?key)[A-Za-z0-9_\-]*["']?[ \t]*[=:][ \t]*(?:\\\r?\n[ \t]*)?)(?:"[^"\n]*"|'[^'\n]*'|[^\s"',;]+)"#,
             "${k}[hidden]",
         ),
         // Shorter names of the same: `DB_PASS=…`, `MYSQL_PWD=…`, `pass: …`. Not `PWD`, which
@@ -70,15 +125,63 @@ static RULES: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
     .collect()
 });
 
+static AWS_ID: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\bA[KS]IA[0-9A-Z]{16}\b").expect_static());
+static FORTY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?m)(?P<a>^|[^A-Za-z0-9/+=])(?P<s>[A-Za-z0-9/+]{40})(?P<z>$|[^A-Za-z0-9/+=])")
+        .expect_static()
+});
+
+/// `max_tokens=`, `secret_name:`, `password_file=`: a setting about a secret, not one.
+fn only_sounds_secret(before: &str) -> bool {
+    let name = before
+        .trim_end_matches(|c: char| !c.is_ascii_alphanumeric())
+        .to_ascii_lowercase();
+    [
+        "_count", "_name", "_file", "_path", "_limit", "_ttl", "_type", "-name", "-file",
+    ]
+    .iter()
+    .any(|end| name.ends_with(end))
+        || ["max_tokens", "num_tokens", "total_tokens", "max-tokens"]
+            .iter()
+            .any(|word| name.ends_with(word))
+}
+
 /// `text` with its secrets replaced by `[hidden]`.
 pub fn redact(text: &str) -> String {
     let mut out = text.to_string();
+    // An AWS secret has no shape of its own, but it comes with its key id: where one stands,
+    // any forty letters and digits of the kind are taken for the secret.
+    if AWS_ID.is_match(&out) {
+        out = FORTY
+            .replace_all(&out, |found: &regex::Captures<'_>| {
+                let s = &found["s"];
+                let mixed = s.bytes().any(|b| b.is_ascii_uppercase())
+                    && s.bytes().any(|b| b.is_ascii_lowercase())
+                    && s.bytes().any(|b| b.is_ascii_digit());
+                let put = if mixed { HIDDEN } else { s };
+                format!("{}{put}{}", &found["a"], &found["z"])
+            })
+            .into_owned();
+    }
     for (find, put) in RULES.iter() {
         if find.is_match(&out) {
-            out = find.replace_all(&out, *put).into_owned();
+            out = find
+                .replace_all(&out, |found: &regex::Captures<'_>| {
+                    let whole = found.get(0).map_or("", |m| m.as_str());
+                    if found
+                        .name("k")
+                        .is_some_and(|k| only_sounds_secret(k.as_str()))
+                    {
+                        return whole.to_string();
+                    }
+                    let mut new = String::new();
+                    found.expand(put, &mut new);
+                    new
+                })
+                .into_owned();
         }
     }
-    debug_assert!(!HIDDEN.is_empty());
     out
 }
 
@@ -88,7 +191,9 @@ mod tests {
 
     #[test]
     fn every_rule_compiles() {
-        assert_eq!(RULES.len(), 11);
+        assert_eq!(RULES.len(), 19);
+        assert!(AWS_ID.is_match("AKIAIOSFODNN7EXAMPLE"));
+        assert!(FORTY.is_match(&"a".repeat(40)));
     }
 
     #[test]
@@ -118,6 +223,44 @@ mod tests {
         );
         let plain = "error: port 8080 is in use (exit code 1)\n$ git log --oneline";
         assert_eq!(redact(plain), plain);
+    }
+
+    #[test]
+    fn other_usual_forms_are_hidden_and_settings_about_secrets_are_not() {
+        let s = "Zz9".repeat(12);
+        for text in [
+            "ASIAIOSFODNN7EXAMPLE".to_string(),
+            format!("Cookie: session={s}"),
+            format!("Set-Cookie: sid={s}; Path=/"),
+            format!("Authorization: token {s}"),
+            format!("curl -u admin:{s} https://x"),
+            format!("redis-cli -a {s} ping"),
+            format!("sk_live_{s}"),
+            format!("npm_{s}"),
+            format!("https://hooks.slack.com/services/T000/B000/{s}"),
+            format!("password: |\n  {s}\n"),
+            format!("{{\\\"password\\\":\\\"{s}\\\"}}"),
+            format!("data:\n  db: {s}"),
+            format!("postgres://u:ab/{s}@db/x"),
+            format!("PASSWORD=\\\n{s}"),
+        ] {
+            let out = redact(&text);
+            let secret = if text.contains(&s) {
+                s.as_str()
+            } else {
+                text.as_str()
+            };
+            assert!(!out.contains(secret), "{text:?} -> {out:?}");
+        }
+        for text in [
+            "token_count: 512",
+            "max_tokens=4096",
+            "secret_name: db-credentials",
+            "password_file=/run/secrets/x",
+            "open http://host:8080/users/a@b",
+        ] {
+            assert_eq!(redact(text), text);
+        }
     }
 
     #[test]
@@ -156,5 +299,15 @@ mod tests {
         assert_eq!(whole, "cat id\n[hidden]\ndone");
         assert_eq!(redact(&format!("{begin}\nAAAA")), "[hidden]");
         assert_eq!(redact(&format!("BBBB\n{end}\nok")), "[hidden]\nok");
+    }
+
+    #[test]
+    fn a_bare_aws_secret_beside_its_key_id_is_hidden() {
+        let secret = ["wJalrXUtnFEMI/K7MDENG", "bPxRfiCYEXAMPLEKEY"].join("/");
+        let hash = "0123456789abcdef0123456789abcdef01234567";
+        let out = redact(&format!("AKIAIOSFODNN7EXAMPLE,{secret}\ncommit {hash}\n"));
+        assert!(!out.contains(&secret), "{out}");
+        assert!(out.contains(hash), "{out}");
+        assert_eq!(redact(&secret), secret);
     }
 }

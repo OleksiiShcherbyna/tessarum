@@ -5,10 +5,9 @@
 
 use std::borrow::Borrow;
 
-use iced::widget::{Button, PickList, TextInput, container};
-use iced::widget::{
-    button as iced_button, pick_list as iced_pick_list, text_input as iced_text_input,
-};
+use crate::press::button as iced_button;
+use iced::widget::{PickList, TextInput, container};
+use iced::widget::{pick_list as iced_pick_list, text_input as iced_text_input};
 use iced::{Background, Border, Color, Element, Fill, Shadow, Theme, Vector};
 
 use crate::tokens::{Tokens, radius};
@@ -18,13 +17,37 @@ pub fn tk(theme: &Theme) -> Tokens {
     Tokens::for_background(theme.palette().background)
 }
 
+/// `style`, with a ring when the keyboard is on this button.
+pub fn ringed(
+    style: fn(&Theme, iced::widget::button::Status) -> iced::widget::button::Style,
+    on: bool,
+) -> impl Fn(&Theme, iced::widget::button::Status) -> iced::widget::button::Style {
+    move |theme, status| {
+        let mut look = style(theme, status);
+        if on {
+            look.border.width = 2.0;
+            look.border.color = tk(theme).focus_ring;
+        }
+        look
+    }
+}
+
+/// Text of the second rank: hints, group names, what stands beside a title.
+pub fn muted(theme: &Theme) -> iced::widget::text::Style {
+    iced::widget::text::Style {
+        color: Some(tk(theme).text_muted),
+    }
+}
+
 fn fade(c: Color, a: f32) -> Color {
     Color { a, ..c }
 }
 
 /// A button. Primary unless a style says otherwise.
-pub fn button<'a, M: Clone + 'a>(content: impl Into<Element<'a, M>>) -> Button<'a, M> {
-    iced_button(content).padding([6, 14]).style(primary)
+pub fn button<'a, M: Clone + 'a>(content: impl Into<Element<'a, M>>) -> crate::press::Press<'a, M> {
+    crate::press::button(content)
+        .padding([6, 14])
+        .style(primary)
 }
 
 /// The main action of a page or form: filled with the accent.

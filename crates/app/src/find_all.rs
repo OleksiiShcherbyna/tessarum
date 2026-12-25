@@ -1,6 +1,7 @@
 //! Find in all tabs: one box, the lines that match in every pane, and a click goes there.
 
-use iced::widget::{button, column, container, row, text};
+use crate::press::button;
+use iced::widget::{column, container, row, text};
 use std::sync::Arc;
 
 use super::*;
@@ -181,15 +182,20 @@ impl App {
                 button(
                     container(
                         row![
-                            container(text(&hit.tab).size(11).color(MUTED).wrapping(one_line))
-                                .width(110)
-                                .clip(true),
+                            container(
+                                text(&hit.tab)
+                                    .size(11)
+                                    .style(crate::kit::muted)
+                                    .wrapping(one_line)
+                            )
+                            .width(110)
+                            .clip(true),
                             text(&hit.text)
                                 .size(13)
                                 .font(iced::Font::MONOSPACE)
                                 .wrapping(one_line),
                         ]
-                        .spacing(10)
+                        .spacing(8)
                         .align_y(iced::Center),
                     )
                     .width(Fill)
@@ -208,7 +214,7 @@ impl App {
                     .on_input(Msg::EverywhereInput)
                     .on_submit(Msg::EverywhereGo(0))
                     .padding([8, 12]),
-                text(note).size(11).color(MUTED),
+                text(note).size(11).style(crate::kit::muted),
                 crate::tokens::vscroll(list).height(Length::Shrink),
             ]
             .spacing(8),

@@ -41,7 +41,15 @@ fn resident_mb() -> f64 {
                     .and_then(|n| n.parse::<f64>().ok())
             })
         })
-        .map_or(0.0, |kb| kb / 1024.0)
+        .or_else(|| {
+            // Where there is no /proc: `ps` knows too.
+            let out = std::process::Command::new("ps")
+                .args(["-o", "rss=", "-p", &std::process::id().to_string()])
+                .output()
+                .ok()?;
+            String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+        })
+        .map_or(f64::NAN, |kb: f64| kb / 1024.0)
 }
 
 #[test]

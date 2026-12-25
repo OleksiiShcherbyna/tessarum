@@ -63,7 +63,7 @@
         "agent_info": true,
         "agent_resume": true,
         "auto_sudo": false,
-        "backups": false,
+        "backups": true,
         "changes": true,
         "chat": true,
         "click_cursor": true,
@@ -495,7 +495,7 @@
         "backups": {
           "description": "Keep dated copies of the settings file in a `backups` folder next to it (the last 20).",
           "type": "boolean",
-          "default": false
+          "default": true
         },
         "changes": {
           "description": "A panel with what changed in the folder since the last commit.",

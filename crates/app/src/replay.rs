@@ -4,7 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use iced::widget::{Column, button, column, container, row, slider, text, text_input};
+use crate::press::button;
+use iced::widget::{Column, column, container, row, slider, text, text_input};
 use iced::{Color, Element, Fill, Theme};
 use term_core::{Cast, Replay};
 
@@ -326,7 +327,7 @@ pub fn library_view<'a>(library: &'a Library, theme: &Theme) -> Element<'a, Msg>
             .on_input(Msg::Query),
         container(crate::tokens::vscroll(body)).height(360),
     ]
-    .spacing(10)
+    .spacing(8)
     .into()
 }
 
@@ -344,7 +345,7 @@ pub fn bar<'a>(pane: u64, player: &'a Player, width: f32, fg: Color) -> Element<
             text_color: fg,
             background: over.then(|| Color { a: 0.12, ..fg }.into()),
             border: iced::Border {
-                radius: 5.0.into(),
+                radius: 6.0.into(),
                 ..iced::Border::default()
             },
             ..button::Style::default()

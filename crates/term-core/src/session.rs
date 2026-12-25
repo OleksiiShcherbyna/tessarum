@@ -1103,6 +1103,7 @@ impl Session {
             attrs: Attrs::default(),
         };
         let mut cells = vec![blank; rows * cols];
+        let mut marks: Vec<(usize, Box<str>)> = Vec::new();
         let mut tiles: Vec<(u32, i32, i32)> = Vec::new();
         for item in content.display_iter {
             let line = item.point.line.0 + offset as i32;
@@ -1135,6 +1136,11 @@ impl Session {
             }
             if p.min_contrast > 1.0 && !flags.contains(Flags::HIDDEN) {
                 fg = p.readable(fg, bg);
+            }
+            if let Some(zero) = c.zerowidth().filter(|z| !z.is_empty())
+                && !flags.contains(Flags::HIDDEN)
+            {
+                marks.push((row * cols + col, zero.iter().collect::<String>().into()));
             }
             cells[row * cols + col] = Cell {
                 ch: if flags.contains(Flags::HIDDEN) {
@@ -1210,12 +1216,14 @@ impl Session {
             cols,
             rows,
             cells,
+            marks,
             cursor,
             display_offset: offset,
             history,
             background: p.background,
             modes: Modes {
                 alt_screen: mode.contains(TermMode::ALT_SCREEN),
+                focus_events: mode.contains(TermMode::FOCUS_IN_OUT),
                 bracketed_paste: mode.contains(TermMode::BRACKETED_PASTE),
                 app_cursor: mode.contains(TermMode::APP_CURSOR),
                 mouse_report: mode.intersects(TermMode::MOUSE_MODE),

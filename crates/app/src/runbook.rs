@@ -5,7 +5,8 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use iced::widget::{Column, button, column, container, rich_text, row, text, text_input};
+use crate::press::button;
+use iced::widget::{Column, column, container, rich_text, row, text, text_input};
 use iced::{Background, Border, Element, Fill, Font, Theme};
 
 use crate::answer::Block;
@@ -423,7 +424,7 @@ impl Runbooks {
         }
         container(
             column![head, crate::tokens::vscroll(body).height(Fill)]
-                .spacing(10)
+                .spacing(8)
                 .height(Fill),
         )
         .padding(12)

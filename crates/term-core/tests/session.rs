@@ -689,3 +689,12 @@ fn a_search_with_too_many_matches_keeps_the_newest() {
             .all(|w| (w[0].line, w[0].start_col) < (w[1].line, w[1].start_col))
     );
 }
+
+#[test]
+fn marks_stay_with_their_letter() {
+    // "й" and "é" as macOS writes them in file names: a letter and a combining mark.
+    let s = sh("printf '[\\320\\270\\314\\206] [e\\314\\201]'");
+    let (snap, _) = finish(&s);
+    assert_eq!(snap.row_text(0), "[\u{438}\u{306}] [e\u{301}]");
+    assert_eq!(snap.marks_at(1), "\u{306}");
+}

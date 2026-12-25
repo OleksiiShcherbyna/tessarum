@@ -73,13 +73,16 @@ impl App {
                 button(
                     container(
                         row![
-                            icon(glyph, 12.0).width(16).center().color(MUTED),
+                            icon(glyph, 12.0)
+                                .width(16)
+                                .center()
+                                .style(crate::kit::muted),
                             text(shown)
                                 .size(13)
                                 .wrapping(iced::widget::text::Wrapping::None),
                             text(detail)
                                 .size(11)
-                                .color(MUTED)
+                                .style(crate::kit::muted)
                                 .wrapping(iced::widget::text::Wrapping::None),
                         ]
                         .spacing(8)
@@ -111,7 +114,7 @@ impl App {
             container(
                 text(crate::i18n::tr(t).to_uppercase())
                     .size(10)
-                    .color(MUTED),
+                    .style(crate::kit::muted),
             )
             .padding(iced::Padding::ZERO.top(8).bottom(1).left(10))
             .into()
@@ -133,7 +136,10 @@ impl App {
                 list = list.push(
                     button(
                         row![
-                            icon(Icon::Trash, 12.0).width(16).center().color(MUTED),
+                            icon(Icon::Trash, 12.0)
+                                .width(16)
+                                .center()
+                                .style(crate::kit::muted),
                             text(crate::i18n::tr("Clear recent profiles")).size(13)
                         ]
                         .spacing(8)
@@ -177,7 +183,7 @@ impl App {
             list = list.push(if group.is_empty() {
                 heading("Profiles")
             } else {
-                container(text(group.to_uppercase()).size(10).color(MUTED))
+                container(text(group.to_uppercase()).size(10).style(crate::kit::muted))
                     .padding(iced::Padding::ZERO.top(8).bottom(1).left(10))
                     .into()
             });
@@ -205,7 +211,7 @@ impl App {
             } else {
                 crate::i18n::tr("Nothing matches").to_string()
             };
-            list = list.push(container(text(hint).size(13).color(MUTED)).padding(12));
+            list = list.push(container(text(hint).size(13).style(crate::kit::muted)).padding(12));
         }
         let t = self.anim.get(AnimKey::Picker);
         let footer = container(
@@ -213,7 +219,7 @@ impl App {
                 "Up and Down to choose, Enter to open, Esc to close",
             ))
             .size(10)
-            .color(MUTED),
+            .style(crate::kit::muted),
         )
         .padding([4, 10]);
         let panel = container(
@@ -508,10 +514,22 @@ impl App {
                 Some("A pinned tab stays at the front and is not closed by accident"),
             )
         }));
-        container(r)
+        // A red line along the top of a production server's pane: seen without reading.
+        let line = self.is_production(id).then(|| {
+            container(text(""))
+                .width(Fill)
+                .height(2)
+                .style(|_: &Theme| container::Style {
+                    background: Some(Background::Color(crate::tokens::DANGER)),
+                    ..container::Style::default()
+                })
+        });
+        let inside = Column::new()
+            .push(line)
+            .push(container(r).padding([0, 12]).center_y(Fill));
+        container(inside)
             .width(Length::Fixed(width))
             .height(Length::Fixed(CONN_BAR))
-            .padding([0, 12])
             .align_y(iced::Center)
             .style(move |_| container::Style {
                 background: Some(Background::Color(chrome)),
@@ -919,7 +937,7 @@ impl App {
                                 .style(crate::kit::secondary)
                                 .on_press(Msg::ToggleRecord(id)),
                         ]
-                        .spacing(10)
+                        .spacing(8)
                         .align_y(iced::Center),
                     )
                     .padding([6, 12])

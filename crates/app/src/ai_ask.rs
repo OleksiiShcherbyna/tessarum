@@ -554,7 +554,6 @@ async fn provider_stream(
     prompt: String,
     out: &mut Out,
 ) -> Result<String, String> {
-    use iced::futures::SinkExt;
     let model = if model.trim().is_empty() {
         default_model(provider).to_string()
     } else {
@@ -564,10 +563,24 @@ async fn provider_stream(
         request(provider, &model, Mode::Chat, &machine, &prompt).ok_or("unknown provider")?;
     let mut body: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
     body["stream"] = true.into();
-    let mut client = open(provider, "POST", path, &extra, &body.to_string(), key).await?;
+    let client = open(provider, "POST", path, &extra, &body.to_string(), key).await?;
+    read_answer(client, out).await
+}
+
+/// The longest answer taken: far past what a model is asked for.
+const ANSWER_LIMIT: usize = 2 * 1024 * 1024;
+
+/// Reads a provider's stream. An answer counts only if the stream says it is complete: a part
+/// of one, a command cut in half among it, must never pass for the whole.
+async fn read_answer(
+    mut client: impl tokio::io::AsyncRead + Unpin,
+    out: &mut Out,
+) -> Result<String, String> {
+    use iced::futures::SinkExt;
     let mut lines = crate::stream::Lines::default();
     let (mut answer, mut raw, mut buf) = (String::new(), Vec::new(), vec![0; 4096]);
-    loop {
+    let (mut complete, mut reason) = (false, None);
+    while !complete && reason.is_none() {
         // Three minutes of silence, not three minutes in all.
         let n = tokio::time::timeout(Duration::from_secs(180), client.read(&mut buf))
             .await
@@ -584,13 +597,24 @@ async fn provider_stream(
                 answer.push_str(&piece);
                 let _ = out.send(Piece::Delta(piece)).await;
             }
+            complete |= crate::stream::ended(&line);
+            reason = reason.or_else(|| crate::stream::failure(&line));
+        }
+        if answer.len() > ANSWER_LIMIT || raw.len() > ANSWER_LIMIT {
+            return Err("the answer is too long".to_string());
         }
     }
     if lines.status != Some(200) {
         parse_response(&raw)?;
     }
+    if let Some(reason) = reason {
+        return Err(reason);
+    }
     if answer.is_empty() {
         return Err("the answer had no text".to_string());
+    }
+    if !complete {
+        return Err("the connection closed before the answer was complete".to_string());
     }
     Ok(answer)
 }
@@ -675,6 +699,25 @@ fn clean(answer: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_part_of_an_answer_is_not_an_answer() {
+        let text = |t: &str| {
+            format!("data: {{\"type\":\"content_block_delta\",\"delta\":{{\"text\":\"{t}\"}}}}\n\n")
+        };
+        let read = async |body: String| {
+            let raw = format!("HTTP/1.1 200 OK\r\n\r\n{body}");
+            let (mut out, _keep) = iced::futures::channel::mpsc::channel(1024);
+            read_answer(raw.as_bytes(), &mut out).await
+        };
+        let stop = "data: {\"type\":\"message_stop\"}\n\n";
+        assert_eq!(read(text("ls") + stop).await, Ok("ls".into()));
+        assert_eq!(read(text("ls") + "data: [DONE]\n\n").await, Ok("ls".into()));
+        assert!(read(text("rm -rf /tmp/bui")).await.is_err());
+        let error = "data: {\"type\":\"error\",\"error\":{\"message\":\"Overloaded\"}}\n\n";
+        let failed = read(text("half") + error).await.expect_err("error event");
+        assert!(failed.contains("Overloaded"), "{failed}");
+    }
 
     #[test]
     fn answers_are_cleaned_to_one_command() {

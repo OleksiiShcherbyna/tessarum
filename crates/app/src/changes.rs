@@ -6,7 +6,8 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use iced::widget::{Column, button, column, container, row, text};
+use crate::press::button;
+use iced::widget::{Column, column, container, row, text};
 use iced::{Background, Border, Color, Element, Fill, Font, Theme};
 
 use crate::icons::{Icon, icon};
@@ -414,7 +415,7 @@ impl Changes {
         }
         container(
             column![head, crate::tokens::vscroll(body).height(Fill)]
-                .spacing(10)
+                .spacing(8)
                 .height(Fill),
         )
         .padding(12)

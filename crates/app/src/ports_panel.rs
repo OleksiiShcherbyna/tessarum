@@ -3,7 +3,8 @@
 //! the server), remote (a port on the server leads to a host seen from here) or dynamic (a SOCKS5
 //! proxy here that goes out through the server).
 
-use iced::widget::{Column, Row, button, container, row, text};
+use crate::press::button;
+use iced::widget::{Column, Row, container, row, text};
 use iced::{Background, Border, Color, Element, Fill, Length, Theme};
 use term_ssh::{Forward, ForwardKind, ForwardStatus};
 
@@ -337,11 +338,11 @@ pub fn view<'a>(
                     None
                 ),
             ]
-            .spacing(10)
+            .spacing(8)
             .align_y(iced::Center),
         );
     }
-    let mut body = Column::new().spacing(14).push(header).push(form);
+    let mut body = Column::new().spacing(12).push(header).push(form);
     if !forwards.is_empty() {
         body = body
             .push(kit::hline())

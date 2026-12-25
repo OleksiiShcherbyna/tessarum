@@ -33,7 +33,6 @@ term-ui.workspace = true
 term-update = { path = "../term-update" }
 term-vault.workspace = true
 zeroize.workspace = true
-thiserror.workspace = true
 tracing.workspace = true
 regex.workspace = true
 tracing-subscriber.workspace = true
@@ -60,6 +59,7 @@ term-access = { path = "../term-access" }
 
 [dev-dependencies]
 iced_test = "0.14"
+iced_runtime = "0.14"
 tempfile.workspace = true
 
 [lints]

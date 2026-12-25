@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- Security: a command from a model is never run by being typed at the prompt. Control characters are dropped; several lines go in as one paste, or are asked about where the shell cannot hold them together.
+- A settings file with an error in it is no longer written over when a setting is changed. Dated backups are on by default. A setting this version does not know is reported and the rest of the file is used.
+- An upload over a file on a server keeps its permissions and links, and the old file stays until the new one is in place. A continued transfer checks the start of the file too.
+- The question on production also covers `terraform destroy`, `git push -f`, `git reset --hard`, `DELETE FROM`, `find -exec rm`, `curl | sh` and more; a plugin's input is asked about too, and an agent's request says when the server is production.
+- More forms of secrets are blanked out before text goes to a model; settings such as `max_tokens` are no longer blanked.
+- A model's answer that was cut off or ended in an error is shown as failed, not as the answer.
+- Accents written as separate characters (file names from macOS, `й`, `é`) are shown.
+- Buttons are reached with Tab (Shift+Tab goes back) and pressed with Enter or Space, wherever the terminal does not have the keyboard. In a confirmation question the safe button is chosen first.
+- A settings file changed by another window or an editor is read again instead of being written over. A second program started while one runs no longer writes over its open tabs.
+- The SSH settings page lists profiles with their addresses and has "Reset to defaults". Gaps and corners follow one scale. The macOS build is for Apple silicon only.
+- The command palette shows shortcuts. Hints and status colours read better in the light look. A production server's pane has a red line along the top.
+- `Include` in `~/.ssh/config` is followed.
+- Programs that ask are told when their pane gains or loses focus.
+- Warnings and errors are written to `tessarum.log` beside the settings file.
+
 ## 0.4.1 (2026-12-25)
 
 - The list of profiles opens under its button, not in the middle of the window.

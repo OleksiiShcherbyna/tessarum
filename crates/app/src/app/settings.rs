@@ -627,6 +627,28 @@ impl App {
         let Some(paths) = self.paths.clone() else {
             return;
         };
+        let schemes = self.scheme_names();
+        let names: Vec<&str> = schemes.iter().map(String::as_str).collect();
+        if let Some(why) = term_config::unreadable(&paths, &names) {
+            self.notice = Some(crate::i18n::trf(
+                "Not saved, so that your settings file stays as it is. Fix it first: {}",
+                &[&why],
+            ));
+            return;
+        }
+        // Another window or an editor wrote the file a moment ago: writing over it would lose
+        // that.
+        let on_disk = std::fs::read_to_string(paths.config()).ok();
+        if self.config_seen.is_some() && on_disk.is_some() && on_disk != self.config_seen {
+            self.reload();
+            self.notice = Some(
+                crate::i18n::tr(
+                    "The settings file was changed elsewhere and has been read again. Make your change once more.",
+                )
+                .into(),
+            );
+            return;
+        }
         match self.settings.config.to_toml() {
             Ok(text) => {
                 if self.settings.config.features.backups {
@@ -657,6 +679,7 @@ impl App {
 
     pub(super) fn reload(&mut self) {
         if let Some(paths) = self.paths.clone() {
+            self.config_seen = std::fs::read_to_string(paths.config()).ok();
             let mut loaded = load(&paths, Some(&self.settings));
             loaded.settings.ssh_hosts = term_config::read_ssh_hosts();
             self.apply_settings(loaded);

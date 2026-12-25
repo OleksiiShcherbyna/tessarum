@@ -1,8 +1,9 @@
 //! The answer card: what Explain and Fix bring back, laid out as headings, short paragraphs,
 //! bullets and code blocks, with commands coloured like a shell would show them.
 
+use crate::press::button;
 use iced::widget::text::Span;
-use iced::widget::{button, column, container, rich_text, row, span, text, text_input};
+use iced::widget::{column, container, rich_text, row, span, text, text_input};
 use iced::{Background, Border, Color, Element, Fill, Font, Length, Theme};
 use term_ui::workspace::PaneId;
 
@@ -241,7 +242,7 @@ pub fn glass_button<'a, M: Clone + 'a>(
     glyph: Icon,
     label: String,
     on_press: M,
-) -> iced::widget::Button<'a, M> {
+) -> crate::press::Press<'a, M> {
     button(
         row![icon(glyph, 11.0), text(label).size(12)]
             .spacing(6)
@@ -284,7 +285,7 @@ pub fn view<'a, M: Clone + 'a>(
     ]
     .spacing(8)
     .align_y(iced::Center);
-    let mut body = column![].spacing(10).width(Fill);
+    let mut body = column![].spacing(8).width(Fill);
     match &card.body {
         None => {
             body = body.push(
@@ -309,7 +310,7 @@ pub fn view<'a, M: Clone + 'a>(
         }
     }
     let mut card_column =
-        column![head, crate::tokens::vscroll(body).height(Length::Shrink)].spacing(10);
+        column![head, crate::tokens::vscroll(body).height(Length::Shrink)].spacing(8);
     if matches!(card.body, Some(Ok(_))) {
         // One button until it is wanted: an open field would take the keys from the terminal.
         card_column = card_column.push(match follow {

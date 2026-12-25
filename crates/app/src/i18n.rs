@@ -1456,11 +1456,6 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Плагины — это папки с манифестом и файлом .wasm в папке плагинов. Они ничего не могут, пока вы не разрешите это в [plugins.<id>] файла настроек.",
         "Плагіни — це теки з маніфестом і файлом .wasm у теці плагінів. Вони нічого не можуть, доки ви не дозволите це в [plugins.<id>] файлу налаштувань.",
     ),
-    (
-        "Connections are profiles with kind = \"ssh\" in the config file. Hosts from your OpenSSH config are added automatically.",
-        "Подключения — это профили с kind = \"ssh\" в файле настроек. Хосты из вашего конфига OpenSSH добавляются автоматически.",
-        "Підключення — це профілі з kind = \"ssh\" у файлі налаштувань. Хости з вашого конфігу OpenSSH додаються автоматично.",
-    ),
     ("Find in scrollback", "Найти в истории", "Знайти в історії"),
     (
         "The other side waits for files (ZMODEM or trz). Paths, separated by ;",
@@ -1875,6 +1870,43 @@ const TABLE: &[(&str, &str, &str)] = &[
     ),
     ("Run", "Запустить", "Запустити"),
     (
+        "Not saved, so that your settings file stays as it is. Fix it first: {}",
+        "Не сохранено, чтобы ваш файл настроек остался как есть. Сначала исправьте его: {}",
+        "Не збережено, щоб ваш файл налаштувань лишився як є. Спершу виправте його: {}",
+    ),
+    (
+        "The settings file was changed elsewhere and has been read again. Make your change once more.",
+        "Файл настроек изменён в другом месте и прочитан заново. Внесите изменение ещё раз.",
+        "Файл налаштувань змінено деінде й прочитано заново. Внесіть зміну ще раз.",
+    ),
+    ("Files", "Файлы", "Файли"),
+    ("From ~/.ssh/config", "Из ~/.ssh/config", "Із ~/.ssh/config"),
+    (
+        "No SSH profiles yet. Add one on the Profiles page.",
+        "Профилей SSH пока нет. Добавьте на странице профилей.",
+        "Профілів SSH ще немає. Додайте на сторінці профілів.",
+    ),
+    (
+        "No hosts found there.",
+        "Там нет хостов.",
+        "Там немає хостів.",
+    ),
+    (
+        "This is a production server.",
+        "Это production-сервер.",
+        "Це production-сервер.",
+    ),
+    (
+        "The command deletes, stops or restarts something.",
+        "Команда что-то удаляет, останавливает или перезапускает.",
+        "Команда щось видаляє, зупиняє або перезапускає.",
+    ),
+    (
+        "The text ends a line: what is on it will run.",
+        "Текст завершает строку: то, что в ней, выполнится.",
+        "Текст завершує рядок: те, що в ньому, виконається.",
+    ),
+    (
         "Pasted on one line: line breaks become spaces (Settings, Terminal).",
         "Вставлено одной строкой: переводы строк заменены пробелами (Настройки, Терминал).",
         "Вставлено одним рядком: переноси рядків замінено пробілами (Налаштування, Термінал).",
@@ -2162,16 +2194,6 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Settings live in config.toml (Config file); the encrypted vault, known hosts and plugins sit next to it.",
         "Настройки лежат в config.toml (раздел «Файл настроек»); рядом с ним зашифрованный сейф, известные хосты и плагины.",
         "Налаштування лежать у config.toml (розділ «Файл налаштувань»); поруч із ним зашифрований сейф, відомі хости та плагіни.",
-    ),
-    (
-        "Profiles in the config: {}",
-        "Профилей в файле настроек: {}",
-        "Профілів у файлі налаштувань: {}",
-    ),
-    (
-        "Hosts from ~/.ssh/config: {}",
-        "Хостов из ~/.ssh/config: {}",
-        "Хостів із ~/.ssh/config: {}",
     ),
     (
         "Passwords and key passphrases, encrypted with a passphrase of your own. Profiles refer to an entry by name, for example vault_password = \"work\".",

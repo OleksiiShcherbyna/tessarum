@@ -41,6 +41,6 @@ pub use scheme::{
 };
 pub use secure::{backup, read_private, read_private_bytes, write_private, write_private_bytes};
 pub use settings::read_ssh_hosts;
-pub use settings::{DEFAULT_CONFIG, Loaded, Settings, Watch, is_light, load, watch};
+pub use settings::{DEFAULT_CONFIG, Loaded, Settings, Watch, is_light, load, unreadable, watch};
 pub use ssh_config::{SUFFIX as SSH_CONFIG_SUFFIX, parse as parse_ssh_config};
 pub use term_api::{Color, contrast_ratio, ensure_contrast};

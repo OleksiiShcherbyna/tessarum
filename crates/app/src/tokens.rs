@@ -95,10 +95,10 @@ pub const DAYLIGHT: Tokens = Tokens {
     accent_hover: hex(0x3a76e6),
     accent_pressed: hex(0x1f50b0),
     accent_subtle: hexa(0x2a64d0, 0.12),
-    success: hex(0x1f8a5a),
-    warning: hex(0xa8760c),
+    success: hex(0x17754b),
+    warning: hex(0x8a5f00),
     danger: hex(0xc7394a),
-    info: hex(0x1f7fa6),
+    info: hex(0x176b8c),
     selection: hexa(0x2a64d0, 0.22),
     focus_ring: hex(0x2a64d0),
 };
@@ -350,8 +350,12 @@ mod tests {
                 ("danger", t.danger),
                 ("info", t.info),
             ] {
-                let r = contrast(c, t.surface_0);
-                assert!(r >= 3.0, "{name}: {n} on surface_0 is {r:.2}:1");
+                // Small text in the light look; marks and large text in the dark one.
+                let least = if name == "daylight" { 4.5 } else { 3.0 };
+                for s in [t.surface_0, t.surface_1, t.surface_2] {
+                    let r = contrast(c, s);
+                    assert!(r >= least, "{name}: {n} is {r:.2}:1");
+                }
             }
         }
     }
@@ -400,6 +404,25 @@ mod tests {
         }
     }
 
+    /// Gaps between things come from one scale: 0, 1, 2 (hairlines), 4, 6, 8, 12, 16, 24.
+    #[test]
+    fn gaps_stay_on_the_scale() {
+        for (file, src) in [
+            ("settings_ui.rs", include_str!("settings_ui.rs")),
+            ("app/dialogs.rs", include_str!("app/dialogs.rs")),
+            ("app/chrome.rs", include_str!("app/chrome.rs")),
+            ("app/panes.rs", include_str!("app/panes.rs")),
+        ] {
+            for after in src.split(".spacing(").skip(1) {
+                let value = after.split(')').next().unwrap_or_default();
+                if let Ok(v) = value.parse::<f32>() {
+                    let scale = [0.0, 1.0, 2.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0];
+                    assert!(scale.contains(&v), "{file}: spacing {v}");
+                }
+            }
+        }
+    }
+
     /// A ratchet toward "no colours outside this module": the number of literal colours in the
     /// screens may only go down. Lower the numbers when colours move into tokens.
     #[test]
@@ -411,7 +434,7 @@ mod tests {
                 .sum::<usize>()
         };
         let limits = [
-            ("app.rs", count(include_str!("app.rs")), 8),
+            ("app.rs", count(include_str!("app.rs")), 7),
             ("settings_ui.rs", count(include_str!("settings_ui.rs")), 2), // the second is a colour the user typed (highlight rules)
             ("sftp_panel.rs", count(include_str!("sftp_panel.rs")), 0),
             ("ports_panel.rs", count(include_str!("ports_panel.rs")), 0),

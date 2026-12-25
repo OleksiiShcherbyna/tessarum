@@ -406,6 +406,7 @@ pub fn reset_section(config: &mut Config, section: Section) -> bool {
         Section::Appearance => config.appearance = d.appearance,
         Section::Terminal => config.terminal = d.terminal,
         Section::Window => config.window = d.window,
+        Section::Ssh => config.sftp_editor = d.sftp_editor,
         _ => {}
     }
     *config != before
@@ -1005,7 +1006,7 @@ fn logo_handle() -> iced::widget::image::Handle {
 }
 
 /// The built-in shortcuts, worked out once (the search through every key is not cheap).
-fn default_shortcuts(mac: bool) -> &'static std::collections::HashMap<Command, String> {
+pub(crate) fn default_shortcuts(mac: bool) -> &'static std::collections::HashMap<Command, String> {
     static DEFAULTS: std::sync::OnceLock<std::collections::HashMap<Command, String>> =
         std::sync::OnceLock::new();
     DEFAULTS.get_or_init(|| term_ui::keymap::default_specs(mac))
@@ -1262,7 +1263,7 @@ fn quick_page<'a>(state: &'a State, config: &'a Config, fg: Color) -> Element<'a
     .spacing(8)
     .align_y(iced::Center);
     // Adding comes first: under a long list it would be out of sight.
-    let mut categories = Column::new().spacing(10).push(add_category).push(list);
+    let mut categories = Column::new().spacing(8).push(add_category).push(list);
     if let Some(e) = &state.qc_cat_error {
         categories = categories.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
     }
@@ -1312,7 +1313,7 @@ fn quick_page<'a>(state: &'a State, config: &'a Config, fg: Color) -> Element<'a
         );
     }
     let mut form = Column::new()
-        .spacing(10)
+        .spacing(8)
         .push(folding(
             text_input(crate::i18n::tr("Name"), &state.qc_name)
                 .on_input(Msg::QcName)
@@ -1343,7 +1344,7 @@ fn quick_page<'a>(state: &'a State, config: &'a Config, fg: Color) -> Element<'a
             .width(Fill)
             .style(kit::card),
     ]
-    .spacing(14)
+    .spacing(12)
     .into()
 }
 
@@ -1654,12 +1655,12 @@ pub fn view<'a>(
         for s in members {
             let selected = *s == state.section;
             nav = nav.push(
-                iced::widget::button(
+                crate::press::button(
                     row![
                         icon(s.icon(), 14.0).width(20).center(),
                         text(s.title()).size(13)
                     ]
-                    .spacing(10)
+                    .spacing(8)
                     .align_y(iced::Center),
                 )
                 .width(Fill)
@@ -1741,7 +1742,7 @@ pub fn view<'a>(
                 text(state.section.title()).size(22).width(Fill),
                 if matches!(
                     state.section,
-                    Section::Appearance | Section::Terminal | Section::Window
+                    Section::Appearance | Section::Terminal | Section::Window | Section::Ssh
                 ) {
                     Element::from(
                         button(text(crate::i18n::tr("Reset to defaults")).size(13))
@@ -1773,9 +1774,12 @@ pub fn view<'a>(
     // The config file page gives its height to the editor. In a narrow window the buttons under
     // it take most of that, so there the page scrolls and the editor has a height of its own.
     let body: Element<'a, Msg> = if state.section == Section::ConfigFile && !narrow() {
-        content.height(Fill).into()
+        // In the middle of what the list of pages leaves.
+        container(content.height(Fill)).center_x(Fill).into()
     } else {
-        crate::tokens::vscroll(content).width(Fill).into()
+        crate::tokens::vscroll(container(content).center_x(Fill))
+            .width(Fill)
+            .into()
     };
     container(row![
         sidebar,
@@ -1963,61 +1967,81 @@ fn page_for<'a>(
     extras: &Extras,
 ) -> Element<'a, Msg> {
     crate::switch::begin_page(state.section as u8);
-    let a = &config.appearance;
-    let t = &config.terminal;
     match state.section {
+        Section::Application => page_application(config, fg, extras),
+        Section::Appearance => page_appearance(config, schemes, fg, preview),
+        Section::Terminal => page_terminal(config, fg),
+        Section::ColorScheme => page_color_scheme(state, config, fg, preview, extras),
+        Section::Highlight => page_highlight(state, config, fg),
+        Section::QuickCommands => quick_page(state, config, fg),
+        Section::Workspaces => page_workspaces(state, fg, extras),
+        Section::Window => page_window(config, fg),
+        Section::Agents => page_agents(state, config, vault, fg, extras),
+        Section::Plugins => page_plugins(config, fg, extras),
+        Section::Ssh => page_ssh(config, fg, extras),
+        Section::Hotkeys => page_hotkeys(state, config, fg),
+        Section::Profiles => page_profiles(state, config, schemes, fg, extras),
+        Section::Vault => page_vault(state, config, vault, fg),
+        Section::ConfigFile => page_config_file(state, fg),
+    }
+}
 
-        Section::Application => {
-            let link = |glyph: Icon, title: &'static str, hint: &'static str, url: &'static str| {
-                button(
-                    row![
-                        icon(glyph, 18.0).width(26).center().color(muted(fg)),
-                        column![
-                            text(crate::i18n::tr(title)).size(15),
-                            text(crate::i18n::tr(hint)).size(12).color(muted(fg)),
-                        ]
-                        .spacing(1),
-                    ]
-                    .spacing(10)
-                    .align_y(iced::Center),
-                )
-                .padding([6, 8])
-                .style(kit::ghost)
-                .on_press(Msg::OpenUrl(url.to_string()))
-            };
-            let about = column![
-                iced::widget::image(logo_handle())
-                .width(72)
-                .height(72),
-                text("Tessarum").size(34),
-                text(format!("{} {}", crate::i18n::tr("Version"), env!("CARGO_PKG_VERSION")))
-                    .size(13)
-                    .color(muted(fg)),
-                update_row(&extras.update, fg),
+/// The Application page.
+#[allow(clippy::elidable_lifetime_names)]
+fn page_application<'a>(config: &'a Config, fg: Color, extras: &Extras) -> Element<'a, Msg> {
+    let a = &config.appearance;
+    let link = |glyph: Icon, title: &'static str, hint: &'static str, url: &'static str| {
+        button(
+            row![
+                icon(glyph, 18.0).width(26).center().color(muted(fg)),
+                column![
+                    text(crate::i18n::tr(title)).size(15),
+                    text(crate::i18n::tr(hint)).size(12).color(muted(fg)),
+                ]
+                .spacing(1),
             ]
-            .spacing(8);
-            let links = column![
-                link(
-                    Icon::Bug,
-                    "Report a problem",
-                    "Open the issue page on GitHub",
-                    "https://github.com/OleksiiShcherbyna/tessarum/issues/new",
-                ),
-                link(
-                    Icon::Github,
-                    "GitHub",
-                    "Source code",
-                    "https://github.com/OleksiiShcherbyna/tessarum",
-                ),
-                link(
-                    Icon::Book,
-                    "What's new",
-                    "See the changes in each release",
-                    "https://github.com/OleksiiShcherbyna/tessarum/releases",
-                ),
-            ]
-            .spacing(6);
-            column![
+            .spacing(8)
+            .align_y(iced::Center),
+        )
+        .padding([6, 8])
+        .style(kit::ghost)
+        .on_press(Msg::OpenUrl(url.to_string()))
+    };
+    let about = column![
+        iced::widget::image(logo_handle()).width(72).height(72),
+        text("Tessarum").size(34),
+        text(format!(
+            "{} {}",
+            crate::i18n::tr("Version"),
+            env!("CARGO_PKG_VERSION")
+        ))
+        .size(13)
+        .color(muted(fg)),
+        update_row(&extras.update, fg),
+    ]
+    .spacing(8);
+    let links = column![
+        link(
+            Icon::Bug,
+            "Report a problem",
+            "Open the issue page on GitHub",
+            "https://github.com/OleksiiShcherbyna/tessarum/issues/new",
+        ),
+        link(
+            Icon::Github,
+            "GitHub",
+            "Source code",
+            "https://github.com/OleksiiShcherbyna/tessarum",
+        ),
+        link(
+            Icon::Book,
+            "What's new",
+            "See the changes in each release",
+            "https://github.com/OleksiiShcherbyna/tessarum/releases",
+        ),
+    ]
+    .spacing(6);
+    column![
                 row![about.width(Fill), links.width(Fill)].spacing(24),
                 group("Application settings"),
                 setting(
@@ -2071,8 +2095,18 @@ fn page_for<'a>(
             ]
             .spacing(12)
             .into()
-        }
-        Section::Appearance => column![
+}
+
+/// The Appearance page.
+#[allow(clippy::elidable_lifetime_names)]
+fn page_appearance<'a>(
+    config: &'a Config,
+    schemes: &[String],
+    fg: Color,
+    preview: Preview,
+) -> Element<'a, Msg> {
+    let a = &config.appearance;
+    column![
             group("Colors"),
             setting(
                 fg,
@@ -2154,7 +2188,7 @@ fn page_for<'a>(
                         .width(44)
                         .center(),
                 ]
-                .spacing(10)
+                .spacing(8)
                 .align_y(iced::Center),
             ),
             setting(
@@ -2178,7 +2212,7 @@ fn page_for<'a>(
                         .width(44)
                         .center(),
                 ]
-                .spacing(10)
+                .spacing(8)
                 .align_y(iced::Center),
             ),
             setting(
@@ -2247,8 +2281,14 @@ fn page_for<'a>(
             ),
         ]
         .spacing(12)
-        .into(),
-        Section::Terminal => column![
+        .into()
+}
+
+/// The Terminal page.
+#[allow(clippy::elidable_lifetime_names)]
+fn page_terminal<'a>(config: &'a Config, fg: Color) -> Element<'a, Msg> {
+    let t = &config.terminal;
+    column![
             group("Display"),
             setting(
                 fg,
@@ -2385,240 +2425,267 @@ fn page_for<'a>(
             ),
         ]
         .spacing(12)
-        .into(),
-        Section::ColorScheme => {
-            let mode = a.theme_mode.as_str();
-            let seg = |label: &'static str, value: &'static str| -> Element<'a, Msg> {
-                button(text(crate::i18n::tr(label)).size(13))
-                    .padding([8, 16])
-                    .style(if mode == value {
-                        kit::primary
-                    } else {
-                        kit::secondary
-                    })
-                    .on_press(Msg::ThemeMode(value.into()))
-                    .into()
-            };
-            let light_tab = state.scheme_light_tab;
-            let tab = |label: &'static str, light: bool| -> Element<'a, Msg> {
-                button(text(crate::i18n::tr(label)).size(13))
-                    .padding([8, 16])
-                    .style(if light_tab == light {
-                        kit::primary
-                    } else {
-                        kit::secondary
-                    })
-                    .on_press(Msg::SchemeTab(light))
-                    .into()
-            };
-            let current = if light_tab {
-                a.scheme_light.clone().unwrap_or_else(|| {
-                    if built_in_light(&a.scheme) {
-                        a.scheme.clone()
-                    } else {
-                        "light".into()
-                    }
-                })
+        .into()
+}
+
+/// The ColorScheme page.
+#[allow(clippy::elidable_lifetime_names)]
+fn page_color_scheme<'a>(
+    state: &'a State,
+    config: &'a Config,
+    fg: Color,
+    preview: Preview,
+    extras: &Extras,
+) -> Element<'a, Msg> {
+    let a = &config.appearance;
+    let mode = a.theme_mode.as_str();
+    let seg = |label: &'static str, value: &'static str| -> Element<'a, Msg> {
+        button(text(crate::i18n::tr(label)).size(13))
+            .padding([8, 16])
+            .style(if mode == value {
+                kit::primary
             } else {
-                a.scheme.clone()
-            };
-            let query = state.scheme_filter.trim().to_lowercase();
-            let mut list = Column::new().spacing(10);
-            for sw in extras
-                .schemes
-                .iter()
-                .filter(|s| query.is_empty() || s.name.to_lowercase().contains(&query))
-            {
-                let chosen = sw.name == current;
-                let dots = |from: usize| -> Element<'a, Msg> {
-                    let mut r = row![].spacing(4);
-                    for c in &sw.ansi[from..from + 8] {
-                        let c = *c;
-                        r = r.push(container(text("")).width(10).height(10).style(move |_| {
-                            container::Style {
-                                background: Some(Background::Color(c)),
-                                border: Border {
-                                    radius: 5.0.into(),
-                                    ..Border::default()
-                                },
-                                ..container::Style::default()
-                            }
-                        }));
-                    }
-                    r.into()
-                };
-                let (fg2, bg2, a2) = (sw.fg, sw.bg, sw.ansi);
-                let sample = container(
-                    column![
-                        row![
-                            text("john").font(Font::MONOSPACE).size(12).color(a2[2]),
-                            text("@doe-pc").font(Font::MONOSPACE).size(12).color(a2[4]),
-                            text("$ ls").font(Font::MONOSPACE).size(12).color(fg2),
-                        ],
-                        row![
-                            text("Documents ").font(Font::MONOSPACE).size(12).color(a2[3]),
-                            text("Music ").font(Font::MONOSPACE).size(12).color(a2[6]),
-                            text("error").font(Font::MONOSPACE).size(12).color(a2[1]),
-                        ],
-                    ]
-                    .spacing(2),
-                )
-                .padding(10)
-                .width(Fill)
-                .style(move |_| container::Style {
-                    background: Some(Background::Color(bg2)),
-                    border: Border {
-                        radius: crate::tokens::radius::SM.into(),
-                        ..Border::default()
-                    },
-                    ..container::Style::default()
-                });
-                let name = sw.name.clone();
-                let body = column![
-                    row![
-                        text(sw.name.clone()).size(14).width(Fill),
-                        column![dots(0), dots(8)].spacing(4),
-                    ]
-                    .align_y(iced::Center),
-                    sample,
-                ]
-                .spacing(8);
-                list = list.push(
-                    button(body)
-                        .width(Fill)
-                        .padding(12)
-                        .style(move |theme: &Theme, status| {
-                            let mut st = kit::secondary(theme, status);
-                            st.background = Some(Background::Color(Color { a: 0.06, ..fg }));
-                            st.text_color = fg;
-                            st.border = Border {
-                                radius: crate::tokens::radius::MD.into(),
-                                ..Border::default()
-                            };
-                            if chosen {
-                                st.border = Border {
-                                    color: theme.palette().primary,
-                                    width: 2.0,
-                                    radius: crate::tokens::radius::MD.into(),
-                                };
-                            }
-                            st
-                        })
-                        .on_press(if light_tab {
-                            Msg::SchemeLight(name)
-                        } else {
-                            Msg::Scheme(name)
-                        }),
-                );
-            }
-            column![
-                folding(
-                    column![
-                        text(crate::i18n::tr("Switch color scheme")).size(14),
-                        text(crate::i18n::tr(
-                            "System follows the light or dark mode of the computer."
-                        ))
-                        .size(12)
-                        .color(muted(fg)),
-                    ]
-                    .spacing(4)
-                    .width(Fill),
-                    row![
-                        seg("System", "system"),
-                        seg("Always dark", "dark"),
-                        seg("Always light", "light"),
-                    ]
-                    .spacing(BETWEEN_CHOICES),
-                ),
-                row![tab("Dark theme", false), tab("Light theme", true)].spacing(BETWEEN_CHOICES),
-                row![
-                    text(crate::i18n::tr("Current color scheme")).size(14),
-                    text(current).size(14).color(muted(fg)),
-                ]
-                .spacing(10),
-                scheme_preview(preview),
-                text_input(crate::i18n::tr("Search color schemes"), &state.scheme_filter)
-                    .on_input(Msg::SchemeFilter)
-                    .padding([8, 12]),
-                list,
-            ]
-            .spacing(14)
+                kit::secondary
+            })
+            .on_press(Msg::ThemeMode(value.into()))
             .into()
-        }
-        Section::Highlight => {
-            let mut rules = Column::new().spacing(8);
-            for (i, r) in config.highlight.iter().enumerate() {
-                let swatch = term_config::parse_hex_color(&r.color)
-                    .map_or(fg, |(rr, gg, bb)| Color::from_rgb8(rr, gg, bb));
-                rules = rules.push(
-                    row![
-                        container(text("")).width(14).height(14).style(move |_| {
-                            container::Style {
-                                background: Some(Background::Color(swatch)),
-                                border: Border {
-                                    radius: 7.0.into(),
-                                    ..Border::default()
-                                },
-                                ..container::Style::default()
-                            }
-                        }),
-                        text(r.pattern.as_str()).font(Font::MONOSPACE).size(13).width(Fill),
-                        text(if r.bold { crate::i18n::tr("bold") } else { "" })
-                            .size(12)
-                            .color(muted(fg)),
-                        crate::kit::hint(button(icon(Icon::Trash, 12.0).center())
-                            .padding([4, 8])
-                            .style(kit::secondary)
-                            .on_press(Msg::HighlightRemove(i)), "Delete", None),
-                    ]
-                    .spacing(12)
-                    .align_y(iced::Center),
-                );
+    };
+    let light_tab = state.scheme_light_tab;
+    let tab = |label: &'static str, light: bool| -> Element<'a, Msg> {
+        button(text(crate::i18n::tr(label)).size(13))
+            .padding([8, 16])
+            .style(if light_tab == light {
+                kit::primary
+            } else {
+                kit::secondary
+            })
+            .on_press(Msg::SchemeTab(light))
+            .into()
+    };
+    let current = if light_tab {
+        a.scheme_light.clone().unwrap_or_else(|| {
+            if built_in_light(&a.scheme) {
+                a.scheme.clone()
+            } else {
+                "light".into()
             }
-            if config.highlight.is_empty() {
-                rules = rules.push(
-                    text(crate::i18n::tr("No rules yet."))
-                        .size(13)
-                        .color(muted(fg)),
-                );
+        })
+    } else {
+        a.scheme.clone()
+    };
+    let query = state.scheme_filter.trim().to_lowercase();
+    let mut list = Column::new().spacing(8);
+    for sw in extras
+        .schemes
+        .iter()
+        .filter(|s| query.is_empty() || s.name.to_lowercase().contains(&query))
+    {
+        let chosen = sw.name == current;
+        let dots = |from: usize| -> Element<'a, Msg> {
+            let mut r = row![].spacing(4);
+            for c in &sw.ansi[from..from + 8] {
+                let c = *c;
+                r = r.push(container(text("")).width(10).height(10).style(move |_| {
+                    container::Style {
+                        background: Some(Background::Color(c)),
+                        border: Border {
+                            radius: 6.0.into(),
+                            ..Border::default()
+                        },
+                        ..container::Style::default()
+                    }
+                }));
             }
-            let mut form = Column::new().spacing(10).push(
-                folding(
-                    text_input("ERROR|FAIL", &state.hl_pattern)
-                        .on_input(Msg::HighlightPattern)
-                        .font(Font::MONOSPACE)
-                        .padding([8, 12])
-                        .width(Fill),
-                    row![
-                    text_input("#ff5555", &state.hl_color)
-                        .on_input(Msg::HighlightColor)
-                        .padding([8, 12])
-                        .width(110),
-                    pick_list(
-                        vec![
-                            crate::i18n::tr("normal").to_string(),
-                            crate::i18n::tr("bold").to_string(),
-                        ],
-                        Some(
-                            if state.hl_bold {
-                                crate::i18n::tr("bold")
-                            } else {
-                                crate::i18n::tr("normal")
-                            }
-                            .to_string(),
-                        ),
-                        |v| Msg::HighlightBold(v == crate::i18n::tr("bold")),
-                    ),
-                    button(text(crate::i18n::tr("Add rule")).size(14)).style(crate::kit::primary).on_press(Msg::HighlightAdd),
-                    ]
-                    .spacing(8)
-                    .align_y(iced::Center),
-                ),
-            );
-            if let Some(e) = &state.hl_error {
-                form = form.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
-            }
+            r.into()
+        };
+        let (fg2, bg2, a2) = (sw.fg, sw.bg, sw.ansi);
+        let sample = container(
             column![
+                row![
+                    text("john").font(Font::MONOSPACE).size(12).color(a2[2]),
+                    text("@doe-pc").font(Font::MONOSPACE).size(12).color(a2[4]),
+                    text("$ ls").font(Font::MONOSPACE).size(12).color(fg2),
+                ],
+                row![
+                    text("Documents ")
+                        .font(Font::MONOSPACE)
+                        .size(12)
+                        .color(a2[3]),
+                    text("Music ").font(Font::MONOSPACE).size(12).color(a2[6]),
+                    text("error").font(Font::MONOSPACE).size(12).color(a2[1]),
+                ],
+            ]
+            .spacing(2),
+        )
+        .padding(10)
+        .width(Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(bg2)),
+            border: Border {
+                radius: crate::tokens::radius::SM.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        });
+        let name = sw.name.clone();
+        let body = column![
+            row![
+                text(sw.name.clone()).size(14).width(Fill),
+                column![dots(0), dots(8)].spacing(4),
+            ]
+            .align_y(iced::Center),
+            sample,
+        ]
+        .spacing(8);
+        list = list.push(
+            button(body)
+                .width(Fill)
+                .padding(12)
+                .style(move |theme: &Theme, status| {
+                    let mut st = kit::secondary(theme, status);
+                    st.background = Some(Background::Color(Color { a: 0.06, ..fg }));
+                    st.text_color = fg;
+                    st.border = Border {
+                        radius: crate::tokens::radius::MD.into(),
+                        ..Border::default()
+                    };
+                    if chosen {
+                        st.border = Border {
+                            color: theme.palette().primary,
+                            width: 2.0,
+                            radius: crate::tokens::radius::MD.into(),
+                        };
+                    }
+                    st
+                })
+                .on_press(if light_tab {
+                    Msg::SchemeLight(name)
+                } else {
+                    Msg::Scheme(name)
+                }),
+        );
+    }
+    column![
+        folding(
+            column![
+                text(crate::i18n::tr("Switch color scheme")).size(14),
+                text(crate::i18n::tr(
+                    "System follows the light or dark mode of the computer."
+                ))
+                .size(12)
+                .color(muted(fg)),
+            ]
+            .spacing(4)
+            .width(Fill),
+            row![
+                seg("System", "system"),
+                seg("Always dark", "dark"),
+                seg("Always light", "light"),
+            ]
+            .spacing(BETWEEN_CHOICES),
+        ),
+        row![tab("Dark theme", false), tab("Light theme", true)].spacing(BETWEEN_CHOICES),
+        row![
+            text(crate::i18n::tr("Current color scheme")).size(14),
+            text(current).size(14).color(muted(fg)),
+        ]
+        .spacing(8),
+        scheme_preview(preview),
+        text_input(
+            crate::i18n::tr("Search color schemes"),
+            &state.scheme_filter
+        )
+        .on_input(Msg::SchemeFilter)
+        .padding([8, 12]),
+        list,
+    ]
+    .spacing(12)
+    .into()
+}
+
+/// The Highlight page.
+#[allow(clippy::elidable_lifetime_names)]
+fn page_highlight<'a>(state: &'a State, config: &'a Config, fg: Color) -> Element<'a, Msg> {
+    let mut rules = Column::new().spacing(8);
+    for (i, r) in config.highlight.iter().enumerate() {
+        let swatch = term_config::parse_hex_color(&r.color)
+            .map_or(fg, |(rr, gg, bb)| Color::from_rgb8(rr, gg, bb));
+        rules = rules.push(
+            row![
+                container(text("")).width(14).height(14).style(move |_| {
+                    container::Style {
+                        background: Some(Background::Color(swatch)),
+                        border: Border {
+                            radius: 8.0.into(),
+                            ..Border::default()
+                        },
+                        ..container::Style::default()
+                    }
+                }),
+                text(r.pattern.as_str())
+                    .font(Font::MONOSPACE)
+                    .size(13)
+                    .width(Fill),
+                text(if r.bold { crate::i18n::tr("bold") } else { "" })
+                    .size(12)
+                    .color(muted(fg)),
+                crate::kit::hint(
+                    button(icon(Icon::Trash, 12.0).center())
+                        .padding([4, 8])
+                        .style(kit::secondary)
+                        .on_press(Msg::HighlightRemove(i)),
+                    "Delete",
+                    None
+                ),
+            ]
+            .spacing(12)
+            .align_y(iced::Center),
+        );
+    }
+    if config.highlight.is_empty() {
+        rules = rules.push(
+            text(crate::i18n::tr("No rules yet."))
+                .size(13)
+                .color(muted(fg)),
+        );
+    }
+    let mut form = Column::new().spacing(8).push(folding(
+        text_input("ERROR|FAIL", &state.hl_pattern)
+            .on_input(Msg::HighlightPattern)
+            .font(Font::MONOSPACE)
+            .padding([8, 12])
+            .width(Fill),
+        row![
+            text_input("#ff5555", &state.hl_color)
+                .on_input(Msg::HighlightColor)
+                .padding([8, 12])
+                .width(110),
+            pick_list(
+                vec![
+                    crate::i18n::tr("normal").to_string(),
+                    crate::i18n::tr("bold").to_string(),
+                ],
+                Some(
+                    if state.hl_bold {
+                        crate::i18n::tr("bold")
+                    } else {
+                        crate::i18n::tr("normal")
+                    }
+                    .to_string(),
+                ),
+                |v| Msg::HighlightBold(v == crate::i18n::tr("bold")),
+            ),
+            button(text(crate::i18n::tr("Add rule")).size(14))
+                .style(crate::kit::primary)
+                .on_press(Msg::HighlightAdd),
+        ]
+        .spacing(8)
+        .align_y(iced::Center),
+    ));
+    if let Some(e) = &state.hl_error {
+        form = form.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
+    }
+    column![
                 setting(
                     fg,
                     "Highlight rules",
@@ -2628,50 +2695,56 @@ fn page_for<'a>(
                 container(rules).padding(16).width(Fill).style(kit::card),
                 form,
             ]
-            .spacing(14)
+            .spacing(12)
             .into()
-        }
-        Section::QuickCommands => quick_page(state, config, fg),
-        Section::Workspaces => {
-            let mut list = Column::new().spacing(8);
-            for name in &extras.workspaces {
-                list = list.push(
-                    row![
-                        text(name.clone()).size(14).width(Fill),
-                        button(text(crate::i18n::tr("Open")).size(13)).style(crate::kit::primary)
-                            .padding([4, 12])
-                            .on_press(Msg::WsOpen(name.clone())),
-                        crate::kit::hint(button(icon(Icon::Trash, 12.0).center())
-                            .padding([4, 8])
-                            .style(kit::secondary)
-                            .on_press(Msg::WsDelete(name.clone())), "Delete", None),
-                    ]
-                    .spacing(10)
-                    .align_y(iced::Center),
-                );
-            }
-            if extras.workspaces.is_empty() {
-                list = list.push(
-                    text(crate::i18n::tr("No saved workspaces yet."))
-                        .size(13)
-                        .color(muted(fg)),
-                );
-            }
-            let mut form = Column::new().spacing(10).push(
-                folding(
-                    text_input(crate::i18n::tr("Name of this layout"), &state.ws_name)
-                        .on_input(Msg::WsName)
-                        .on_submit(Msg::WsSave)
-                        .padding([8, 12])
-                        .width(Fill),
-                    button(text(crate::i18n::tr("Save current tabs")).size(14)).style(crate::kit::primary)
-                        .on_press(Msg::WsSave),
+}
+
+/// The Workspaces page.
+#[allow(clippy::elidable_lifetime_names)]
+fn page_workspaces<'a>(state: &'a State, fg: Color, extras: &Extras) -> Element<'a, Msg> {
+    let mut list = Column::new().spacing(8);
+    for name in &extras.workspaces {
+        list = list.push(
+            row![
+                text(name.clone()).size(14).width(Fill),
+                button(text(crate::i18n::tr("Open")).size(13))
+                    .style(crate::kit::primary)
+                    .padding([4, 12])
+                    .on_press(Msg::WsOpen(name.clone())),
+                crate::kit::hint(
+                    button(icon(Icon::Trash, 12.0).center())
+                        .padding([4, 8])
+                        .style(kit::secondary)
+                        .on_press(Msg::WsDelete(name.clone())),
+                    "Delete",
+                    None
                 ),
-            );
-            if let Some(e) = &state.ws_error {
-                form = form.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
-            }
-            column![
+            ]
+            .spacing(8)
+            .align_y(iced::Center),
+        );
+    }
+    if extras.workspaces.is_empty() {
+        list = list.push(
+            text(crate::i18n::tr("No saved workspaces yet."))
+                .size(13)
+                .color(muted(fg)),
+        );
+    }
+    let mut form = Column::new().spacing(8).push(folding(
+        text_input(crate::i18n::tr("Name of this layout"), &state.ws_name)
+            .on_input(Msg::WsName)
+            .on_submit(Msg::WsSave)
+            .padding([8, 12])
+            .width(Fill),
+        button(text(crate::i18n::tr("Save current tabs")).size(14))
+            .style(crate::kit::primary)
+            .on_press(Msg::WsSave),
+    ));
+    if let Some(e) = &state.ws_error {
+        form = form.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
+    }
+    column![
                 setting(
                     fg,
                     "Workspaces",
@@ -2681,64 +2754,78 @@ fn page_for<'a>(
                 container(list).padding(16).width(Fill).style(kit::card),
                 form,
             ]
-            .spacing(14)
+            .spacing(12)
             .into()
+}
+
+/// The Window page.
+#[allow(clippy::elidable_lifetime_names)]
+fn page_window<'a>(config: &'a Config, fg: Color) -> Element<'a, Msg> {
+    column![
+        group("Tabs"),
+        setting(
+            fg,
+            "Tab bar position",
+            "Where the tabs sit.",
+            translated_pick(
+                ["top", "bottom", "left", "right"],
+                position_name(config.window.tab_position),
+                Msg::TabPosition,
+            )
+            .width(140),
+        ),
+        setting(
+            fg,
+            "Tab width",
+            "fill shares the strip, fixed gives every tab the same width, dynamic fits the title.",
+            translated_pick(
+                ["fill", "fixed", "dynamic"],
+                &config.window.tab_width,
+                Msg::TabWidth,
+            )
+            .width(180),
+        ),
+        setting(
+            fg,
+            "Hide tab numbers",
+            "No shortcut digit on the tabs.",
+            toggler(config.window.hide_tab_numbers).on_toggle(Msg::HideTabNumbers),
+        ),
+        setting(
+            fg,
+            "Hide the close button on tabs",
+            "Close a tab with its shortcut or the tab menu.",
+            toggler(config.window.hide_tab_close).on_toggle(Msg::HideTabClose),
+        ),
+        group("Window"),
+        setting(
+            fg,
+            "Status bar",
+            "A strip at the bottom with the profile, the connection and the size of the grid.",
+            toggler(config.window.status_bar).on_toggle(Msg::StatusBar),
+        ),
+    ]
+    .spacing(12)
+    .into()
+}
+
+/// The Agents page.
+#[allow(clippy::elidable_lifetime_names)]
+fn page_agents<'a>(
+    state: &'a State,
+    config: &'a Config,
+    vault: &VaultInfo,
+    fg: Color,
+    extras: &Extras,
+) -> Element<'a, Msg> {
+    let saved = |id: &str| match vault {
+        VaultInfo::Open(entries) => {
+            let name = term_config::ai_vault_entry(id);
+            entries.iter().any(|(n, _)| *n == name)
         }
-        Section::Window => column![
-            group("Tabs"),
-            setting(
-                fg,
-                "Tab bar position",
-                "Where the tabs sit.",
-                translated_pick(
-                    ["top", "bottom", "left", "right"],
-                    position_name(config.window.tab_position),
-                    Msg::TabPosition,
-                )
-                .width(140),
-            ),
-            setting(
-                fg,
-                "Tab width",
-                "fill shares the strip, fixed gives every tab the same width, dynamic fits the title.",
-                translated_pick(
-                    ["fill", "fixed", "dynamic"],
-                    &config.window.tab_width,
-                    Msg::TabWidth,
-                )
-                .width(180),
-            ),
-            setting(
-                fg,
-                "Hide tab numbers",
-                "No shortcut digit on the tabs.",
-                toggler(config.window.hide_tab_numbers).on_toggle(Msg::HideTabNumbers),
-            ),
-            setting(
-                fg,
-                "Hide the close button on tabs",
-                "Close a tab with its shortcut or the tab menu.",
-                toggler(config.window.hide_tab_close).on_toggle(Msg::HideTabClose),
-            ),
-            group("Window"),
-            setting(
-                fg,
-                "Status bar",
-                "A strip at the bottom with the profile, the connection and the size of the grid.",
-                toggler(config.window.status_bar).on_toggle(Msg::StatusBar),
-            ),
-        ]
-        .spacing(12)
-        .into(),
-        Section::Agents => {
-            let saved = |id: &str| match vault {
-                VaultInfo::Open(entries) => {
-                    let name = term_config::ai_vault_entry(id);
-                    entries.iter().any(|(n, _)| *n == name)
-                }
-                _ => false,
-            };
-            let mut col = Column::new().spacing(10).push(
+        _ => false,
+    };
+    let mut col = Column::new().spacing(8).push(
                 container(
                     text(crate::i18n::tr(
                         "Pick how an agent pays: an API key kept in the vault, or the subscription login the agent itself offers. A key stays on this computer: an agent started here gets it in its environment, and an agent started on an SSH server (palette: Agent here) reaches the provider through a tunnel and sees only a throw-away token.",
@@ -2750,16 +2837,16 @@ fn page_for<'a>(
                 .width(Fill)
                 .style(kit::card_raised),
             );
-            col = col.push(group("Ask AI"));
-            if !extras.answers.is_empty() {
-                col = col.push(
-                    container(text(extras.answers.clone()).size(14))
-                        .padding([12, 16])
-                        .width(Fill)
-                        .style(kit::card),
-                );
-            }
-            col = col.push(setting(
+    col = col.push(group("Ask AI"));
+    if !extras.answers.is_empty() {
+        col = col.push(
+            container(text(extras.answers.clone()).size(14))
+                .padding([12, 16])
+                .width(Fill)
+                .style(kit::card),
+        );
+    }
+    col = col.push(setting(
                 fg,
                 "Provider",
                 "Who answers a question or a command asked from the palette. Without a key, anthropic uses the Claude subscription (Claude Code) and openai the ChatGPT one (Codex). Auto takes the first that is there.",
@@ -2772,7 +2859,7 @@ fn page_for<'a>(
                 )
                 .width(160),
             ));
-            col = col.push(setting(
+    col = col.push(setting(
                 fg,
                 "Model",
                 "Empty uses a default for the provider. OpenRouter lists free models; their names end in :free.",
@@ -2780,125 +2867,136 @@ fn page_for<'a>(
                     .on_input(Msg::AskModel)
                     .width(260),
             ));
-            col = col.push(group("Agents"));
-            if extras.agents.is_empty() {
-                col = col.push(
+    col = col.push(group("Agents"));
+    if extras.agents.is_empty() {
+        col = col.push(
                     text(crate::i18n::tr(
                         "No agent programs found on PATH. Install one, or add your own under [agents.<id>] in the config file.",
                     ))
                     .size(13)
                     .color(muted(fg)),
                 );
-            }
-            for (id, name, installed, providers) in &extras.agents {
-                let uses_key = providers.iter().any(|p| saved(p));
-                let (how, tone) = if !*installed {
-                    ("not found on PATH", kit::Tone::Warn)
-                } else if uses_key {
-                    ("API key", kit::Tone::Good)
-                } else {
-                    ("subscription login", kit::Tone::Info)
-                };
-                let mut open = button(text(crate::i18n::tr("Open")).size(13)).style(kit::secondary);
-                if *installed {
-                    open = open.on_press(Msg::AgentOpen(id.clone()));
-                }
-                col = col.push(
-                    container(
-                        row![
-                            icon(Icon::Agent, 15.0).color(muted(fg)).width(22),
-                            text(name.clone()).size(15).width(Fill),
-                            kit::badge(crate::i18n::tr(how).to_string(), tone),
-                            open,
-                        ]
-                        .spacing(14)
-                        .align_y(iced::Center),
-                    )
-                    .padding([10, 18])
-                    .width(Fill)
-                    .style(kit::card),
-                );
-            }
-            col = col.push(group("API keys"));
-            match vault {
-                VaultInfo::Missing => {
-                    col = col.push(
-                        setting(
-                            fg,
-                            crate::i18n::tr("Keys are kept in the vault. Create it first."),
-                            "",
-                            button(text(crate::i18n::tr("Open the Vault page")).size(13)).style(crate::kit::primary)
-                                .on_press(Msg::Section(Section::Vault)),
-                        ),
-                    );
-                }
-                VaultInfo::Locked => {
-                    col = col.push(
-                        setting(
-                            fg,
-                            crate::i18n::tr("The vault is locked."),
-                            "",
-                            button(text(crate::i18n::tr("Unlock")).size(13)).style(crate::kit::primary).on_press(Msg::VaultUnlock),
-                        ),
-                    );
-                }
-                VaultInfo::Open(_) => {
-                    for p in term_config::PROVIDERS {
-                        let has = saved(p.id);
-                        let typed = state
-                            .ai_keys
-                            .get(p.id)
-                            .map(|k| k.as_str())
-                            .unwrap_or_default();
-                        let id = p.id.to_string();
-                        let mut save = button(text(crate::i18n::tr("Save key")).size(13)).style(crate::kit::primary);
-                        if !typed.is_empty() {
-                            save = save.on_press(Msg::AiKeySave(id.clone()));
-                        }
-                        let remove: Element<'_, Msg> = if has {
-                            crate::kit::hint(button(icon(Icon::Trash, 13.0).center())
-                                .style(kit::danger)
-                                .padding([8, 11])
-                                .on_press(Msg::AiKeyRemove(id.clone())), "Delete", None)
-                        } else {
-                            container(text("")).width(36).into()
-                        };
-                        let line = row![
-                            text_input(
-                                if has { "key saved; type to replace" } else { "API key" },
-                                typed,
-                            )
-                            .secure(true)
-                            .on_input({
-                                let id = id.clone();
-                                move |t| Msg::AiKeyInput(id.clone(), t)
-                            })
-                            .width(250),
-                            save,
-                            remove,
-                        ]
-                        .spacing(8)
-                        .align_y(iced::Center);
-                        col = col.push(setting(fg, p.name, p.key_env, line));
-                    }
-                }
-            }
-            if let Some(e) = &state.vault.error {
-                col = col.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
-            }
-            col.into()
+    }
+    for (id, name, installed, providers) in &extras.agents {
+        let uses_key = providers.iter().any(|p| saved(p));
+        let (how, tone) = if !*installed {
+            ("not found on PATH", kit::Tone::Warn)
+        } else if uses_key {
+            ("API key", kit::Tone::Good)
+        } else {
+            ("subscription login", kit::Tone::Info)
+        };
+        let mut open = button(text(crate::i18n::tr("Open")).size(13)).style(kit::secondary);
+        if *installed {
+            open = open.on_press(Msg::AgentOpen(id.clone()));
         }
-        Section::Plugins => {
-            let mut col = Column::new().spacing(8).push(group("Built in"));
-            for (title, hint, id) in CATALOG {
-                col = col.push(setting(
-                    fg,
-                    crate::i18n::tr(title),
-                    crate::i18n::tr(hint),
-                    toggler(config.features.get(id)).on_toggle(move |on| Msg::Feature(id, on)),
-                ));
-                if id == "runbooks" && config.features.runbooks {
-                    col = col.push(setting(
+        col = col.push(
+            container(
+                row![
+                    icon(Icon::Agent, 15.0).color(muted(fg)).width(22),
+                    text(name.clone()).size(15).width(Fill),
+                    kit::badge(crate::i18n::tr(how).to_string(), tone),
+                    open,
+                ]
+                .spacing(12)
+                .align_y(iced::Center),
+            )
+            .padding([10, 18])
+            .width(Fill)
+            .style(kit::card),
+        );
+    }
+    col = col.push(group("API keys"));
+    match vault {
+        VaultInfo::Missing => {
+            col = col.push(setting(
+                fg,
+                crate::i18n::tr("Keys are kept in the vault. Create it first."),
+                "",
+                button(text(crate::i18n::tr("Open the Vault page")).size(13))
+                    .style(crate::kit::primary)
+                    .on_press(Msg::Section(Section::Vault)),
+            ));
+        }
+        VaultInfo::Locked => {
+            col = col.push(setting(
+                fg,
+                crate::i18n::tr("The vault is locked."),
+                "",
+                button(text(crate::i18n::tr("Unlock")).size(13))
+                    .style(crate::kit::primary)
+                    .on_press(Msg::VaultUnlock),
+            ));
+        }
+        VaultInfo::Open(_) => {
+            for p in term_config::PROVIDERS {
+                let has = saved(p.id);
+                let typed = state
+                    .ai_keys
+                    .get(p.id)
+                    .map(|k| k.as_str())
+                    .unwrap_or_default();
+                let id = p.id.to_string();
+                let mut save =
+                    button(text(crate::i18n::tr("Save key")).size(13)).style(crate::kit::primary);
+                if !typed.is_empty() {
+                    save = save.on_press(Msg::AiKeySave(id.clone()));
+                }
+                let remove: Element<'_, Msg> = if has {
+                    crate::kit::hint(
+                        button(icon(Icon::Trash, 13.0).center())
+                            .style(kit::danger)
+                            .padding([8, 11])
+                            .on_press(Msg::AiKeyRemove(id.clone())),
+                        "Delete",
+                        None,
+                    )
+                } else {
+                    container(text("")).width(36).into()
+                };
+                let line = row![
+                    text_input(
+                        if has {
+                            "key saved; type to replace"
+                        } else {
+                            "API key"
+                        },
+                        typed,
+                    )
+                    .secure(true)
+                    .on_input({
+                        let id = id.clone();
+                        move |t| Msg::AiKeyInput(id.clone(), t)
+                    })
+                    .width(250),
+                    save,
+                    remove,
+                ]
+                .spacing(8)
+                .align_y(iced::Center);
+                col = col.push(setting(fg, p.name, p.key_env, line));
+            }
+        }
+    }
+    if let Some(e) = &state.vault.error {
+        col = col.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
+    }
+    col.into()
+}
+
+/// The Plugins page.
+#[allow(clippy::elidable_lifetime_names)]
+fn page_plugins<'a>(config: &'a Config, fg: Color, extras: &Extras) -> Element<'a, Msg> {
+    let mut col = Column::new().spacing(8).push(group("Built in"));
+    for (title, hint, id) in CATALOG {
+        col = col.push(setting(
+            fg,
+            crate::i18n::tr(title),
+            crate::i18n::tr(hint),
+            toggler(config.features.get(id)).on_toggle(move |on| Msg::Feature(id, on)),
+        ));
+        if id == "runbooks" && config.features.runbooks {
+            col = col.push(setting(
                         fg,
                         "Folder of runbooks",
                         "For example a repository of your team. Empty: the runbooks folder beside the settings file.",
@@ -2906,27 +3004,31 @@ fn page_for<'a>(
                             .on_input(Msg::RunbooksDir)
                             .width(240),
                     ));
-                }
-                if id == "replay" && config.features.replay {
-                    col = col.push(setting(
-                        fg,
-                        "Playing speed",
-                        "What playing starts with; the button of the player changes it for one tab.",
-                        pick_list(vec![1, 2, 4, 16], Some(config.player.speed), Msg::PlayerSpeed)
-                            .text_size(13),
-                    ));
-                    col = col.push(setting(
-                        fg,
-                        "Longest pause, seconds",
-                        "Longer waiting in a recording is cut to this.",
-                        pick_list(
-                            vec![1, 2, 5, 10, 60],
-                            Some(config.player.longest_pause),
-                            Msg::PlayerPause,
-                        )
-                        .text_size(13),
-                    ));
-                    col = col.push(setting(
+        }
+        if id == "replay" && config.features.replay {
+            col = col.push(setting(
+                fg,
+                "Playing speed",
+                "What playing starts with; the button of the player changes it for one tab.",
+                pick_list(
+                    vec![1, 2, 4, 16],
+                    Some(config.player.speed),
+                    Msg::PlayerSpeed,
+                )
+                .text_size(13),
+            ));
+            col = col.push(setting(
+                fg,
+                "Longest pause, seconds",
+                "Longer waiting in a recording is cut to this.",
+                pick_list(
+                    vec![1, 2, 5, 10, 60],
+                    Some(config.player.longest_pause),
+                    Msg::PlayerPause,
+                )
+                .text_size(13),
+            ));
+            col = col.push(setting(
                         fg,
                         "Folder of recordings",
                         "Where they are written and read. Empty: the recordings folder beside the settings file.",
@@ -2934,348 +3036,432 @@ fn page_for<'a>(
                             .on_input(Msg::PlayerDir)
                             .width(240),
                     ));
-                }
-                if id == "chat" && config.features.chat {
-                    col = chat_options(col, config, &extras.chat_models, fg);
-                }
-            }
-            col = col.push(group("Third-party plugins")).push(
+        }
+        if id == "chat" && config.features.chat {
+            col = chat_options(col, config, &extras.chat_models, fg);
+        }
+    }
+    col = col.push(group("Third-party plugins")).push(
                 text(crate::i18n::tr(
                     "Plugins are folders with a manifest and a .wasm file in the plugins folder. They can do nothing until you allow it under [plugins.<id>] in the config file.",
                 ))
                 .size(12)
                 .color(muted(fg)),
             );
-            if extras.plugins.is_empty() {
-                col = col.push(text(crate::i18n::tr("None installed. They are not needed for anything above.")).size(13));
-            }
-            for (name, version, asked, granted) in &extras.plugins {
-                let mut line = format!("{name} {version}");
-                if !asked.is_empty() {
-                    line.push_str(&format!("   asks: {}", asked.join(", ")));
-                }
-                line.push_str(&format!(
-                    "   allowed: {}",
-                    if granted.is_empty() {
-                        "nothing".to_string()
-                    } else {
-                        granted.join(", ")
-                    }
-                ));
-                col = col.push(setting(fg, "Plugin", "", text(line).size(12)));
-            }
-            col.into()
+    if extras.plugins.is_empty() {
+        col = col.push(
+            text(crate::i18n::tr(
+                "None installed. They are not needed for anything above.",
+            ))
+            .size(13),
+        );
+    }
+    for (name, version, asked, granted) in &extras.plugins {
+        let mut line = format!("{name} {version}");
+        if !asked.is_empty() {
+            line.push_str(&format!("   asks: {}", asked.join(", ")));
         }
-        Section::Ssh => {
-            let editor = setting(
-                fg,
-                "Editor for server files",
-                "Edit in the file panel opens a copy in it, and each save goes back. Empty: the system's text editor. For example: code -w",
-                text_input("code -w", config.sftp_editor.as_deref().unwrap_or_default())
-                    .on_input(Msg::SftpEditor)
-                    .width(240),
-            );
-            let mut col = Column::new().spacing(8).push(editor).push(
-                text(crate::i18n::tr(
-                    "Connections are profiles with kind = \"ssh\" in the config file. Hosts from your OpenSSH config are added automatically.",
-                ))
-                .size(12)
-                .color(muted(fg)),
-            );
-            col = col.push(text(crate::i18n::trf("Profiles in the config: {}", &[&extras.ssh_profiles.len().to_string()])).size(13));
-            for n in &extras.ssh_profiles {
-                col = col.push(text(n.clone()).size(12));
+        line.push_str(&format!(
+            "   allowed: {}",
+            if granted.is_empty() {
+                "nothing".to_string()
+            } else {
+                granted.join(", ")
             }
-            col = col.push(text(crate::i18n::trf("Hosts from ~/.ssh/config: {}", &[&extras.ssh_hosts.len().to_string()])).size(13));
-            for n in &extras.ssh_hosts {
-                col = col.push(text(without_suffix(n)).size(12));
+        ));
+        col = col.push(setting(fg, "Plugin", "", text(line).size(12)));
+    }
+    col.into()
+}
+
+/// The Ssh page.
+#[allow(clippy::elidable_lifetime_names)]
+fn page_ssh<'a>(config: &'a Config, fg: Color, extras: &Extras) -> Element<'a, Msg> {
+    let row_of = |name: String, detail: String| -> Element<'a, Msg> {
+        row![
+            text(name).size(13).width(Fill),
+            text(detail).size(12).color(muted(fg))
+        ]
+        .spacing(12)
+        .padding([6, 0])
+        .align_y(iced::Center)
+        .into()
+    };
+    let note = |words: &'static str| -> Element<'a, Msg> {
+        text(crate::i18n::tr(words))
+            .size(12)
+            .color(muted(fg))
+            .into()
+    };
+    let mut col = column![
+        group("Files"),
+        setting(
+            fg,
+            "Editor for server files",
+            "Edit in the file panel opens a copy in it, and each save goes back. Empty: the system's text editor. For example: code -w",
+            text_input("code -w", config.sftp_editor.as_deref().unwrap_or_default())
+                .on_input(Msg::SftpEditor)
+                .width(240),
+        ),
+        group("Profiles"),
+    ]
+    .spacing(8);
+    if extras.ssh_profiles.is_empty() {
+        col = col.push(note("No SSH profiles yet. Add one on the Profiles page."));
+    }
+    for name in &extras.ssh_profiles {
+        let address = config.profiles.get(name).map_or_else(String::new, |p| {
+            let host = p.host.clone().unwrap_or_default();
+            match &p.user {
+                Some(user) => format!("{user}@{host}"),
+                None => host,
             }
-            col.into()
-        }
-        Section::Hotkeys => {
-            let mac = cfg!(target_os = "macos");
-            let defaults = default_shortcuts(mac);
-            let mut col = Column::new().spacing(12).push(
-                text(crate::i18n::tr(
-                    "Click a shortcut, then press the keys you want. Escape cancels.",
-                ))
-                .size(12)
-                .color(muted(fg)),
-            );
-            let mut table = Column::new();
-            for (n, (id, cmd)) in Command::all().into_iter().enumerate() {
-                let custom = config.keys.get(id).cloned();
-                let spec: Option<String> = match &custom {
-                    Some(k) if k.trim().is_empty() || k.eq_ignore_ascii_case("none") => None,
-                    Some(k) => Some(k.clone()),
-                    None => defaults.get(&cmd).cloned(),
-                };
-                let listening = state.capturing.as_deref() == Some(id);
-                let chip: Element<'a, Msg> = if listening {
-                    button(text(crate::i18n::tr("Press the keys…")).size(13))
+        });
+        col = col.push(row_of(name.clone(), address));
+    }
+    col = col.push(group("From ~/.ssh/config"));
+    if extras.ssh_hosts.is_empty() {
+        col = col.push(note("No hosts found there."));
+    }
+    for name in &extras.ssh_hosts {
+        col = col.push(row_of(without_suffix(name), String::new()));
+    }
+    col.into()
+}
+
+/// The Hotkeys page.
+#[allow(clippy::elidable_lifetime_names)]
+fn page_hotkeys<'a>(state: &'a State, config: &'a Config, fg: Color) -> Element<'a, Msg> {
+    let mac = cfg!(target_os = "macos");
+    let defaults = default_shortcuts(mac);
+    let mut col = Column::new().spacing(12).push(
+        text(crate::i18n::tr(
+            "Click a shortcut, then press the keys you want. Escape cancels.",
+        ))
+        .size(12)
+        .color(muted(fg)),
+    );
+    let mut table = Column::new();
+    for (n, (id, cmd)) in Command::all().into_iter().enumerate() {
+        let custom = config.keys.get(id).cloned();
+        let spec: Option<String> = match &custom {
+            Some(k) if k.trim().is_empty() || k.eq_ignore_ascii_case("none") => None,
+            Some(k) => Some(k.clone()),
+            None => defaults.get(&cmd).cloned(),
+        };
+        let listening = state.capturing.as_deref() == Some(id);
+        let chip: Element<'a, Msg> = if listening {
+            button(text(crate::i18n::tr("Press the keys…")).size(13))
+                .padding([5, 12])
+                .style(kit::primary)
+                .on_press(Msg::HotkeyCapture(None))
+                .into()
+        } else {
+            let label = spec
+                .as_deref()
+                .map(|s| term_ui::keymap::pretty_spec(s, mac))
+                .unwrap_or_else(|| crate::i18n::tr("Add…").to_string());
+            let mut r = iced::widget::Row::new()
+                .spacing(6)
+                .align_y(iced::Center)
+                .push(
+                    button(text(label).size(13))
                         .padding([5, 12])
-                        .style(kit::primary)
-                        .on_press(Msg::HotkeyCapture(None))
-                        .into()
-                } else {
-                    let label = spec
-                        .as_deref()
-                        .map(|s| term_ui::keymap::pretty_spec(s, mac))
-                        .unwrap_or_else(|| crate::i18n::tr("Add…").to_string());
-                    let mut r = iced::widget::Row::new().spacing(6).align_y(iced::Center).push(
-                        button(text(label).size(13))
-                            .padding([5, 12])
-                            .style(if spec.is_some() { kit::secondary } else { kit::ghost })
-                            .on_press(Msg::HotkeyCapture(Some(id.to_string()))),
-                    );
-                    if spec.is_some() {
-                        r = r.push(
-                            button(icon(Icon::Close, 10.0).center())
-                                .padding(5)
-                                .style(kit::ghost)
-                                .on_press(Msg::HotkeyOff(id.to_string())),
-                        );
-                    }
-                    if custom.is_some() {
-                        r = r.push(
-                            button(text(crate::i18n::tr("Reset")).size(12))
-                                .padding([4, 8])
-                                .style(kit::ghost)
-                                .on_press(Msg::HotkeyReset(id.to_string())),
-                        );
-                    }
-                    r.into()
-                };
-                if n > 0 {
-                    table = table.push(kit::hline());
-                }
-                table = table.push(
-                    container(
-                        row![
-                            text(crate::i18n::tr(cmd.title())).size(14).width(Fill),
-                            chip,
-                        ]
-                        .spacing(12)
-                        .align_y(iced::Center),
-                    )
-                    .padding([8, 18]),
+                        .style(if spec.is_some() {
+                            kit::secondary
+                        } else {
+                            kit::ghost
+                        })
+                        .on_press(Msg::HotkeyCapture(Some(id.to_string()))),
+                );
+            if spec.is_some() {
+                r = r.push(
+                    button(icon(Icon::Close, 10.0).center())
+                        .padding(5)
+                        .style(kit::ghost)
+                        .on_press(Msg::HotkeyOff(id.to_string())),
                 );
             }
-            col = col.push(container(table).width(Fill).style(kit::card));
-            col.into()
-        }
-        Section::Profiles => {
-            if let Some(form) = &state.profile_form {
-                return profile_editor(form, schemes, fg);
-            }
-            let query = state.profile_filter.trim().to_lowercase();
-            let shown = |name: &str, detail: &str| {
-                query.is_empty()
-                    || name.to_lowercase().contains(&query)
-                    || detail.to_lowercase().contains(&query)
-            };
-            let badge = |kind: &str| -> Element<'a, Msg> {
-                kit::badge(kind.to_uppercase(), kit::Tone::Quiet)
-            };
-            // A group's title row: its name, then a menu for a new connection inside it and a
-            // button that removes the group (its connections stay, at the top level).
-            let group_title = |title: String, real: bool| -> Element<'a, Msg> {
-                let mut r = row![icon(Icon::Folder, 14.0).color(muted(fg)), text(title.clone()).size(15), container(text("")).width(Fill)]
-                    .spacing(10)
-                    .align_y(iced::Center);
-                if real {
-                    let name = title.clone();
-                    r = r.push(
-                        pick_list(
-                            crate::profile_form::KINDS.map(String::from).to_vec(),
-                            None::<String>,
-                            move |k| Msg::ProfileNewIn(name.clone(), k),
-                        )
-                        .placeholder(format!("+ {}", crate::i18n::tr("Connection")))
-                        .width(150),
-                    );
-                    r = r.push(
-                        crate::kit::hint(button(icon(Icon::Trash, 12.0).center())
-                            .padding(6)
-                            .style(kit::ghost)
-                            .on_press(Msg::GroupDelete(title)), "Delete", None),
-                    );
-                }
-                r.into()
-            };
-            let item = |name: String, detail: String, kind: String, default: bool, edit: bool| -> Element<'a, Msg> {
-                let r = row![
-                    text(name.clone()).size(14),
-                    text(detail).size(12).color(muted(fg)),
-                    text(if default { crate::i18n::tr("default") } else { "" })
-                        .size(11)
-                        .color(muted(fg)),
-                    container(text("")).width(Fill),
-                    badge(&kind),
-                ]
-                .spacing(10)
-                .align_y(iced::Center);
-                if edit {
-                    button(r)
-                        .width(Fill)
-                        .padding([6, 8])
+            if custom.is_some() {
+                r = r.push(
+                    button(text(crate::i18n::tr("Reset")).size(12))
+                        .padding([4, 8])
                         .style(kit::ghost)
-                        .on_press(Msg::ProfileEdit(name))
-                        .into()
-                } else {
-                    container(r).padding([6, 8]).width(Fill).into()
-                }
-            };
-            // Profiles by group; the ones without a group come first.
-            let mut groups: std::collections::BTreeMap<String, Vec<Element<'a, Msg>>> =
-                std::collections::BTreeMap::new();
-            if query.is_empty() {
-                for g in &config.groups {
-                    groups.entry(g.clone()).or_default();
-                }
+                        .on_press(Msg::HotkeyReset(id.to_string())),
+                );
             }
-            for (name, p) in &config.profiles {
-                let detail = p
-                    .host
-                    .clone()
-                    .or_else(|| p.program.clone())
-                    .or_else(|| p.device.clone())
-                    .unwrap_or_default();
-                if shown(name, &detail) {
-                    groups
-                        .entry(p.group.clone().unwrap_or_default())
-                        .or_default()
-                        .push(item(
-                            name.clone(),
-                            detail,
-                            p.kind.clone(),
-                            *name == config.default_profile,
-                            true,
-                        ));
-                }
-            }
-            let imported: Vec<Element<'a, Msg>> = extras
-                .ssh_hosts
-                .iter()
-                .filter(|h| shown(h, ""))
-                .map(|h| item(without_suffix(h), String::new(), "ssh".into(), false, false))
-                .collect();
-            let mut names: Vec<String> = config.profiles.keys().cloned().collect();
-            names.extend(extras.ssh_hosts.iter().cloned());
-            let top = folding(
-                text(crate::i18n::tr("Default profile for new tabs"))
-                    .size(15)
-                    .width(Fill),
-                pick_list(names, Some(config.default_profile.clone()), Msg::DefaultProfile)
-                    .width(240),
-            );
-            let filter = text_input(crate::i18n::tr("Filter"), &state.profile_filter)
-                    .on_input(Msg::ProfileFilter)
-                    .padding([8, 12])
-                    .width(Fill);
-            let buttons = row![
+            r.into()
+        };
+        if n > 0 {
+            table = table.push(kit::hline());
+        }
+        table = table.push(
+            container(
+                row![
+                    text(crate::i18n::tr(cmd.title())).size(14).width(Fill),
+                    chip,
+                ]
+                .spacing(12)
+                .align_y(iced::Center),
+            )
+            .padding([8, 18]),
+        );
+    }
+    col = col.push(container(table).width(Fill).style(kit::card));
+    col.into()
+}
+
+/// The Profiles page.
+#[allow(clippy::elidable_lifetime_names)]
+fn page_profiles<'a>(
+    state: &'a State,
+    config: &'a Config,
+    schemes: &[String],
+    fg: Color,
+    extras: &Extras,
+) -> Element<'a, Msg> {
+    if let Some(form) = &state.profile_form {
+        return profile_editor(form, schemes, fg);
+    }
+    let query = state.profile_filter.trim().to_lowercase();
+    let shown = |name: &str, detail: &str| {
+        query.is_empty()
+            || name.to_lowercase().contains(&query)
+            || detail.to_lowercase().contains(&query)
+    };
+    let badge =
+        |kind: &str| -> Element<'a, Msg> { kit::badge(kind.to_uppercase(), kit::Tone::Quiet) };
+    // A group's title row: its name, then a menu for a new connection inside it and a
+    // button that removes the group (its connections stay, at the top level).
+    let group_title = |title: String, real: bool| -> Element<'a, Msg> {
+        let mut r = row![
+            icon(Icon::Folder, 14.0).color(muted(fg)),
+            text(title.clone()).size(15),
+            container(text("")).width(Fill)
+        ]
+        .spacing(8)
+        .align_y(iced::Center);
+        if real {
+            let name = title.clone();
+            r = r.push(
                 pick_list(
                     crate::profile_form::KINDS.map(String::from).to_vec(),
                     None::<String>,
-                    Msg::ProfileNew,
+                    move |k| Msg::ProfileNewIn(name.clone(), k),
                 )
-                .placeholder(format!("+ {}", crate::i18n::tr("New")))
-                .width(130),
-                crate::kit::hint(
-                    button(text(crate::i18n::tr("Import...")).size(13))
-                        .padding([8, 14])
-                        .style(kit::secondary)
-                        .on_press(Msg::ImportServers),
-                    "PuTTY (.reg), MobaXterm (.mxtsessions), CSV, Ansible inventory or config.yaml",
-                    None,
-                ),
-                pick_list(
-                    term_config::Cloud::ALL.map(term_config::Cloud::name).to_vec(),
-                    None::<&'static str>,
-                    Msg::ImportCloud,
-                )
-                .placeholder(crate::i18n::tr("From a cloud"))
-                .width(170),
-            ]
-            .spacing(10)
-            .align_y(iced::Center);
-            // In a narrow window the filter keeps a line of its own.
-            let bar: Element<'a, Msg> = if narrow() {
-                column![filter, buttons].spacing(10).into()
-            } else {
-                row![filter, buttons]
-                    .spacing(10)
-                    .align_y(iced::Center)
-                    .into()
-            };
-            let new_group = row![
-                text_input(crate::i18n::tr("New group name"), &state.group_name)
-                    .on_input(Msg::GroupName)
-                    .on_submit(Msg::GroupAdd)
-                    .padding([8, 12])
-                    .width(Fill),
-                button(text(crate::i18n::tr("Add group")).size(13))
-                    .padding([8, 14])
-                    .style(kit::secondary)
-                    .on_press_maybe(
-                        (!state.group_name.trim().is_empty()).then_some(Msg::GroupAdd)
-                    ),
-            ]
-            .spacing(10)
-            .align_y(iced::Center);
-            let mut list = Column::new().spacing(6);
-            let mut first = true;
-            for (group, entries) in groups {
-                if !first {
-                    list = list.push(container(text("")).height(8));
-                }
-                first = false;
-                let title = if group.is_empty() {
-                    crate::i18n::tr("Profiles").to_string()
-                } else {
-                    group.clone()
-                };
-                list = list.push(group_title(title, !group.is_empty()));
-                for e in entries {
-                    list = list.push(container(e).padding(iced::Padding::ZERO.left(24)));
-                }
-            }
-            if !imported.is_empty() {
-                list = list.push(container(text("")).height(8));
-                list = list.push(group_title(
-                    crate::i18n::tr("Imported from .ssh/config").into(),
-                    false,
-                ));
-                for e in imported {
-                    list = list.push(container(e).padding(iced::Padding::ZERO.left(24)));
-                }
-            }
-            column![
-                container(top).padding([12, 18]).width(Fill).style(kit::card),
-                bar,
-                new_group,
-                container(list)
-                    .padding(16)
-                    .width(Fill)
-                    .style(kit::card),
-                text(crate::i18n::tr("Click a profile to edit it. Hosts from your SSH config are read-only here."))
-                    .size(12)
-                    .color(muted(fg)),
-            ]
-            .spacing(14)
-            .into()
+                .placeholder(format!("+ {}", crate::i18n::tr("Connection")))
+                .width(150),
+            );
+            r = r.push(crate::kit::hint(
+                button(icon(Icon::Trash, 12.0).center())
+                    .padding(6)
+                    .style(kit::ghost)
+                    .on_press(Msg::GroupDelete(title)),
+                "Delete",
+                None,
+            ));
         }
-        Section::Vault => {
-            let f = &state.vault;
-            let secret = |label: &'static str, v: &str, on: fn(String) -> Msg| {
-                text_input(crate::i18n::tr(label), v).secure(true).on_input(on).width(260)
-            };
-            let mut col = Column::new().spacing(16).push(
+        r.into()
+    };
+    let item = |name: String,
+                detail: String,
+                kind: String,
+                default: bool,
+                edit: bool|
+     -> Element<'a, Msg> {
+        let r = row![
+            text(name.clone()).size(14),
+            text(detail).size(12).color(muted(fg)),
+            text(if default {
+                crate::i18n::tr("default")
+            } else {
+                ""
+            })
+            .size(11)
+            .color(muted(fg)),
+            container(text("")).width(Fill),
+            badge(&kind),
+        ]
+        .spacing(8)
+        .align_y(iced::Center);
+        if edit {
+            button(r)
+                .width(Fill)
+                .padding([6, 8])
+                .style(kit::ghost)
+                .on_press(Msg::ProfileEdit(name))
+                .into()
+        } else {
+            container(r).padding([6, 8]).width(Fill).into()
+        }
+    };
+    // Profiles by group; the ones without a group come first.
+    let mut groups: std::collections::BTreeMap<String, Vec<Element<'a, Msg>>> =
+        std::collections::BTreeMap::new();
+    if query.is_empty() {
+        for g in &config.groups {
+            groups.entry(g.clone()).or_default();
+        }
+    }
+    for (name, p) in &config.profiles {
+        let detail = p
+            .host
+            .clone()
+            .or_else(|| p.program.clone())
+            .or_else(|| p.device.clone())
+            .unwrap_or_default();
+        if shown(name, &detail) {
+            groups
+                .entry(p.group.clone().unwrap_or_default())
+                .or_default()
+                .push(item(
+                    name.clone(),
+                    detail,
+                    p.kind.clone(),
+                    *name == config.default_profile,
+                    true,
+                ));
+        }
+    }
+    let imported: Vec<Element<'a, Msg>> = extras
+        .ssh_hosts
+        .iter()
+        .filter(|h| shown(h, ""))
+        .map(|h| item(without_suffix(h), String::new(), "ssh".into(), false, false))
+        .collect();
+    let mut names: Vec<String> = config.profiles.keys().cloned().collect();
+    names.extend(extras.ssh_hosts.iter().cloned());
+    let top = folding(
+        text(crate::i18n::tr("Default profile for new tabs"))
+            .size(15)
+            .width(Fill),
+        pick_list(
+            names,
+            Some(config.default_profile.clone()),
+            Msg::DefaultProfile,
+        )
+        .width(240),
+    );
+    let filter = text_input(crate::i18n::tr("Filter"), &state.profile_filter)
+        .on_input(Msg::ProfileFilter)
+        .padding([8, 12])
+        .width(Fill);
+    let buttons = row![
+        pick_list(
+            crate::profile_form::KINDS.map(String::from).to_vec(),
+            None::<String>,
+            Msg::ProfileNew,
+        )
+        .placeholder(format!("+ {}", crate::i18n::tr("New")))
+        .width(130),
+        crate::kit::hint(
+            button(text(crate::i18n::tr("Import...")).size(13))
+                .padding([8, 14])
+                .style(kit::secondary)
+                .on_press(Msg::ImportServers),
+            "PuTTY (.reg), MobaXterm (.mxtsessions), CSV, Ansible inventory or config.yaml",
+            None,
+        ),
+        pick_list(
+            term_config::Cloud::ALL
+                .map(term_config::Cloud::name)
+                .to_vec(),
+            None::<&'static str>,
+            Msg::ImportCloud,
+        )
+        .placeholder(crate::i18n::tr("From a cloud"))
+        .width(170),
+    ]
+    .spacing(8)
+    .align_y(iced::Center);
+    // In a narrow window the filter keeps a line of its own.
+    let bar: Element<'a, Msg> = if narrow() {
+        column![filter, buttons].spacing(8).into()
+    } else {
+        row![filter, buttons]
+            .spacing(8)
+            .align_y(iced::Center)
+            .into()
+    };
+    let new_group = row![
+        text_input(crate::i18n::tr("New group name"), &state.group_name)
+            .on_input(Msg::GroupName)
+            .on_submit(Msg::GroupAdd)
+            .padding([8, 12])
+            .width(Fill),
+        button(text(crate::i18n::tr("Add group")).size(13))
+            .padding([8, 14])
+            .style(kit::secondary)
+            .on_press_maybe((!state.group_name.trim().is_empty()).then_some(Msg::GroupAdd)),
+    ]
+    .spacing(8)
+    .align_y(iced::Center);
+    let mut list = Column::new().spacing(6);
+    let mut first = true;
+    for (group, entries) in groups {
+        if !first {
+            list = list.push(container(text("")).height(8));
+        }
+        first = false;
+        let title = if group.is_empty() {
+            crate::i18n::tr("Profiles").to_string()
+        } else {
+            group.clone()
+        };
+        list = list.push(group_title(title, !group.is_empty()));
+        for e in entries {
+            list = list.push(container(e).padding(iced::Padding::ZERO.left(24)));
+        }
+    }
+    if !imported.is_empty() {
+        list = list.push(container(text("")).height(8));
+        list = list.push(group_title(
+            crate::i18n::tr("Imported from .ssh/config").into(),
+            false,
+        ));
+        for e in imported {
+            list = list.push(container(e).padding(iced::Padding::ZERO.left(24)));
+        }
+    }
+    column![
+        container(top)
+            .padding([12, 18])
+            .width(Fill)
+            .style(kit::card),
+        bar,
+        new_group,
+        container(list).padding(16).width(Fill).style(kit::card),
+        text(crate::i18n::tr(
+            "Click a profile to edit it. Hosts from your SSH config are read-only here."
+        ))
+        .size(12)
+        .color(muted(fg)),
+    ]
+    .spacing(12)
+    .into()
+}
+
+/// The Vault page.
+#[allow(clippy::elidable_lifetime_names)]
+fn page_vault<'a>(
+    state: &'a State,
+    config: &'a Config,
+    vault: &VaultInfo,
+    fg: Color,
+) -> Element<'a, Msg> {
+    let f = &state.vault;
+    let secret = |label: &'static str, v: &str, on: fn(String) -> Msg| {
+        text_input(crate::i18n::tr(label), v)
+            .secure(true)
+            .on_input(on)
+            .width(260)
+    };
+    let mut col = Column::new().spacing(16).push(
                 text(crate::i18n::tr("Passwords and key passphrases, encrypted with a passphrase of your own. Profiles refer to an entry by name, for example vault_password = \"work\"."))
                     .size(12)
                     .color(muted(fg)),
             );
-            col = col
+    col = col
                 .push(setting(
                     fg,
                     "Lock after",
@@ -3301,47 +3487,61 @@ fn page_for<'a>(
                     "Saves the passphrase at your next unlock, so later unlocks need no typing. Anyone who can use your account can then open the vault.",
                     toggler(config.vault.use_keychain).on_toggle(Msg::VaultKeychain),
                 ));
-            let mut body = Column::new().spacing(12);
-            match vault {
-                VaultInfo::Missing => {
-                    body = body
+    let mut body = Column::new().spacing(12);
+    match vault {
+        VaultInfo::Missing => {
+            body = body
                         .push(text(crate::i18n::tr("There is no vault yet. Choose a passphrase; it cannot be recovered if you forget it.")).size(13))
                         .push(secret("Passphrase", &f.first, Msg::VaultFirst))
                         .push(secret("Repeat the passphrase", &f.second, Msg::VaultSecond))
                         .push(button(text(crate::i18n::tr("Create the vault")).size(14)).style(crate::kit::primary).on_press(Msg::VaultCreate));
-                }
-                VaultInfo::Locked => {
-                    body = body
-                        .push(text(crate::i18n::tr("The vault is locked.")).size(13))
-                        .push(button(text(crate::i18n::tr("Unlock")).size(14)).style(crate::kit::primary).on_press(Msg::VaultUnlock));
-                }
-                VaultInfo::Open(entries) => {
-                    body = body.push(
-                        row![
-                            text(crate::i18n::tr("The vault is open.")).size(13).width(Fill),
-                            button(text(crate::i18n::tr("Lock")).size(13))
-                                .style(kit::secondary)
-                                .on_press(Msg::VaultLock),
-                        ]
-                        .align_y(iced::Center),
-                    );
-                    if entries.is_empty() {
-                        body = body.push(text(crate::i18n::tr("No entries yet.")).size(13).color(muted(fg)));
-                    }
-                    for (name, kind) in entries {
-                        body = body.push(
-                            row![
-                                text(name.clone()).size(14).width(Fill),
-                                text(kind.clone()).size(12).color(muted(fg)),
-                                crate::kit::hint(button(icon(Icon::Trash, 12.0).center())
-                                    .style(kit::ghost)
-                                    .on_press(Msg::VaultDelete(name.clone())), "Delete", None),
-                            ]
-                            .spacing(10)
-                            .align_y(iced::Center),
-                        );
-                    }
-                    body = body
+        }
+        VaultInfo::Locked => {
+            body = body
+                .push(text(crate::i18n::tr("The vault is locked.")).size(13))
+                .push(
+                    button(text(crate::i18n::tr("Unlock")).size(14))
+                        .style(crate::kit::primary)
+                        .on_press(Msg::VaultUnlock),
+                );
+        }
+        VaultInfo::Open(entries) => {
+            body = body.push(
+                row![
+                    text(crate::i18n::tr("The vault is open."))
+                        .size(13)
+                        .width(Fill),
+                    button(text(crate::i18n::tr("Lock")).size(13))
+                        .style(kit::secondary)
+                        .on_press(Msg::VaultLock),
+                ]
+                .align_y(iced::Center),
+            );
+            if entries.is_empty() {
+                body = body.push(
+                    text(crate::i18n::tr("No entries yet."))
+                        .size(13)
+                        .color(muted(fg)),
+                );
+            }
+            for (name, kind) in entries {
+                body = body.push(
+                    row![
+                        text(name.clone()).size(14).width(Fill),
+                        text(kind.clone()).size(12).color(muted(fg)),
+                        crate::kit::hint(
+                            button(icon(Icon::Trash, 12.0).center())
+                                .style(kit::ghost)
+                                .on_press(Msg::VaultDelete(name.clone())),
+                            "Delete",
+                            None
+                        ),
+                    ]
+                    .spacing(8)
+                    .align_y(iced::Center),
+                );
+            }
+            body = body
                         .push(text(crate::i18n::tr("Add an entry")).size(15))
                         .push(
                             row![
@@ -3378,74 +3578,64 @@ fn page_for<'a>(
                             ]
                             .spacing(8),
                         );
-                }
-            }
-            col = col.push(container(body).padding(18).width(Fill).style(kit::card));
-            if let Some(i) = &f.info {
-                col = col.push(
-                    text(i.as_str())
-                        .size(13)
-                        .color(crate::tokens::OK),
-                );
-            }
-            if let Some(e) = &f.error {
-                col = col.push(
-                    text(e.as_str())
-                        .size(13)
-                        .color(crate::tokens::DANGER),
-                );
-            }
-            col.into()
         }
-        Section::ConfigFile => {
-            let (page, editor) = if narrow() {
-                (Length::Shrink, Length::Fixed(240.0))
-            } else {
-                (Length::Fill, Length::Fill)
-            };
-            let mut col = Column::new().spacing(10).height(page).push(
+    }
+    col = col.push(container(body).padding(18).width(Fill).style(kit::card));
+    if let Some(i) = &f.info {
+        col = col.push(text(i.as_str()).size(13).color(crate::tokens::OK));
+    }
+    if let Some(e) = &f.error {
+        col = col.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
+    }
+    col.into()
+}
+
+/// The ConfigFile page.
+#[allow(clippy::elidable_lifetime_names)]
+fn page_config_file<'a>(state: &'a State, fg: Color) -> Element<'a, Msg> {
+    let (page, editor) = if narrow() {
+        (Length::Shrink, Length::Fixed(240.0))
+    } else {
+        (Length::Fill, Length::Fill)
+    };
+    let mut col = Column::new().spacing(8).height(page).push(
                 text(crate::i18n::tr("The raw settings file. Save checks it first; mistakes are shown here and nothing is overwritten."))
                     .size(12)
                     .color(muted(fg)),
             );
-            col = col.push(
-                text_editor(&state.raw)
-                    .on_action(Msg::Edit)
-                    .font(Font::MONOSPACE)
-                    .size(13)
-                    .height(editor),
-            );
-            if let Some(e) = &state.raw_error {
-                col = col.push(
-                    text(e.as_str())
-                        .size(13)
-                        .color(crate::tokens::DANGER),
-                );
-            }
-            let buttons = row![
-                button(
-                    row![
-                        icon(Icon::Check, 13.0),
-                        text(crate::i18n::tr("Save and apply")).size(14)
-                    ]
-                    .spacing(8)
-                    .align_y(iced::Center)
-                ).style(crate::kit::primary)
-                .on_press(Msg::SaveRaw),
-                button(text(crate::i18n::tr("Reload from disk")).size(14))
-                    .on_press(Msg::ReloadRaw)
-                    .style(kit::secondary),
-                button(text(crate::i18n::tr("Show defaults")).size(14))
-                    .on_press(Msg::ShowDefaults)
-                    .style(kit::secondary),
-                button(text(crate::i18n::tr("Show config file")).size(14))
-                    .on_press(Msg::RevealConfig)
-                    .style(kit::secondary),
-            ]
-            .spacing(8);
-            col.push(buttons.wrap()).into()
-        }
+    col = col.push(
+        text_editor(&state.raw)
+            .on_action(Msg::Edit)
+            .font(Font::MONOSPACE)
+            .size(13)
+            .height(editor),
+    );
+    if let Some(e) = &state.raw_error {
+        col = col.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
     }
+    let buttons = row![
+        button(
+            row![
+                icon(Icon::Check, 13.0),
+                text(crate::i18n::tr("Save and apply")).size(14)
+            ]
+            .spacing(8)
+            .align_y(iced::Center)
+        )
+        .style(crate::kit::primary)
+        .on_press(Msg::SaveRaw),
+        button(text(crate::i18n::tr("Reload from disk")).size(14))
+            .on_press(Msg::ReloadRaw)
+            .style(kit::secondary),
+        button(text(crate::i18n::tr("Show defaults")).size(14))
+            .on_press(Msg::ShowDefaults)
+            .style(kit::secondary),
+        button(text(crate::i18n::tr("Show config file")).size(14))
+            .on_press(Msg::RevealConfig)
+            .style(kit::secondary),
+    ]
+    .spacing(8);
+    col.push(buttons.wrap()).into()
 }
 
 #[cfg(test)]

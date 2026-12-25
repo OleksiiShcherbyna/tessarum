@@ -10,6 +10,23 @@ impl App {
         let resized = matches!(msg, Msg::Resized(_) | Msg::Autosave | Msg::TitleGrip(_));
         let title = self.title.clone();
         let mut task = self.update_inner(msg);
+        self.tell_focus();
+        if self
+            .walked
+            .is_some_and(|at| at != (self.settings_active, self.overlay_open()))
+        {
+            self.walked = None;
+            task = Task::batch([
+                task,
+                iced::advanced::widget::operate(
+                    iced::advanced::widget::operation::focusable::unfocus(),
+                ),
+            ]);
+        }
+        // The next question starts on the safe button again.
+        if self.question().is_none() {
+            self.picked = false;
+        }
         if title != self.title {
             task = Task::batch([task, retitle(self.title.clone())]);
         }
@@ -38,9 +55,85 @@ impl App {
 
     pub(super) fn update_inner(&mut self, msg: Msg) -> Task<Msg> {
         match msg {
+            msg @ (Msg::ToggleChat
+            | Msg::ToggleRunbooks
+            | Msg::ToggleChanges
+            | Msg::ConfirmPaste
+            | Msg::CancelPaste
+            | Msg::CancelClose
+            | Msg::ConfirmClose
+            | Msg::TabPress { .. }
+            | Msg::TabLeave
+            | Msg::ConfirmDanger
+            | Msg::CancelDanger
+            | Msg::ToggleRecord { .. }
+            | Msg::CloseAnswer
+            | Msg::RenameInput { .. }
+            | Msg::RenameDone
+            | Msg::TogglePinPane { .. }
+            | Msg::Dropped { .. }
+            | Msg::CloseSettings
+            | Msg::DragWindow
+            | Msg::TabMenu { .. }
+            | Msg::CloseTabMenu
+            | Msg::DividerHover { .. }
+            | Msg::TabAction { .. }
+            | Msg::TabHover { .. }
+            | Msg::CloseTab { .. }
+            | Msg::DividerPress { .. }
+            | Msg::CloseRequested) => return self.on_layout_msg(msg),
+            msg @ (Msg::AgentSettled { .. }
+            | Msg::McpCall { .. }
+            | Msg::McpAnswer { .. }
+            | Msg::AgentFacts { .. }
+            | Msg::ServersCompared { .. }
+            | Msg::AgentTunnels { .. }
+            | Msg::ServerAgentOpen { .. }
+            | Msg::ServerAgent { .. }
+            | Msg::ServerCheck { .. }
+            | Msg::ServerChecked { .. }) => return self.on_agents_msg(msg),
+            msg @ (Msg::AskInput { .. }
+            | Msg::AiScreen { .. }
+            | Msg::AiDetail { .. }
+            | Msg::AiDetailEdit { .. }
+            | Msg::AiDetailGo { .. }
+            | Msg::AiDetailClose
+            | Msg::AskGo
+            | Msg::AskAnswer { .. }
+            | Msg::AiType { .. }
+            | Msg::AiCopy { .. }
+            | Msg::AiFollow { .. }
+            | Msg::AiFollowGo
+            | Msg::QuickClose
+            | Msg::QuickGroup { .. }
+            | Msg::QuickMenu { .. }
+            | Msg::QuickQuery { .. }
+            | Msg::QuickFirst
+            | Msg::ExplainFailed { .. }
+            | Msg::QuickRun { .. }
+            | Msg::QuickValue { .. }
+            | Msg::QuickSubmit
+            | Msg::QuickCancel) => return self.on_asking_msg(msg),
+            msg @ (Msg::Reconnect { .. }
+            | Msg::UnlockInput { .. }
+            | Msg::UnlockCancel
+            | Msg::UnlockSubmit) => return self.on_connections_msg(msg),
+            msg @ (Msg::SftpToggle { .. }
+            | Msg::PortsToggle { .. }
+            | Msg::Ports { .. }
+            | Msg::PortsDone { .. }
+            | Msg::Sftp { .. }
+            | Msg::SftpReady { .. }
+            | Msg::SftpEditReady { .. }
+            | Msg::SftpEditSaved { .. }
+            | Msg::SftpEditSent { .. }
+            | Msg::SftpListed { .. }
+            | Msg::SftpDone { .. }
+            | Msg::SftpChanged { .. }
+            | Msg::SftpSavePicked { .. }
+            | Msg::SftpUploadPicked { .. }) => return self.on_files_msg(msg),
             Msg::Term(pane, m) => return self.on_term(pane, m),
             Msg::Chat(m) => return self.on_chat(m),
-            Msg::ToggleChat => return self.toggle_chat(),
             Msg::Runbook(m) => return self.on_runbook(m),
             Msg::OverDock(over) => self.over_dock = over,
             // A press says whose the keyboard is, before anything is typed: a text box of the
@@ -58,9 +151,7 @@ impl App {
             Msg::Session(pane, event)
                 if self.players.contains_key(&pane)
                     && !matches!(event, SessionEvent::Wakeup | SessionEvent::Exited(_)) => {}
-            Msg::ToggleRunbooks => self.toggle_runbooks(),
             Msg::Changes(m) => return self.on_changes(m),
-            Msg::ToggleChanges => return self.toggle_changes(),
             Msg::PollChanges => return self.read_changes(),
             Msg::Session(pane, SessionEvent::Wakeup) => {
                 self.dirty.insert(pane);
@@ -106,21 +197,6 @@ impl App {
                     ));
                 }
             },
-            Msg::AgentSettled(pane) => {
-                // The spinner may have started again in the meantime.
-                if self.away
-                    && !self.agent_working.contains(&pane)
-                    && self.panes.contains_key(&pane)
-                {
-                    let words = if self.asks(pane) {
-                        "{}: waiting for your answer"
-                    } else {
-                        "{}: finished"
-                    };
-                    let body = crate::i18n::trf(words, &[&self.tab_name(pane)]);
-                    self.tell(pane, "Tessarum", &body);
-                }
-            }
             Msg::Session(pane, SessionEvent::Notify(note)) => {
                 let visible = self
                     .workspace
@@ -313,44 +389,6 @@ impl App {
             Msg::Blink => self.blink_on = !self.blink_on,
             Msg::Tick => {}
             Msg::TmuxPoll => self.poll_tmux(),
-            Msg::McpCall(slot) => {
-                let request = slot.0.lock().ok().and_then(|mut s| s.take());
-                if let Some(request) = request {
-                    self.on_mcp(request);
-                }
-            }
-            Msg::McpAnswer(yes) => {
-                if let Some(send) = self.pending_mcp.take() {
-                    let answer = if !yes {
-                        Err("the person declined".to_string())
-                    } else if send.run {
-                        match self.at_empty_prompt(send.pane) {
-                            Err(why) => Err(why),
-                            Ok(()) => match self.panes.get(&send.pane) {
-                                Some(p) => {
-                                    match p.session.write(format!("{}\r", send.text).as_bytes()) {
-                                        Ok(()) => {
-                                            self.agent_runs.insert(send.pane, send.reply);
-                                            return Task::none();
-                                        }
-                                        Err(e) => Err(e.to_string()),
-                                    }
-                                }
-                                None => Err("the terminal was closed".to_string()),
-                            },
-                        }
-                    } else {
-                        match self.panes.get(&send.pane) {
-                            Some(p) => match p.session.write(send.text.as_bytes()) {
-                                Ok(()) => Ok(format!("typed {} bytes", send.text.len())),
-                                Err(e) => Err(e.to_string()),
-                            },
-                            None => Err("the terminal was closed".to_string()),
-                        }
-                    };
-                    let _ = send.reply.send(answer);
-                }
-            }
             Msg::PollAgents => {
                 let panes = self.agent_panes();
                 if !panes.is_empty() {
@@ -365,7 +403,6 @@ impl App {
                 }
                 self.agent_facts.clear();
             }
-            Msg::AgentFacts(found) => self.agent_facts = found.into_iter().collect(),
             Msg::PollLoad => {
                 if let Some(pane) = self.workspace.active_pane()
                     && let Some(t) = self.ssh_transport(pane)
@@ -412,36 +449,7 @@ impl App {
                     self.refresh(pane);
                 }
             }
-            Msg::ServersCompared(pane, result) => match result {
-                Ok(report) if self.panes.contains_key(&pane) => {
-                    self.notice = None;
-                    return self.ask_about(pane, COMPARE_QUESTION.to_string(), true, report);
-                }
-                Ok(_) => {}
-                Err(why) => {
-                    self.notice = Some(crate::i18n::trf("Cannot look at the server: {}", &[&why]));
-                }
-            },
             Msg::ApplySizes => self.apply_sizes(Instant::now()),
-            Msg::AgentTunnels(pane, id, opened) => {
-                if !self.panes.contains_key(&pane) {
-                    return Task::none();
-                }
-                match opened {
-                    Ok(tunnels) => {
-                        for (provider, port, token) in tunnels {
-                            self.agent_tunnels.insert((pane, provider), (port, token));
-                        }
-                        return self.agent_here(pane, &id);
-                    }
-                    Err(e) => {
-                        self.notice = Some(crate::i18n::trf(
-                            "Cannot give the agent a key through the connection: {}",
-                            &[&e],
-                        ));
-                    }
-                }
-            }
             Msg::Resized(size) => self.window = size,
             Msg::Pasted(Some(text)) if !text.is_empty() => {
                 if let Some(pane) = self.workspace.active_pane() {
@@ -463,6 +471,379 @@ impl App {
                 }
             }
             Msg::Pasted(_) => {}
+            Msg::DialogKey(enter) => {
+                if let Some((back, ahead)) = self.question() {
+                    if !enter {
+                        self.picked = !self.picked;
+                    } else {
+                        let chosen = if self.picked { ahead } else { back };
+                        self.picked = false;
+                        return self.update_inner(chosen);
+                    }
+                }
+            }
+            Msg::Walk(back) => {
+                if self.question().is_some() {
+                    return self.update_inner(Msg::DialogKey(false));
+                } else {
+                    self.walked = Some((self.settings_active, self.overlay_open()));
+                    return if back {
+                        iced::widget::operation::focus_previous()
+                    } else {
+                        iced::widget::operation::focus_next()
+                    };
+                }
+            }
+            Msg::UpdateFound(answer, quiet) => {
+                self.update_state = match answer {
+                    Ok(Some(found)) => {
+                        if quiet {
+                            self.notice = Some(crate::i18n::trf(
+                                "Version {} is out: install it in Settings, Application.",
+                                &[&found.version],
+                            ));
+                        }
+                        settings_ui::Update::Available(found)
+                    }
+                    Ok(None) => settings_ui::Update::UpToDate,
+                    Err(_) if quiet => settings_ui::Update::Unknown,
+                    Err(why) => settings_ui::Update::Failed(why),
+                };
+            }
+            Msg::UpdateInstalled(result) => {
+                self.update_state = match result {
+                    Ok(version) => settings_ui::Update::Installed(version),
+                    Err(why) => settings_ui::Update::Failed(why),
+                };
+            }
+            Msg::Welcome(act) => return self.on_welcome(act),
+            Msg::OpenGroup(group) => {
+                self.sidebar_hover = false;
+                self.open_group(&group);
+            }
+            Msg::ReadAloud(pane) => {
+                let picked = self.panes.get(&pane).and_then(|p| {
+                    let (a, b) = p.selection.filter(|s| !s.is_empty())?.ordered();
+                    p.session.text_in_range(a, b).ok()
+                });
+                match picked.filter(|t| !t.trim().is_empty()) {
+                    Some(text) => {
+                        if let Err(why) = self.speaker.say(&text) {
+                            self.notice = Some(crate::i18n::tr(why).to_string());
+                        }
+                    }
+                    None => {
+                        self.notice =
+                            Some(crate::i18n::tr("Select the text to read first.").to_string());
+                    }
+                }
+            }
+            Msg::QuakePoll => {
+                let wanted = self.settings.config.window.quake_hotkey.clone();
+                if let Err(e) = self.quake.ensure(wanted.as_deref()) {
+                    // Said once: the poll stops asking for a shortcut that cannot be set.
+                    self.settings.config.window.quake_hotkey = None;
+                    self.notice = Some(crate::i18n::trf(
+                        "Cannot set the global shortcut: {}",
+                        &[&e],
+                    ));
+                } else if self.quake.pressed() {
+                    self.quake.shown = !self.quake.shown;
+                    let shown = self.quake.shown;
+                    return window::oldest().then(move |id| {
+                        let Some(id) = id else {
+                            return Task::none();
+                        };
+                        if shown {
+                            Task::batch([
+                                window::set_mode(id, window::Mode::Windowed),
+                                window::minimize(id, false),
+                                window::gain_focus(id),
+                            ])
+                        } else {
+                            window::set_mode(id, window::Mode::Hidden)
+                        }
+                    });
+                }
+            }
+            Msg::Containers(found) => self.settings.set_containers(found),
+            Msg::Noop => {}
+            Msg::Dismiss => {
+                self.profile_menu = false;
+                self.tab_menu = None;
+                self.rename = None;
+                self.ask_ai = None;
+                self.ai_answer = None;
+                self.palette = None;
+            }
+            Msg::ZsendInput(t) => {
+                if let Some(z) = &mut self.zsend {
+                    z.1 = t;
+                }
+            }
+            Msg::ZsendDone => {
+                if let Some((pane, text)) = self.zsend.take()
+                    && let Some(p) = self.panes.get(&pane)
+                {
+                    let files: Vec<PathBuf> = text
+                        .split(';')
+                        .map(str::trim)
+                        .filter(|t| !t.is_empty())
+                        .map(expand_home)
+                        .collect();
+                    p.session.zmodem_send(files);
+                }
+            }
+            Msg::ZsendCancel => self.cancel_zsend(),
+            Msg::PaletteInput(q) => {
+                if let Some(p) = &mut self.palette {
+                    p.query = q;
+                    p.selected = 0;
+                }
+            }
+            Msg::PaletteMove(d) => {
+                if let Some(p) = &mut self.palette {
+                    let n = palette::filter(&p.items, &p.query).len() as i32;
+                    if n > 0 {
+                        p.selected = (p.selected as i32 + d).rem_euclid(n) as usize;
+                    }
+                }
+            }
+            Msg::PaletteRun(choice) => return self.run_palette(choice),
+            Msg::CloudListed(result) => {
+                self.notice = Some(match result {
+                    Ok(found) if found.profiles.is_empty() && found.notes.is_empty() => {
+                        crate::i18n::tr("No machines there").into()
+                    }
+                    Ok(found) => self.add_imported(&found),
+                    Err(why) => crate::i18n::trf("Cannot import: {}", &[&why]),
+                });
+            }
+            Msg::ImportPicked(None) => {}
+            Msg::ImportPicked(Some(path)) => self.notice = Some(self.import_from(&path)),
+            Msg::OpenSettings => self.open_settings(),
+            Msg::SettingsTabPress => self.settings_active = true,
+            Msg::Settings(m) => {
+                self.switch_kick = true;
+                if let Some(task) = self.on_agent_message(&m) {
+                    return task;
+                }
+                if let Some(task) = self.on_vault_message(&m) {
+                    return task;
+                }
+                if let Some(task) = self.on_update_message(&m) {
+                    return task;
+                }
+                self.on_settings(m);
+            }
+            Msg::TitleGrip(on) => return title_grip(on),
+            Msg::Fullscreen => {
+                let pane = self.workspace.active_tab().map(|t| t.active);
+                if let Some(pane) = pane {
+                    return self.command(pane, Command::Fullscreen);
+                }
+            }
+            Msg::Tools(pane, found) => {
+                if let Some(found) = found {
+                    self.tools.insert(pane, found);
+                }
+            }
+            Msg::DismissFailed(pane) => {
+                self.failed.remove(&pane);
+            }
+            Msg::EverywhereInput(q) => self.find_everywhere(q),
+            Msg::EverywhereGo(i) => self.go_to_hit(i),
+            Msg::NewTab => {
+                let (profile, cwd) = (
+                    self.settings.config.default_profile.clone(),
+                    self.active_cwd(),
+                );
+                return self.begin(Pending::NewTab(profile, cwd));
+            }
+            Msg::ProfileMenu => {
+                self.profile_menu = !self.profile_menu;
+                self.picker_at = self.pointer;
+                self.picker.clear();
+                if self.profile_menu {
+                    return iced::widget::operation::focus(iced::widget::Id::new("picker"));
+                }
+            }
+            Msg::PickerInput(t) => {
+                self.picker = t;
+                self.picker_sel = 0;
+            }
+            Msg::SidebarToggle => self.sidebar_pinned = !self.sidebar_pinned,
+            Msg::SidebarHover(on) => self.sidebar_hover = on,
+            Msg::HotkeyKey(key, mods) => {
+                let id = self.settings_page.as_mut().and_then(|p| p.capturing.take());
+                if let Some(id) = id {
+                    if matches!(key, keyboard::Key::Named(keyboard::key::Named::Escape)) {
+                        return Task::none();
+                    }
+                    if let Some(spec) = term_ui::keymap::chord_spec(&key, mods) {
+                        return self.update(Msg::Settings(settings_ui::Msg::HotkeySet(id, spec)));
+                    }
+                    // Only modifiers so far: keep listening.
+                    if let Some(p) = self.settings_page.as_mut() {
+                        p.capturing = Some(id);
+                    }
+                }
+            }
+            Msg::SidebarPointer(p) => {
+                if p.x > SIDEBAR_W || p.y < TAB_BAR {
+                    self.sidebar_hover = false;
+                }
+            }
+            Msg::SidebarFilter(t) => self.sidebar_filter = t,
+            Msg::SidebarNew => {
+                self.open_settings();
+                self.sidebar_hover = false;
+                if let Some(p) = &mut self.settings_page {
+                    p.section = settings_ui::Section::Profiles;
+                    p.profile_form = Some(crate::profile_form::ProfileForm::new("ssh"));
+                }
+            }
+            Msg::SidebarEdit(name) => {
+                self.open_settings();
+                self.sidebar_hover = false;
+                if let Some(p) = &mut self.settings_page {
+                    p.section = settings_ui::Section::Profiles;
+                    if let Some(profile) = self.settings.config.profiles.get(&name) {
+                        p.profile_form = Some(crate::profile_form::ProfileForm::from_profile(
+                            &name, profile,
+                        ));
+                    }
+                }
+            }
+            Msg::PickerMove(d) => {
+                let n = self.picker_order().len();
+                if n > 0 {
+                    self.picker_sel = (self.picker_sel as i32 + d).rem_euclid(n as i32) as usize;
+                }
+            }
+            Msg::PickerClearRecent => {
+                self.recent.clear();
+                self.save_recent();
+            }
+            Msg::PickerSubmit => {
+                let query = self.picker.trim().to_string();
+                let order = self.picker_order();
+                if let Some(name) = order.get(self.picker_sel).or(order.first()) {
+                    return self.update(Msg::NewTabProfile(name.clone()));
+                }
+                if let Some(profile) = profile_from_address(&query) {
+                    self.settings.config.profiles.insert(query.clone(), profile);
+                    self.save_config();
+                    return self.update(Msg::NewTabProfile(query));
+                }
+            }
+            Msg::NewTabProfile(name) => {
+                self.profile_menu = false;
+                self.recent.retain(|r| r != &name);
+                self.recent.insert(0, name.clone());
+                self.recent.truncate(5);
+                self.save_recent();
+                return self.begin(Pending::NewTab(name, None));
+            }
+            Msg::PointerMoved(p) => self.on_pointer(p),
+            Msg::PointerReleased => {
+                if self.divider_drag.take().is_some() {
+                    self.save();
+                }
+                self.tab_drag = None;
+            }
+            Msg::SearchInput(q) => {
+                if let Some(s) = &mut self.search {
+                    s.query = q;
+                }
+                self.run_search(true);
+            }
+            Msg::SearchNext => self.step_search(1),
+            Msg::SearchPrev => self.step_search(-1),
+            Msg::SearchCase => {
+                if let Some(s) = &mut self.search {
+                    s.case_sensitive = !s.case_sensitive;
+                }
+                self.run_search(true);
+            }
+            Msg::SearchWord => {
+                if let Some(s) = &mut self.search {
+                    s.whole_word = !s.whole_word;
+                }
+                self.run_search(true);
+            }
+            Msg::SearchRegex => {
+                if let Some(s) = &mut self.search {
+                    s.regex = !s.regex;
+                }
+                self.run_search(true);
+            }
+            Msg::SearchClose => self.search = None,
+            Msg::Escape => {
+                self.danger = None;
+                self.speaker.stop();
+                self.welcome = None;
+                // One press closes what is on top, and nothing else.
+                if let Some(m) = self.pending_mcp.take() {
+                    let _ = m.reply.send(Err("the person declined".to_string()));
+                } else {
+                    let closed = std::mem::take(&mut self.chat.focused)
+                        || self.server_agent.take().is_some()
+                        || self.quick_form.take().is_some()
+                        || self.everywhere.take().is_some()
+                        || self.library.take().is_some()
+                        || self.pending_close.take().is_some()
+                        || self.pending_paste.take().is_some()
+                        || self.unlock.take().is_some()
+                        || self.ai_follow.take().is_some()
+                        || self.ai_detail.take().is_some()
+                        || self.quick_menu.take().is_some()
+                        || self
+                            .workspace
+                            .active_pane()
+                            .is_some_and(|p| self.ports.remove(&p).is_some());
+                    if !closed {
+                        self.palette = None;
+                        self.search = None;
+                        self.rename = None;
+                        self.ask_ai = None;
+                        self.ai_answer = None;
+                        self.cancel_zsend();
+                        self.profile_menu = false;
+                        self.tab_menu = None;
+                    }
+                }
+            }
+            Msg::ConfigChanged => self.reload(),
+            Msg::DismissNotice => {
+                self.notice = None;
+                self.problems.clear();
+            }
+            Msg::Autosave => {
+                self.save();
+                self.expire_notice();
+                let minutes = self.settings.config.vault.autolock_minutes;
+                if self.vault.is_some()
+                    && minutes > 0
+                    && self.vault_used.elapsed() >= Duration::from_secs(u64::from(minutes) * 60)
+                {
+                    // Dropping the vault wipes its secrets from memory.
+                    self.vault = None;
+                    self.notice = Some(
+                        crate::i18n::tr("The vault was locked after a period of no use.").into(),
+                    );
+                }
+            }
+        }
+        Task::none()
+    }
+
+    /// Messages about tabs, panes and what is shown.
+    fn on_layout_msg(&mut self, msg: Msg) -> Task<Msg> {
+        match msg {
+            Msg::ToggleChat => return self.toggle_chat(),
+            Msg::ToggleRunbooks => self.toggle_runbooks(),
+            Msg::ToggleChanges => return self.toggle_changes(),
             Msg::ConfirmPaste => {
                 if let Some(p) = self.pending_paste.take()
                     && self.panes.contains_key(&p.pane)
@@ -517,40 +898,178 @@ impl App {
                 }
             }
 
-            Msg::AskInput(t) => {
-                if let Some(a) = &mut self.ask_ai {
-                    a.text = t;
+            Msg::ConfirmDanger => {
+                if let Some(d) = self.danger.take() {
+                    self.send(d.pane, &d.bytes);
                 }
             }
-            Msg::AiScreen(pane, fix) => {
-                let Some(tail) = self.screen_text(pane) else {
-                    return Task::none();
-                };
-                return self.start_ai(pane, fix, tail);
+            Msg::CancelDanger => self.danger = None,
+            Msg::ToggleRecord(pane) => self.toggle_recording(pane),
+            Msg::CloseAnswer => {
+                self.ai_answer = None;
+                self.ai_follow = None;
             }
-            Msg::UpdateFound(answer, quiet) => {
-                self.update_state = match answer {
-                    Ok(Some(found)) => {
-                        if quiet {
-                            self.notice = Some(crate::i18n::trf(
-                                "Version {} is out: install it in Settings, Application.",
-                                &[&found.version],
-                            ));
+            Msg::RenameInput(t) => {
+                if let Some(r) = &mut self.rename {
+                    r.text = t;
+                }
+            }
+            Msg::RenameDone => {
+                if let Some(r) = self.rename.take() {
+                    self.workspace.rename_tab(r.index, Some(r.text));
+                    self.sync_title();
+                    self.save();
+                }
+            }
+            Msg::TogglePinPane(pane) => {
+                if let Some(i) = self
+                    .workspace
+                    .tabs()
+                    .iter()
+                    .position(|t| t.root.panes().contains(&pane))
+                {
+                    self.workspace.toggle_pin(i);
+                    self.save();
+                }
+            }
+            Msg::Dropped(path) => return self.sftp_upload(path),
+            Msg::CloseSettings => {
+                self.settings_page = None;
+                self.settings_active = false;
+            }
+            Msg::DragWindow => return window::oldest().and_then(window::drag),
+            Msg::TabMenu(i) => self.tab_menu = Some(i),
+            Msg::CloseTabMenu => self.tab_menu = None,
+            Msg::DividerHover(h) => {
+                if let Some(old) = self.divider_hover {
+                    self.anim.aim(AnimKey::Divider(old), 0.0);
+                }
+                if let Some(new) = h {
+                    self.anim.aim(AnimKey::Divider(new), 1.0);
+                }
+                self.divider_hover = h;
+            }
+            Msg::TabAction(i, action) => {
+                self.tab_menu = None;
+                return self.tab_action(i, action);
+            }
+            Msg::TabHover(j) => {
+                if let Some(old) = self.hover_tab {
+                    self.anim.aim(AnimKey::Tab(old), 0.0);
+                }
+                self.anim.aim(AnimKey::Tab(j), 1.0);
+                self.hover_tab = Some(j);
+                if let Some(i) = self.tab_drag
+                    && i != j
+                {
+                    self.workspace.move_tab(i, j);
+                    self.tab_drag = Some(j);
+                }
+            }
+            Msg::CloseTab(i) => return self.close_tabs(&[i]),
+            Msg::DividerPress(i) => {
+                if let Some(tab) = self.workspace.active_tab()
+                    && let Some(d) = tab.root.dividers(self.area(), GAP).into_iter().nth(i)
+                {
+                    self.divider_drag = Some(DividerDrag {
+                        path: d.path,
+                        split: d.split,
+                        area: d.area,
+                    });
+                }
+            }
+            Msg::CloseRequested => return self.quit(),
+            _ => {}
+        }
+        Task::none()
+    }
+
+    /// Messages about agents on servers and on this computer.
+    fn on_agents_msg(&mut self, msg: Msg) -> Task<Msg> {
+        match msg {
+            Msg::AgentSettled(pane) => {
+                // The spinner may have started again in the meantime.
+                if self.away
+                    && !self.agent_working.contains(&pane)
+                    && self.panes.contains_key(&pane)
+                {
+                    let words = if self.asks(pane) {
+                        "{}: waiting for your answer"
+                    } else {
+                        "{}: finished"
+                    };
+                    let body = crate::i18n::trf(words, &[&self.tab_name(pane)]);
+                    self.tell(pane, "Tessarum", &body);
+                }
+            }
+            Msg::McpCall(slot) => {
+                let request = slot.0.lock().ok().and_then(|mut s| s.take());
+                if let Some(request) = request {
+                    self.on_mcp(request);
+                }
+            }
+            Msg::McpAnswer(yes) => {
+                if let Some(send) = self.pending_mcp.take() {
+                    let answer = if !yes {
+                        Err("the person declined".to_string())
+                    } else if send.run {
+                        match self.at_empty_prompt(send.pane) {
+                            Err(why) => Err(why),
+                            Ok(()) => match self.panes.get(&send.pane) {
+                                Some(p) => {
+                                    match p.session.write(format!("{}\r", send.text).as_bytes()) {
+                                        Ok(()) => {
+                                            self.agent_runs.insert(send.pane, send.reply);
+                                            return Task::none();
+                                        }
+                                        Err(e) => Err(e.to_string()),
+                                    }
+                                }
+                                None => Err("the terminal was closed".to_string()),
+                            },
                         }
-                        settings_ui::Update::Available(found)
+                    } else {
+                        match self.panes.get(&send.pane) {
+                            Some(p) => match p.session.write(send.text.as_bytes()) {
+                                Ok(()) => Ok(format!("typed {} bytes", send.text.len())),
+                                Err(e) => Err(e.to_string()),
+                            },
+                            None => Err("the terminal was closed".to_string()),
+                        }
+                    };
+                    let _ = send.reply.send(answer);
+                }
+            }
+            Msg::AgentFacts(found) => self.agent_facts = found.into_iter().collect(),
+            Msg::ServersCompared(pane, result) => match result {
+                Ok(report) if self.panes.contains_key(&pane) => {
+                    self.notice = None;
+                    return self.ask_about(pane, COMPARE_QUESTION.to_string(), true, report);
+                }
+                Ok(_) => {}
+                Err(why) => {
+                    self.notice = Some(crate::i18n::trf("Cannot look at the server: {}", &[&why]));
+                }
+            },
+            Msg::AgentTunnels(pane, id, opened) => {
+                if !self.panes.contains_key(&pane) {
+                    return Task::none();
+                }
+                match opened {
+                    Ok(tunnels) => {
+                        for (provider, port, token) in tunnels {
+                            self.agent_tunnels.insert((pane, provider), (port, token));
+                        }
+                        return self.agent_here(pane, &id);
                     }
-                    Ok(None) => settings_ui::Update::UpToDate,
-                    Err(_) if quiet => settings_ui::Update::Unknown,
-                    Err(why) => settings_ui::Update::Failed(why),
-                };
+                    Err(e) => {
+                        self.notice = Some(crate::i18n::trf(
+                            "Cannot give the agent a key through the connection: {}",
+                            &[&e],
+                        ));
+                    }
+                }
             }
-            Msg::UpdateInstalled(result) => {
-                self.update_state = match result {
-                    Ok(version) => settings_ui::Update::Installed(version),
-                    Err(why) => settings_ui::Update::Failed(why),
-                };
-            }
-            Msg::Welcome(act) => return self.on_welcome(act),
             Msg::ServerAgentOpen(pane) => return self.open_server_agent(pane),
             Msg::ServerAgent(m) => return self.on_server_agent(m),
             Msg::ServerCheck(pane) => {
@@ -582,32 +1101,24 @@ impl App {
                     self.notice = Some(crate::i18n::trf("Cannot look at the server: {}", &[&why]));
                 }
             },
-            Msg::OpenGroup(group) => {
-                self.sidebar_hover = false;
-                self.open_group(&group);
-            }
-            Msg::ConfirmDanger => {
-                if let Some(d) = self.danger.take() {
-                    self.send(d.pane, &d.bytes);
+            _ => {}
+        }
+        Task::none()
+    }
+
+    /// Messages about questions to a model and saved commands.
+    fn on_asking_msg(&mut self, msg: Msg) -> Task<Msg> {
+        match msg {
+            Msg::AskInput(t) => {
+                if let Some(a) = &mut self.ask_ai {
+                    a.text = t;
                 }
             }
-            Msg::CancelDanger => self.danger = None,
-            Msg::ReadAloud(pane) => {
-                let picked = self.panes.get(&pane).and_then(|p| {
-                    let (a, b) = p.selection.filter(|s| !s.is_empty())?.ordered();
-                    p.session.text_in_range(a, b).ok()
-                });
-                match picked.filter(|t| !t.trim().is_empty()) {
-                    Some(text) => {
-                        if let Err(why) = self.speaker.say(&text) {
-                            self.notice = Some(crate::i18n::tr(why).to_string());
-                        }
-                    }
-                    None => {
-                        self.notice =
-                            Some(crate::i18n::tr("Select the text to read first.").to_string());
-                    }
-                }
+            Msg::AiScreen(pane, fix) => {
+                let Some(tail) = self.screen_text(pane) else {
+                    return Task::none();
+                };
+                return self.start_ai(pane, fix, tail);
             }
             Msg::AiDetail(pane) => {
                 if let Some(tail) = self.screen_text(pane) {
@@ -631,36 +1142,6 @@ impl App {
                 }
             }
             Msg::AiDetailClose => self.ai_detail = None,
-            Msg::ToggleRecord(pane) => self.toggle_recording(pane),
-            Msg::QuakePoll => {
-                let wanted = self.settings.config.window.quake_hotkey.clone();
-                if let Err(e) = self.quake.ensure(wanted.as_deref()) {
-                    // Said once: the poll stops asking for a shortcut that cannot be set.
-                    self.settings.config.window.quake_hotkey = None;
-                    self.notice = Some(crate::i18n::trf(
-                        "Cannot set the global shortcut: {}",
-                        &[&e],
-                    ));
-                } else if self.quake.pressed() {
-                    self.quake.shown = !self.quake.shown;
-                    let shown = self.quake.shown;
-                    return window::oldest().then(move |id| {
-                        let Some(id) = id else {
-                            return Task::none();
-                        };
-                        if shown {
-                            Task::batch([
-                                window::set_mode(id, window::Mode::Windowed),
-                                window::minimize(id, false),
-                                window::gain_focus(id),
-                            ])
-                        } else {
-                            window::set_mode(id, window::Mode::Hidden)
-                        }
-                    });
-                }
-            }
-            Msg::Containers(found) => self.settings.set_containers(found),
             Msg::AskGo => {
                 let Some(a) = &mut self.ask_ai else {
                     return Task::none();
@@ -765,7 +1246,7 @@ impl App {
                         });
                     }
                     // Typed at the prompt, not run: you read it and press Enter.
-                    Ok(cmd) => self.send(pane, cmd.as_bytes()),
+                    Ok(cmd) => self.type_at_prompt(pane, &cmd),
                     Err(e) => {
                         self.notice = Some(crate::i18n::trf("Ask AI: {}", &[&e]));
                     }
@@ -773,13 +1254,9 @@ impl App {
             }
             Msg::AiType(pane, cmd) => {
                 self.ai_answer = None;
-                self.send(pane, cmd.as_bytes());
+                self.type_at_prompt(pane, &cmd);
             }
             Msg::AiCopy(text) => return clipboard::write(text),
-            Msg::CloseAnswer => {
-                self.ai_answer = None;
-                self.ai_follow = None;
-            }
             Msg::AiFollow(typed) => {
                 let open = self.ai_follow.is_some();
                 self.ai_follow = Some(typed);
@@ -788,67 +1265,82 @@ impl App {
                 }
             }
             Msg::AiFollowGo => return self.follow_up(),
-            Msg::Noop => {}
             Msg::QuickClose => self.quick_menu = None,
             Msg::QuickGroup(id) => {
                 let open = self.open_category();
                 self.quick_group = Some(if open == id { String::new() } else { id });
             }
-            Msg::Dismiss => {
-                self.profile_menu = false;
-                self.tab_menu = None;
-                self.rename = None;
-                self.ask_ai = None;
-                self.ai_answer = None;
-                self.palette = None;
-            }
-            Msg::RenameInput(t) => {
-                if let Some(r) = &mut self.rename {
-                    r.text = t;
+            Msg::QuickMenu(p) => {
+                self.quick_menu = if self.quick_menu == Some(p) {
+                    None
+                } else {
+                    Some(p)
+                };
+                if self.quick_menu.is_some() {
+                    self.quick_query.clear();
+                    let ask = self.ask_tools(p);
+                    return Task::batch([ask, iced::widget::operation::focus(quick_search_id())]);
                 }
             }
-            Msg::RenameDone => {
-                if let Some(r) = self.rename.take() {
-                    self.workspace.rename_tab(r.index, Some(r.text));
-                    self.sync_title();
-                    self.save();
-                }
-            }
-            Msg::ZsendInput(t) => {
-                if let Some(z) = &mut self.zsend {
-                    z.1 = t;
-                }
-            }
-            Msg::ZsendDone => {
-                if let Some((pane, text)) = self.zsend.take()
-                    && let Some(p) = self.panes.get(&pane)
+            Msg::QuickQuery(q) => self.quick_query = q,
+            Msg::QuickFirst => {
+                let commands = crate::quick::all(&self.settings.config);
+                if let Some(pane) = self.quick_menu
+                    && let Some(&i) = matching(&commands, &self.quick_query).first()
                 {
-                    let files: Vec<PathBuf> = text
-                        .split(';')
-                        .map(str::trim)
-                        .filter(|t| !t.is_empty())
-                        .map(expand_home)
-                        .collect();
-                    p.session.zmodem_send(files);
+                    return self.update_inner(Msg::QuickRun(pane, i));
                 }
             }
-            Msg::ZsendCancel => self.cancel_zsend(),
-            Msg::Reconnect(pane) => return self.begin(Pending::Reconnect(pane)),
-            Msg::PaletteInput(q) => {
-                if let Some(p) = &mut self.palette {
-                    p.query = q;
-                    p.selected = 0;
+            Msg::ExplainFailed(pane) => {
+                if let Some(tail) = self.failed_command(pane) {
+                    self.failed.remove(&pane);
+                    return self.start_ai(pane, false, tail);
                 }
             }
-            Msg::PaletteMove(d) => {
-                if let Some(p) = &mut self.palette {
-                    let n = palette::filter(&p.items, &p.query).len() as i32;
-                    if n > 0 {
-                        p.selected = (p.selected as i32 + d).rem_euclid(n) as usize;
+            Msg::QuickRun(p, i) => {
+                self.quick_menu = None;
+                if let Some(q) = crate::quick::all(&self.settings.config).into_iter().nth(i) {
+                    let names = crate::vars::names(&q.command);
+                    if names.is_empty() {
+                        self.run_quick(p, &q.command, q.enter);
+                    } else {
+                        self.quick_form = Some(QuickForm {
+                            pane: p,
+                            title: q.name,
+                            values: vec![String::new(); names.len()],
+                            names,
+                            command: q.command,
+                            enter: q.enter,
+                        });
+                        return iced::widget::operation::focus(blank_id(0));
                     }
                 }
             }
-            Msg::PaletteRun(choice) => return self.run_palette(choice),
+            Msg::QuickValue(i, value) => {
+                if let Some(v) = self.quick_form.as_mut().and_then(|f| f.values.get_mut(i)) {
+                    *v = value;
+                }
+            }
+            Msg::QuickSubmit => {
+                // Every blank has to be filled: an empty one in `rm -r {?folder}/*` would name
+                // the whole disk.
+                if self.quick_form.as_ref().is_some_and(QuickForm::ready)
+                    && let Some(f) = self.quick_form.take()
+                {
+                    let command = crate::vars::fill(&f.command, &f.names, &f.values);
+                    self.run_quick(f.pane, &command, f.enter);
+                }
+            }
+            Msg::QuickCancel => self.quick_form = None,
+            _ => {}
+        }
+        Task::none()
+    }
+
+    /// Messages about connections and the vault.
+    fn on_connections_msg(&mut self, msg: Msg) -> Task<Msg> {
+        match msg {
+            Msg::Reconnect(pane) => return self.begin(Pending::Reconnect(pane)),
             Msg::UnlockInput(t) => {
                 if let Some(u) = &mut self.unlock {
                     *u.pass = t;
@@ -856,21 +1348,18 @@ impl App {
             }
             Msg::UnlockCancel => self.unlock = None,
             Msg::UnlockSubmit => return self.try_unlock(),
+            _ => {}
+        }
+        Task::none()
+    }
+
+    /// Messages about the file panel and the forwarded ports.
+    fn on_files_msg(&mut self, msg: Msg) -> Task<Msg> {
+        match msg {
             Msg::SftpToggle(pane) => return self.sftp_toggle(pane),
             Msg::PortsToggle(pane) => {
                 if self.ports.remove(&pane).is_none() {
                     self.ports.insert(pane, ports_panel::Panel::default());
-                }
-            }
-            Msg::TogglePinPane(pane) => {
-                if let Some(i) = self
-                    .workspace
-                    .tabs()
-                    .iter()
-                    .position(|t| t.root.panes().contains(&pane))
-                {
-                    self.workspace.toggle_pin(i);
-                    self.save();
                 }
             }
             Msg::Ports(pane, m) => return self.on_ports(pane, m),
@@ -976,339 +1465,7 @@ impl App {
                         .map_err(|e| e.to_string())
                 });
             }
-            Msg::CloudListed(result) => {
-                self.notice = Some(match result {
-                    Ok(found) if found.profiles.is_empty() && found.notes.is_empty() => {
-                        crate::i18n::tr("No machines there").into()
-                    }
-                    Ok(found) => self.add_imported(&found),
-                    Err(why) => crate::i18n::trf("Cannot import: {}", &[&why]),
-                });
-            }
-            Msg::ImportPicked(None) => {}
-            Msg::ImportPicked(Some(path)) => self.notice = Some(self.import_from(&path)),
-            Msg::Dropped(path) => return self.sftp_upload(path),
-            Msg::OpenSettings => self.open_settings(),
-            Msg::SettingsTabPress => self.settings_active = true,
-            Msg::CloseSettings => {
-                self.settings_page = None;
-                self.settings_active = false;
-            }
-            Msg::Settings(m) => {
-                self.switch_kick = true;
-                if let Some(task) = self.on_agent_message(&m) {
-                    return task;
-                }
-                if let Some(task) = self.on_vault_message(&m) {
-                    return task;
-                }
-                if let Some(task) = self.on_update_message(&m) {
-                    return task;
-                }
-                self.on_settings(m);
-            }
-            Msg::DragWindow => return window::oldest().and_then(window::drag),
-            Msg::TitleGrip(on) => return title_grip(on),
-            Msg::TabMenu(i) => self.tab_menu = Some(i),
-            Msg::CloseTabMenu => self.tab_menu = None,
-            Msg::DividerHover(h) => {
-                if let Some(old) = self.divider_hover {
-                    self.anim.aim(AnimKey::Divider(old), 0.0);
-                }
-                if let Some(new) = h {
-                    self.anim.aim(AnimKey::Divider(new), 1.0);
-                }
-                self.divider_hover = h;
-            }
-            Msg::Fullscreen => {
-                let pane = self.workspace.active_tab().map(|t| t.active);
-                if let Some(pane) = pane {
-                    return self.command(pane, Command::Fullscreen);
-                }
-            }
-            Msg::QuickMenu(p) => {
-                self.quick_menu = if self.quick_menu == Some(p) {
-                    None
-                } else {
-                    Some(p)
-                };
-                if self.quick_menu.is_some() {
-                    self.quick_query.clear();
-                    let ask = self.ask_tools(p);
-                    return Task::batch([ask, iced::widget::operation::focus(quick_search_id())]);
-                }
-            }
-            Msg::QuickQuery(q) => self.quick_query = q,
-            Msg::QuickFirst => {
-                let commands = crate::quick::all(&self.settings.config);
-                if let Some(pane) = self.quick_menu
-                    && let Some(&i) = matching(&commands, &self.quick_query).first()
-                {
-                    return self.update_inner(Msg::QuickRun(pane, i));
-                }
-            }
-            Msg::Tools(pane, found) => {
-                if let Some(found) = found {
-                    self.tools.insert(pane, found);
-                }
-            }
-            Msg::ExplainFailed(pane) => {
-                if let Some(tail) = self.failed_command(pane) {
-                    self.failed.remove(&pane);
-                    return self.start_ai(pane, false, tail);
-                }
-            }
-            Msg::DismissFailed(pane) => {
-                self.failed.remove(&pane);
-            }
-            Msg::QuickRun(p, i) => {
-                self.quick_menu = None;
-                if let Some(q) = crate::quick::all(&self.settings.config).into_iter().nth(i) {
-                    let names = crate::vars::names(&q.command);
-                    if names.is_empty() {
-                        self.run_quick(p, &q.command, q.enter);
-                    } else {
-                        self.quick_form = Some(QuickForm {
-                            pane: p,
-                            title: q.name,
-                            values: vec![String::new(); names.len()],
-                            names,
-                            command: q.command,
-                            enter: q.enter,
-                        });
-                        return iced::widget::operation::focus(blank_id(0));
-                    }
-                }
-            }
-            Msg::QuickValue(i, value) => {
-                if let Some(v) = self.quick_form.as_mut().and_then(|f| f.values.get_mut(i)) {
-                    *v = value;
-                }
-            }
-            Msg::QuickSubmit => {
-                // Every blank has to be filled: an empty one in `rm -r {?folder}/*` would name
-                // the whole disk.
-                if self.quick_form.as_ref().is_some_and(QuickForm::ready)
-                    && let Some(f) = self.quick_form.take()
-                {
-                    let command = crate::vars::fill(&f.command, &f.names, &f.values);
-                    self.run_quick(f.pane, &command, f.enter);
-                }
-            }
-            Msg::QuickCancel => self.quick_form = None,
-            Msg::EverywhereInput(q) => self.find_everywhere(q),
-            Msg::EverywhereGo(i) => self.go_to_hit(i),
-            Msg::TabAction(i, action) => {
-                self.tab_menu = None;
-                return self.tab_action(i, action);
-            }
-            Msg::TabHover(j) => {
-                if let Some(old) = self.hover_tab {
-                    self.anim.aim(AnimKey::Tab(old), 0.0);
-                }
-                self.anim.aim(AnimKey::Tab(j), 1.0);
-                self.hover_tab = Some(j);
-                if let Some(i) = self.tab_drag
-                    && i != j
-                {
-                    self.workspace.move_tab(i, j);
-                    self.tab_drag = Some(j);
-                }
-            }
-            Msg::CloseTab(i) => return self.close_tabs(&[i]),
-            Msg::NewTab => {
-                let (profile, cwd) = (
-                    self.settings.config.default_profile.clone(),
-                    self.active_cwd(),
-                );
-                return self.begin(Pending::NewTab(profile, cwd));
-            }
-            Msg::ProfileMenu => {
-                self.profile_menu = !self.profile_menu;
-                self.picker_at = self.pointer;
-                self.picker.clear();
-                if self.profile_menu {
-                    return iced::widget::operation::focus(iced::widget::Id::new("picker"));
-                }
-            }
-            Msg::PickerInput(t) => {
-                self.picker = t;
-                self.picker_sel = 0;
-            }
-            Msg::SidebarToggle => self.sidebar_pinned = !self.sidebar_pinned,
-            Msg::SidebarHover(on) => self.sidebar_hover = on,
-            Msg::HotkeyKey(key, mods) => {
-                let id = self.settings_page.as_mut().and_then(|p| p.capturing.take());
-                if let Some(id) = id {
-                    if matches!(key, keyboard::Key::Named(keyboard::key::Named::Escape)) {
-                        return Task::none();
-                    }
-                    if let Some(spec) = term_ui::keymap::chord_spec(&key, mods) {
-                        return self.update(Msg::Settings(settings_ui::Msg::HotkeySet(id, spec)));
-                    }
-                    // Only modifiers so far: keep listening.
-                    if let Some(p) = self.settings_page.as_mut() {
-                        p.capturing = Some(id);
-                    }
-                }
-            }
-            Msg::SidebarPointer(p) => {
-                if p.x > SIDEBAR_W || p.y < TAB_BAR {
-                    self.sidebar_hover = false;
-                }
-            }
-            Msg::SidebarFilter(t) => self.sidebar_filter = t,
-            Msg::SidebarNew => {
-                self.open_settings();
-                self.sidebar_hover = false;
-                if let Some(p) = &mut self.settings_page {
-                    p.section = settings_ui::Section::Profiles;
-                    p.profile_form = Some(crate::profile_form::ProfileForm::new("ssh"));
-                }
-            }
-            Msg::SidebarEdit(name) => {
-                self.open_settings();
-                self.sidebar_hover = false;
-                if let Some(p) = &mut self.settings_page {
-                    p.section = settings_ui::Section::Profiles;
-                    if let Some(profile) = self.settings.config.profiles.get(&name) {
-                        p.profile_form = Some(crate::profile_form::ProfileForm::from_profile(
-                            &name, profile,
-                        ));
-                    }
-                }
-            }
-            Msg::PickerMove(d) => {
-                let n = self.picker_order().len();
-                if n > 0 {
-                    self.picker_sel = (self.picker_sel as i32 + d).rem_euclid(n as i32) as usize;
-                }
-            }
-            Msg::PickerClearRecent => {
-                self.recent.clear();
-                self.save_recent();
-            }
-            Msg::PickerSubmit => {
-                let query = self.picker.trim().to_string();
-                let order = self.picker_order();
-                if let Some(name) = order.get(self.picker_sel).or(order.first()) {
-                    return self.update(Msg::NewTabProfile(name.clone()));
-                }
-                if let Some(profile) = profile_from_address(&query) {
-                    self.settings.config.profiles.insert(query.clone(), profile);
-                    self.save_config();
-                    return self.update(Msg::NewTabProfile(query));
-                }
-            }
-            Msg::NewTabProfile(name) => {
-                self.profile_menu = false;
-                self.recent.retain(|r| r != &name);
-                self.recent.insert(0, name.clone());
-                self.recent.truncate(5);
-                self.save_recent();
-                return self.begin(Pending::NewTab(name, None));
-            }
-            Msg::DividerPress(i) => {
-                if let Some(tab) = self.workspace.active_tab()
-                    && let Some(d) = tab.root.dividers(self.area(), GAP).into_iter().nth(i)
-                {
-                    self.divider_drag = Some(DividerDrag {
-                        path: d.path,
-                        split: d.split,
-                        area: d.area,
-                    });
-                }
-            }
-            Msg::PointerMoved(p) => self.on_pointer(p),
-            Msg::PointerReleased => {
-                if self.divider_drag.take().is_some() {
-                    self.save();
-                }
-                self.tab_drag = None;
-            }
-            Msg::SearchInput(q) => {
-                if let Some(s) = &mut self.search {
-                    s.query = q;
-                }
-                self.run_search(true);
-            }
-            Msg::SearchNext => self.step_search(1),
-            Msg::SearchPrev => self.step_search(-1),
-            Msg::SearchCase => {
-                if let Some(s) = &mut self.search {
-                    s.case_sensitive = !s.case_sensitive;
-                }
-                self.run_search(true);
-            }
-            Msg::SearchWord => {
-                if let Some(s) = &mut self.search {
-                    s.whole_word = !s.whole_word;
-                }
-                self.run_search(true);
-            }
-            Msg::SearchRegex => {
-                if let Some(s) = &mut self.search {
-                    s.regex = !s.regex;
-                }
-                self.run_search(true);
-            }
-            Msg::SearchClose => self.search = None,
-            Msg::Escape => {
-                self.danger = None;
-                self.speaker.stop();
-                self.welcome = None;
-                // One press closes what is on top, and nothing else.
-                if let Some(m) = self.pending_mcp.take() {
-                    let _ = m.reply.send(Err("the person declined".to_string()));
-                } else {
-                    let closed = std::mem::take(&mut self.chat.focused)
-                        || self.server_agent.take().is_some()
-                        || self.quick_form.take().is_some()
-                        || self.everywhere.take().is_some()
-                        || self.library.take().is_some()
-                        || self.pending_close.take().is_some()
-                        || self.pending_paste.take().is_some()
-                        || self.unlock.take().is_some()
-                        || self.ai_follow.take().is_some()
-                        || self.ai_detail.take().is_some()
-                        || self.quick_menu.take().is_some()
-                        || self
-                            .workspace
-                            .active_pane()
-                            .is_some_and(|p| self.ports.remove(&p).is_some());
-                    if !closed {
-                        self.palette = None;
-                        self.search = None;
-                        self.rename = None;
-                        self.ask_ai = None;
-                        self.ai_answer = None;
-                        self.cancel_zsend();
-                        self.profile_menu = false;
-                        self.tab_menu = None;
-                    }
-                }
-            }
-            Msg::ConfigChanged => self.reload(),
-            Msg::DismissNotice => {
-                self.notice = None;
-                self.problems.clear();
-            }
-            Msg::Autosave => {
-                self.save();
-                self.expire_notice();
-                let minutes = self.settings.config.vault.autolock_minutes;
-                if self.vault.is_some()
-                    && minutes > 0
-                    && self.vault_used.elapsed() >= Duration::from_secs(u64::from(minutes) * 60)
-                {
-                    // Dropping the vault wipes its secrets from memory.
-                    self.vault = None;
-                    self.notice = Some(
-                        crate::i18n::tr("The vault was locked after a period of no use.").into(),
-                    );
-                }
-            }
-            Msg::CloseRequested => return self.quit(),
+            _ => {}
         }
         Task::none()
     }

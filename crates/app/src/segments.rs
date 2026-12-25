@@ -1,7 +1,8 @@
 //! A group of buttons drawn as one block: rounded on the outside, straight where the buttons
 //! meet.
 
-use iced::widget::{Row, button, container};
+use crate::press::button;
+use iced::widget::{Row, container};
 use iced::{Background, Border, Color, Element, Theme, border};
 
 use crate::tokens::radius;

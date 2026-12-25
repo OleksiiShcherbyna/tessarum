@@ -82,6 +82,25 @@ impl App {
             window::resize_events().map(|(_, size)| Msg::Resized(size)),
             window::close_requests().map(|_| Msg::CloseRequested),
             iced::time::every(Duration::from_secs(5)).map(|_| Msg::Autosave),
+            // Only keys no field and no terminal took: the Enter that brought a question up
+            // must not answer it.
+            iced::event::listen_with(|event, status, _| {
+                let iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(key),
+                    repeat: false,
+                    modifiers,
+                    ..
+                }) = event
+                else {
+                    return None;
+                };
+                match key {
+                    _ if status != iced::event::Status::Ignored => None,
+                    keyboard::key::Named::Enter => Some(Msg::DialogKey(true)),
+                    keyboard::key::Named::Tab => Some(Msg::Walk(modifiers.shift())),
+                    _ => None,
+                }
+            }),
             iced::event::listen_with(|event, _, _| match event {
                 iced::Event::Keyboard(keyboard::Event::KeyPressed {
                     key: keyboard::Key::Named(keyboard::key::Named::Escape),

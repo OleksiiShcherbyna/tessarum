@@ -80,7 +80,14 @@ impl Saved {
         match term_config::read_private(&paths.session()) {
             Ok(None) => None,
             Ok(Some(text)) => Self::from_toml(&text)
-                .inspect_err(|e| tracing::warn!(%e, "saved session ignored"))
+                .inspect_err(|e| {
+                    tracing::warn!(%e, "saved session ignored");
+                    // The next save would write over it: keep what was there.
+                    let copy = paths.session().with_extension("toml.damaged");
+                    if let Err(e) = term_config::write_private(&copy, &text) {
+                        tracing::warn!(%e, "cannot keep the damaged session");
+                    }
+                })
                 .ok(),
             Err(e) => {
                 tracing::warn!(%e, "saved session ignored");

@@ -82,6 +82,8 @@ pub struct Cursor {
 pub struct Modes {
     /// Alternate screen is active (vim, htop, tmux).
     pub alt_screen: bool,
+    /// The program asked to be told when it gains and loses focus (`ESC [I`, `ESC [O`).
+    pub focus_events: bool,
     /// Pasted text must be wrapped in `ESC [200~` ... `ESC [201~`.
     pub bracketed_paste: bool,
     /// Arrow keys send `ESC O x` instead of `ESC [ x`.
@@ -107,6 +109,9 @@ pub struct Snapshot {
     pub rows: usize,
     /// `rows * cols` cells, row by row.
     pub cells: Vec<Cell>,
+    /// Marks that belong to a cell's character (accents, the breve of a decomposed `й`, emoji
+    /// joiners), by the index of the cell, in order. Kept aside: hardly any cell has one.
+    pub marks: Vec<(usize, Box<str>)>,
     /// The cursor, if it is visible.
     pub cursor: Option<Cursor>,
     /// Lines the view is scrolled back (0 = bottom).
@@ -127,13 +132,23 @@ impl Snapshot {
         (row < self.rows && col < self.cols).then(|| &self.cells[row * self.cols + col])
     }
 
+    /// The marks on the cell at `index`; empty for nearly all.
+    pub fn marks_at(&self, index: usize) -> &str {
+        self.marks
+            .binary_search_by_key(&index, |(i, _)| *i)
+            .ok()
+            .map_or("", |at| &self.marks[at].1)
+    }
+
     /// The text of one row, without trailing spaces.
     pub fn row_text(&self, row: usize) -> String {
-        let mut s: String = (0..self.cols)
-            .filter_map(|c| self.cell(row, c))
-            .filter(|c| !c.attrs.spacer)
-            .map(|c| c.ch)
-            .collect();
+        let mut s = String::new();
+        for col in 0..self.cols {
+            if let Some(c) = self.cell(row, col).filter(|c| !c.attrs.spacer) {
+                s.push(c.ch);
+                s.push_str(self.marks_at(row * self.cols + col));
+            }
+        }
         s.truncate(s.trim_end().len());
         s
     }

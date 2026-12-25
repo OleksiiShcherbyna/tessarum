@@ -153,6 +153,7 @@ fn scenes() -> Vec<Scene> {
         ("tab-menu", |app, _| app.tab_menu = Some(0)),
         ("palette", |app, _| {
             app.palette = Some(CommandPalette {
+                keys: app.shortcut_labels(),
                 query: String::new(),
                 selected: 0,
                 items: app.palette_items(),

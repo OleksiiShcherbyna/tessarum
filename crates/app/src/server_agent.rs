@@ -6,7 +6,8 @@
 //! What a server prints is not ours to trust: it may try to talk the model into a command, and
 //! the person reading each one is what stands in the way.
 
-use iced::widget::{Column, button, column, container, row, text};
+use crate::press::button;
+use iced::widget::{Column, column, container, row, text};
 
 use super::*;
 
@@ -307,26 +308,34 @@ impl App {
     pub(super) fn server_agent_box<'a>(&self, run: &'a Run) -> Element<'a, Msg> {
         let send = |m: Msg2| Msg::ServerAgent(m);
         let mono = |s: &str| text(s.to_string()).size(12).font(iced::Font::MONOSPACE);
-        let mut body = Column::new().spacing(10);
+        let mut body = Column::new().spacing(8);
         for s in &run.steps {
-            let mut step = Column::new().spacing(3);
+            let mut step = Column::new().spacing(4);
             if !s.command.is_empty() {
                 step = step.push(mono(&format!("$ {}", s.command)));
             }
             step = step.push(match &s.outcome {
-                Outcome::Printed(o) => mono(end_of(o.trim_end(), 600)).color(MUTED),
-                Outcome::Declined(w) => text(w.clone()).size(12).color(MUTED),
+                Outcome::Printed(o) => mono(end_of(o.trim_end(), 600)).style(crate::kit::muted),
+                Outcome::Declined(w) => text(w.clone()).size(12).style(crate::kit::muted),
             });
             body = body.push(step);
         }
         match &run.state {
             State::Asking => {}
             State::Thinking => {
-                body = body.push(text(crate::i18n::tr("Thinking...")).size(13).color(MUTED));
+                body = body.push(
+                    text(crate::i18n::tr("Thinking..."))
+                        .size(13)
+                        .style(crate::kit::muted),
+                );
             }
             State::Running { command } => {
                 body = body.push(mono(&format!("$ {command}")));
-                body = body.push(text(crate::i18n::tr("Running...")).size(13).color(MUTED));
+                body = body.push(
+                    text(crate::i18n::tr("Running..."))
+                        .size(13)
+                        .style(crate::kit::muted),
+                );
             }
             State::Proposed { say, command } => {
                 body = body.push(text(say.clone()).size(13));
@@ -362,14 +371,14 @@ impl App {
             }
         }
         let asking = matches!(run.state, State::Asking);
-        let mut all = column![text(crate::i18n::tr("Agent on this server")).size(18)].spacing(10);
+        let mut all = column![text(crate::i18n::tr("Agent on this server")).size(18)].spacing(8);
         if asking {
             all = all.push(
                 text(crate::i18n::tr(
                     "It proposes one command at a time and runs it only when you press the button. What the commands print is sent to the model, with secrets in the usual forms blanked out.",
                 ))
                 .size(12)
-                .color(MUTED),
+                .style(crate::kit::muted),
             );
             all = all.push(
                 crate::kit::text_input(
@@ -382,7 +391,7 @@ impl App {
                 .padding([8, 12]),
             );
         } else {
-            all = all.push(text(run.task.clone()).size(13).color(MUTED));
+            all = all.push(text(run.task.clone()).size(13).style(crate::kit::muted));
             // The history scrolls; the box and the buttons under it stay in the window.
             all = all.push(
                 container(
@@ -410,7 +419,7 @@ impl App {
                 .style(crate::kit::secondary)
                 .on_press(send(Msg2::Close))
         ]
-        .spacing(10);
+        .spacing(8);
         if asking {
             buttons = buttons.push(
                 button(text(crate::i18n::tr("Start")).size(13))
