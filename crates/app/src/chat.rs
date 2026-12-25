@@ -1,8 +1,9 @@
 //! The AI chat: a panel on the right of the window. You pick who answers (a signed-in Claude
 //! Code or Codex, or a provider whose API key you stored) and which model, and talk to it.
 //!
-//! Nothing from the terminal is sent: only what is typed here. The model gets no tools and can
-//! run nothing; a command in an answer can be copied or typed at your prompt, not run.
+//! Nothing from the terminal is sent unless asked for: a piece attached to one question, or, while
+//! the person has switched it on, the end of the active terminal with each. The model gets no
+//! tools and can run nothing; a command in an answer can be copied or typed at your prompt, not run.
 
 use std::collections::HashMap;
 
@@ -113,6 +114,8 @@ pub enum Msg {
     Attach(Source),
     Attached(Option<String>),
     Detach,
+    /// Send the end of the active terminal with each question, or stop doing that.
+    Follow(bool),
     Pick(Backend),
     Model(Model),
     /// What a provider says it has.
@@ -130,6 +133,8 @@ pub enum Msg {
 pub enum Source {
     Selection,
     LastOutput,
+    /// What the active terminal shows, with some of what scrolled above it.
+    Screen,
 }
 
 /// What the window has to do for the chat.
@@ -159,6 +164,8 @@ pub struct Chat {
     pub turns: Vec<Turn>,
     /// Taken from the terminal for the next question.
     attached: Option<String>,
+    /// Each question takes the end of the active terminal along. Off again at the next launch.
+    follow: bool,
     /// The answer as far as it has come.
     partial: String,
     /// Who can answer on this computer, found when the panel is opened.
@@ -242,6 +249,17 @@ impl Chat {
             .into_iter()
             .find(|m| m.id == id)
             .unwrap_or_else(|| Model::new(id, id))
+    }
+
+    /// Sending now would be a question that wants the screen: it is on, a question is written and
+    /// nothing was attached by hand.
+    pub fn wants_screen(&self, msg: &Msg) -> bool {
+        matches!(msg, Msg::Send)
+            && self.follow
+            && self.attached.is_none()
+            && self.waiting.is_none()
+            && self.backend.is_some()
+            && !self.input.trim().is_empty()
     }
 
     /// How much of a window this wide the panel takes.
@@ -329,6 +347,7 @@ impl Chat {
             Msg::Attach(source) => return Some(Action::Attach(source)),
             Msg::Attached(text) => self.attached = text,
             Msg::Detach => self.attached = None,
+            Msg::Follow(on) => self.follow = on,
             Msg::Pick(b) => {
                 if self.backend != Some(b) {
                     self.backend = Some(b);
@@ -528,6 +547,33 @@ impl Chat {
             .spacing(4)
             .into(),
         };
+        let follow = button(
+            row![
+                icon(
+                    if self.follow {
+                        Icon::Check
+                    } else {
+                        Icon::Terminal
+                    },
+                    11.0
+                ),
+                text(crate::i18n::tr(if self.follow {
+                    "The screen goes with each question"
+                } else {
+                    "Send the screen with each question"
+                }))
+                .size(12),
+            ]
+            .spacing(4)
+            .align_y(iced::Center),
+        )
+        .padding([3, 8])
+        .style(if self.follow {
+            kit::secondary
+        } else {
+            kit::ghost
+        })
+        .on_press(Msg::Follow(!self.follow));
         let ask = row![
             kit::text_input(crate::i18n::tr("Message"), &self.input)
                 .id(input_id())
@@ -548,6 +594,7 @@ impl Chat {
                 .anchor_bottom()
                 .height(Fill),
             from_terminal,
+            follow,
             ask,
         ]
         .spacing(8)
@@ -683,6 +730,21 @@ mod tests {
         };
         assert!(prompt.contains("User: hello") && prompt.ends_with("User: and now?"));
         assert!(!prompt.contains("no network"), "a failure is not sent back");
+    }
+
+    #[test]
+    fn the_screen_is_wanted_only_while_switched_on_and_for_a_real_question() {
+        let mut c = ready();
+        c.update(Msg::Input("why?".into()));
+        assert!(!c.wants_screen(&Msg::Send), "off unless switched on");
+        c.update(Msg::Follow(true));
+        assert!(c.wants_screen(&Msg::Send));
+        assert!(!c.wants_screen(&Msg::Stop));
+        c.update(Msg::Attached(Some("chosen by hand".into())));
+        assert!(!c.wants_screen(&Msg::Send), "what was chosen goes instead");
+        c.update(Msg::Detach);
+        c.update(Msg::Input("   ".into()));
+        assert!(!c.wants_screen(&Msg::Send));
     }
 
     #[test]

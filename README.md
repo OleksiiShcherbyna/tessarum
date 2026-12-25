@@ -78,7 +78,7 @@ Text leaves your computer only when you ask, with passwords, keys and tokens in 
 </tr>
 </table>
 
-**A chat beside the terminal**. A panel on the right with Claude Code, Codex or a provider whose key you stored, and the model you pick. Only what you type there is sent.
+**A chat beside the terminal**. A panel on the right with Claude Code, Codex or a provider whose key you stored, and the model you pick. What you type there is sent, with what you attach; switch on **Send the screen with each question** and it sees the active terminal too, with secrets blanked out.
 
 <p align="center">
   <img src="assets/readme/chat.png" width="920" alt="The AI chat panel beside the terminal">

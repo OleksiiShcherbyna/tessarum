@@ -386,6 +386,12 @@ impl App {
                 let (a, b) = p.selection.filter(|sel| !sel.is_empty())?.ordered();
                 p.session.text_in_range(a, b).ok()?
             }
+            crate::chat::Source::Screen => {
+                // The screen and a few screens above it.
+                const ABOVE: i32 = 150;
+                let end = (p.snapshot.rows as i32 - 1, p.snapshot.cols);
+                p.session.text_in_range((-ABOVE, 0), end).ok()?
+            }
             crate::chat::Source::LastOutput => {
                 let blocks = p.session.command_blocks().ok()?;
                 let i = blocks
@@ -439,6 +445,10 @@ impl App {
         // A choice made in the panel is the one it opens with next time.
         let picked = matches!(msg, crate::chat::Msg::Pick(_) | crate::chat::Msg::Model(_));
         let ended = matches!(msg, crate::chat::Msg::Answer(..) | crate::chat::Msg::Clear);
+        if self.chat.wants_screen(&msg) {
+            let screen = self.terminal_part(crate::chat::Source::Screen);
+            self.chat.update(crate::chat::Msg::Attached(screen));
+        }
         let action = self.chat.update(msg);
         if ended {
             self.save_chat();
@@ -503,6 +513,8 @@ impl App {
                             crate::chat::Source::LastOutput => {
                                 "No commands marked yet. Use Set up command blocks first."
                             }
+                            // Not one of the buttons: it goes along by itself, or not at all.
+                            crate::chat::Source::Screen => "Nothing is selected.",
                         })
                         .to_string(),
                     );

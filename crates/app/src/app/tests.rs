@@ -1221,3 +1221,25 @@ fn the_advice_about_servers_is_given_once() {
     app.offer_server_tip(id, "ssh");
     assert!(app.tip.is_none(), "once is enough");
 }
+
+#[test]
+fn the_chat_takes_the_screen_along_with_secrets_hidden() {
+    let (app, _) = App::boot();
+    let id = app.workspace.active_pane().expect("pane");
+    let session = app.panes[&id].session.clone();
+    session
+        .write(b"echo api_key=abcdefgh12345678 marker-$((40+2))\n")
+        .expect("write");
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        let seen = app
+            .terminal_part(crate::chat::Source::Screen)
+            .unwrap_or_default();
+        if seen.contains("marker-42") {
+            assert!(!seen.contains("abcdefgh12345678"), "{seen}");
+            break;
+        }
+        assert!(std::time::Instant::now() < end, "{seen}");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
