@@ -90,7 +90,8 @@ pub struct Profile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_connect: Option<String>,
     /// SSH: have bash and zsh on the server mark their commands, so that each one is a block here.
-    /// Not used with `persist` or `tmux`, which do not pass the marks on. Off unless you set it:
+    /// With `persist` tmux is then joined in control mode; screen passes no marks on. Not used
+    /// with `tmux`. Off unless you set it:
     /// a router or a restricted shell may refuse to be started this way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command_blocks: Option<bool>,
@@ -398,6 +399,50 @@ if ! screen -ls | grep -q '[.]{session}[[:space:]]'; then screen -dmS {session} 
 screen -S {session} -p 0 -X stuff {stuffed}; fi; \
 exec screen -DR {session}; \
 else exec \"${{SHELL:-sh}}\" -lc {both}; fi"
+    )
+}
+
+/// [`persist_command`] for a profile with command blocks. tmux is joined in control mode, which
+/// hands on what the shell writes, marks included, and the shell it starts is `shell`, a command
+/// that sets the marks up. screen passes none on, so with it the session is as before.
+pub fn persist_blocks_command(session: &str, after: Option<&str>, shell: &str) -> String {
+    let start = shell_quote(shell);
+    let after = after.map(str::trim).filter(|a| !a.is_empty());
+    let (tmux, stuffed, without) = match after {
+        None => (
+            format!("exec tmux -CC new-session -A -s {session} {start}"),
+            format!("exec screen -DR {session}"),
+            shell.to_string(),
+        ),
+        Some(after) => {
+            let quoted = shell_quote(after);
+            // screen reads `\`, `^` and `$` in the text it is given to type.
+            let stuffed = shell_quote(&format!(
+                "{}^M",
+                after
+                    .replace('\\', "\\\\")
+                    .replace('^', "\\^")
+                    .replace('$', "\\$")
+            ));
+            let both = shell_quote(&format!("{after}; {shell}"));
+            (
+                format!(
+                    "if ! tmux has-session -t ={session} 2>/dev/null; then \
+tmux new-session -d -s {session} {start} && tmux send-keys -t ={session}: -l -- {quoted} && \
+tmux send-keys -t ={session}: Enter; fi; exec tmux -CC attach-session -t ={session}"
+                ),
+                format!(
+                    "if ! screen -ls | grep -q '[.]{session}[[:space:]]'; then \
+screen -dmS {session} && screen -S {session} -p 0 -X stuff {stuffed}; fi; \
+exec screen -DR {session}"
+                ),
+                format!("exec \"${{SHELL:-sh}}\" -lc {both}"),
+            )
+        }
+    };
+    format!(
+        "if command -v tmux >/dev/null 2>&1; then {tmux}; \
+elif command -v screen >/dev/null 2>&1; then {stuffed}; else {without}; fi"
     )
 }
 

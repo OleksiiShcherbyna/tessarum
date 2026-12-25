@@ -1217,9 +1217,9 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Блоки команд на цьому сервері",
     ),
     (
-        "For bash and zsh: jump between commands, copy their output, Explain a failed one. Not while the option above keeps the session on the server. Leave it off for routers and restricted shells.",
-        "Для bash и zsh: переход между командами, копирование их вывода, объяснение ошибки. Не работает, пока настройка выше держит сессию на сервере. Для роутеров и урезанных оболочек не включайте.",
-        "Для bash і zsh: перехід між командами, копіювання їх виводу, пояснення помилки. Не працює, поки налаштування вище тримає сесію на сервері. Для роутерів і обмежених оболонок не вмикайте.",
+        "For bash and zsh: jump between commands, copy their output, Explain a failed one. With the option above it needs tmux on the server, not screen. Leave it off for routers and restricted shells.",
+        "Для bash и zsh: переход между командами, копирование их вывода, объяснение ошибки. Вместе с настройкой выше нужен tmux на сервере, не screen. Для роутеров и урезанных оболочек не включайте.",
+        "Для bash і zsh: перехід між командами, копіювання їх виводу, пояснення помилки. Разом із налаштуванням вище потрібен tmux на сервері, не screen. Для роутерів і обмежених оболонок не вмикайте.",
     ),
     (
         "Keep working when the connection drops",

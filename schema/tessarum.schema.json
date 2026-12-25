@@ -694,7 +694,7 @@
           "default": null
         },
         "command_blocks": {
-          "description": "SSH: have bash and zsh on the server mark their commands, so that each one is a block here.\nNot used with `persist` or `tmux`, which do not pass the marks on. Off unless you set it:\na router or a restricted shell may refuse to be started this way.",
+          "description": "SSH: have bash and zsh on the server mark their commands, so that each one is a block here.\nWith `persist` tmux is then joined in control mode; screen passes no marks on. Not used\nwith `tmux`. Off unless you set it:\na router or a restricted shell may refuse to be started this way.",
           "type": [
             "boolean",
             "null"

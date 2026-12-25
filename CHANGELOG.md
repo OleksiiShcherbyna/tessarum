@@ -9,7 +9,7 @@
 - "Agents: what each is doing" also says how much each has changed since the last commit.
 - AI chat: a switch sends the end of the active terminal with each question, secrets blanked out. Off until you press it, and off again at the next launch.
 - The first time you open a server, a card says what can be done there: its files, the production mark, command blocks. It is shown once.
-- Command blocks on SSH servers with bash or zsh, without editing anything there: switch it on in the profile. It does not work together with keeping the session on the server.
+- Command blocks on SSH servers with bash or zsh, without editing anything there: switch it on in the profile. Also in a session kept on the server, where it needs tmux there; the history of such a session comes back after a reconnect.
 - macOS: with blur switched on, the four corners of the window no longer show pale wedges.
 
 ## 0.5.0 (2026-12-25)

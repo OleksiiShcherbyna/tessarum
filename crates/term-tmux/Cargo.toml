@@ -15,4 +15,6 @@ term-api.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
+term-config.workspace = true
 term-core.workspace = true

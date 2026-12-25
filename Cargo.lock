@@ -6313,7 +6313,9 @@ dependencies = [
 name = "term-tmux"
 version = "0.5.0"
 dependencies = [
+ "tempfile",
  "term-api",
+ "term-config",
  "term-core",
  "tracing",
 ]

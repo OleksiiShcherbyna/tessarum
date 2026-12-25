@@ -1913,7 +1913,7 @@ fn profile_editor<'a>(
             fg,
             crate::i18n::tr("Command blocks on this server"),
             crate::i18n::tr(
-                "For bash and zsh: jump between commands, copy their output, Explain a failed one. Not while the option above keeps the session on the server. Leave it off for routers and restricted shells.",
+                "For bash and zsh: jump between commands, copy their output, Explain a failed one. With the option above it needs tmux on the server, not screen. Leave it off for routers and restricted shells.",
             ),
             toggler(form.blocks).on_toggle(Msg::ProfileBlocks),
         ));

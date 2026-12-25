@@ -7,11 +7,16 @@
 //! [`Transport`] per tmux pane, so each pane can be an ordinary tab of the window.
 //!
 //! Closing the transport of the last pane lets go of tmux (it keeps running, detached).
+//!
+//! [`Control::when_asked`] is for a connection that may turn out to run tmux: until it switches
+//! into control mode, what comes and what is typed pass straight through, so a password prompt
+//! works and a server without tmux gives an ordinary shell.
 
 #![cfg_attr(test, allow(clippy::expect_used))]
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use term_api::Transport;
@@ -22,6 +27,17 @@ const MOST_WAITING: usize = 16 * 1024 * 1024;
 /// The most lines of one reply: more than any screen or list of panes has.
 const MOST_LINES: usize = 100_000;
 
+/// What tmux writes as it switches a terminal into control mode.
+const CONTROL_MODE: &[u8] = b"\x1bP1000p";
+/// What a shell that marks its commands writes before a prompt.
+const PROMPT_MARK: &[u8] = b"\x1b]133;A";
+/// How much of a session kept on a server is brought back above its screen.
+const HISTORY: usize = 5000;
+
+fn holds(data: &[u8], what: &[u8]) -> bool {
+    data.windows(what.len()).any(|w| w == what)
+}
+
 /// What the next reply block from tmux belongs to; replies come in the order of the commands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Reply {
@@ -29,6 +45,8 @@ enum Reply {
     List,
     /// The text on a pane's screen, to fill it when it is first shown.
     Capture(String),
+    /// Where the cursor stands in a pane, asked after its text was brought back.
+    Cursor(String),
     /// Nothing to do with it.
     Ignore,
 }
@@ -74,12 +92,42 @@ pub struct Control {
     fresh: Mutex<Vec<(String, Arc<Queue>)>>,
     open: Mutex<usize>,
     size: Mutex<(u16, u16)>,
+    /// Nothing has switched to control mode: bytes pass through as they are.
+    plain: AtomicBool,
+    /// Made by [`Control::when_asked`].
+    hybrid: bool,
+    /// What was typed after the switch and before tmux said which pane it is for.
+    typed: Mutex<Vec<u8>>,
+    /// Output of panes tmux has not listed yet, in a hybrid connection.
+    early: Mutex<HashMap<String, Vec<u8>>>,
+    /// Panes that have written a prompt mark: their screen is being drawn as it happens.
+    marked: Mutex<HashSet<String>>,
+    /// Panes whose kept text was painted, so the cursor is to be put where tmux has it.
+    painted: Mutex<HashSet<String>>,
 }
 
 impl Control {
     /// Starts reading the control stream of `base`, which must be running `tmux -CC`.
     pub fn start(base: Arc<dyn Transport>) -> Arc<Self> {
+        let c = Self::new(base, false);
+        c.request_list();
+        c
+    }
+
+    /// Like [`Control::start`] for a connection that may or may not go into control mode: until
+    /// it does, it is an ordinary terminal. For good once a shell marking its commands is seen.
+    pub fn when_asked(base: Arc<dyn Transport>) -> Arc<Self> {
+        Self::new(base, true)
+    }
+
+    fn new(base: Arc<dyn Transport>, hybrid: bool) -> Arc<Self> {
         let c = Arc::new(Self {
+            plain: AtomicBool::new(hybrid),
+            hybrid,
+            typed: Mutex::new(Vec::new()),
+            early: Mutex::new(HashMap::new()),
+            marked: Mutex::new(HashSet::new()),
+            painted: Mutex::new(HashSet::new()),
             base,
             commands: Mutex::new(VecDeque::new()),
             write_order: Mutex::new(()),
@@ -96,7 +144,6 @@ impl Control {
         if let Err(e) = spawned {
             tracing::warn!(%e, "cannot read the tmux stream");
         }
-        c.request_list();
         c
     }
 
@@ -138,6 +185,17 @@ impl Control {
         self.base.write_all(&line)
     }
 
+    fn send_keys(&self, id: &str, data: &[u8]) -> io::Result<()> {
+        for chunk in data.chunks(200) {
+            let hex: Vec<String> = chunk.iter().map(|b| format!("{b:02x}")).collect();
+            self.send(
+                Reply::Ignore,
+                &format!("send-keys -t {id} -H {}", hex.join(" ")),
+            )?;
+        }
+        Ok(())
+    }
+
     fn request_list(&self) {
         // One question in flight is enough: its answer is the state after every change so far.
         if lock(&self.commands).back() == Some(&Reply::List) {
@@ -150,12 +208,46 @@ impl Control {
         let mut buf = vec![0u8; 16 * 1024];
         let mut line = Vec::new();
         let mut block: Option<(Reply, Vec<String>)> = None;
+        // The start of a switch to control mode that a read ended in.
+        let mut held: Vec<u8> = Vec::new();
+        let mut may_switch = true;
         loop {
             let n = match self.base.read(&mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => n,
             };
-            for &b in &buf[..n] {
+            let mut data = std::mem::take(&mut held);
+            data.extend_from_slice(&buf[..n]);
+            let mut from = 0;
+            if self.plain.load(Ordering::SeqCst) {
+                let at = may_switch
+                    .then(|| {
+                        data.windows(CONTROL_MODE.len())
+                            .position(|w| w == CONTROL_MODE)
+                    })
+                    .flatten();
+                match at {
+                    Some(at) => {
+                        self.pass(&data[..at]);
+                        self.switch();
+                        from = at + CONTROL_MODE.len();
+                    }
+                    None => {
+                        let half = (1..CONTROL_MODE.len())
+                            .rev()
+                            .find(|&k| may_switch && data.ends_with(&CONTROL_MODE[..k]))
+                            .unwrap_or(0);
+                        held = data.split_off(data.len() - half);
+                        self.pass(&data);
+                        if holds(&data, PROMPT_MARK) {
+                            // A shell of its own: nothing it prints is taken for tmux now.
+                            may_switch = false;
+                        }
+                        continue;
+                    }
+                }
+            }
+            for &b in &data[from..] {
                 if b != b'\n' {
                     if line.len() < MOST_WAITING {
                         line.push(b);
@@ -165,12 +257,30 @@ impl Control {
                 let text = String::from_utf8_lossy(&line).into_owned();
                 line.clear();
                 if self.on_line(text.trim_end_matches('\r'), &mut block) {
+                    // The connection may still be saying how it ended.
+                    while matches!(self.base.read(&mut buf), Ok(n) if n > 0) {}
                     self.end_all();
                     return;
                 }
             }
         }
         self.end_all();
+    }
+
+    /// Bytes of a connection that is still an ordinary terminal.
+    fn pass(&self, data: &[u8]) {
+        if let Some(q) = lock(&self.first).as_ref()
+            && !data.is_empty()
+        {
+            q.push(data);
+        }
+    }
+
+    fn switch(&self) {
+        self.plain.store(false, Ordering::SeqCst);
+        self.request_list();
+        let (cols, rows) = *lock(&self.size);
+        let _ = self.send(Reply::Ignore, &format!("refresh-client -C {cols}x{rows}"));
     }
 
     /// Handles one line of the stream. True when tmux has left.
@@ -199,9 +309,19 @@ impl Control {
             }
             "output" => {
                 if let Some((pane, data)) = args.split_once(' ') {
+                    let data = unescape(data);
                     let queue = lock(&self.panes).get(pane).cloned();
+                    if self.hybrid && holds(&data, PROMPT_MARK) {
+                        lock(&self.marked).insert(pane.to_string());
+                    }
                     if let Some(q) = queue {
-                        q.push(&unescape(data));
+                        q.push(&data);
+                    } else if self.hybrid {
+                        let mut early = lock(&self.early);
+                        let waiting = early.entry(pane.to_string()).or_default();
+                        if waiting.len() < MOST_WAITING {
+                            waiting.extend_from_slice(&data);
+                        }
                     }
                 }
             }
@@ -225,10 +345,30 @@ impl Control {
             Reply::List if ok => self.on_list(lines),
             Reply::Capture(id) if ok => {
                 let queue = lock(&self.panes).get(id).cloned();
-                if let Some(q) = queue {
+                // A new session is already on screen with its marks, and painting over it would
+                // lose where they were; a blank one has nothing to bring back.
+                let drawn = self.hybrid
+                    && (lock(&self.marked).contains(id)
+                        || lines.iter().all(|l| l.trim().is_empty()));
+                if let Some(q) = queue
+                    && !drawn
+                {
+                    if self.hybrid {
+                        lock(&self.painted).insert(id.clone());
+                    }
                     let mut screen = b"\x1b[2J\x1b[H".to_vec();
                     screen.extend_from_slice(lines.join("\r\n").as_bytes());
                     q.push(&screen);
+                }
+            }
+            Reply::Cursor(id) if ok && lock(&self.painted).remove(id) => {
+                let at = lines.first().and_then(|l| {
+                    let (x, y) = l.trim().split_once(' ')?;
+                    Some((x.parse::<u32>().ok()?, y.parse::<u32>().ok()?))
+                });
+                let queue = lock(&self.panes).get(id).cloned();
+                if let (Some((x, y)), Some(q)) = (at, queue) {
+                    q.push(format!("\x1b[{};{}H", y + 1, x + 1).as_bytes());
                 }
             }
             _ => {}
@@ -258,6 +398,11 @@ impl Control {
                     }
                 };
                 *lock(&queue.id) = Some(id.clone());
+                if let Some(early) = lock(&self.early).remove(id)
+                    && holds(&early, PROMPT_MARK)
+                {
+                    queue.push(&early);
+                }
                 panes.insert(id.clone(), queue);
                 new.push(id.clone());
             }
@@ -270,11 +415,24 @@ impl Control {
                 alive
             });
         }
+        let back = if self.hybrid {
+            format!(" -S -{HISTORY}")
+        } else {
+            String::new()
+        };
         for id in new {
             let _ = self.send(
                 Reply::Capture(id.clone()),
-                &format!("capture-pane -p -e -J -t {id}"),
+                &format!("capture-pane -p -e -J{back} -t {id}"),
             );
+            if self.hybrid {
+                let _ = self.send(
+                    Reply::Cursor(id.clone()),
+                    &format!("display-message -p -t {id} '#{{cursor_x}} #{{cursor_y}}'"),
+                );
+                let typed = std::mem::take(&mut *lock(&self.typed));
+                let _ = self.send_keys(&id, &typed);
+            }
         }
     }
 
@@ -352,20 +510,31 @@ impl Transport for PaneTransport {
     }
 
     fn write_all(&self, data: &[u8]) -> io::Result<()> {
-        let id = lock(&self.queue.id).clone().ok_or_else(|| {
-            io::Error::new(
+        if self.control.plain.load(Ordering::SeqCst) {
+            return self.control.base.write_all(data);
+        }
+        let id = lock(&self.queue.id).clone();
+        match id {
+            Some(id) => self.control.send_keys(&id, data),
+            // Kept until tmux has said which pane this is.
+            None if self.control.hybrid => {
+                lock(&self.control.typed).extend_from_slice(data);
+                Ok(())
+            }
+            None => Err(io::Error::new(
                 io::ErrorKind::NotConnected,
                 "the tmux pane is not ready yet",
-            )
-        })?;
-        for chunk in data.chunks(200) {
-            let hex: Vec<String> = chunk.iter().map(|b| format!("{b:02x}")).collect();
-            self.control.send(
-                Reply::Ignore,
-                &format!("send-keys -t {id} -H {}", hex.join(" ")),
-            )?;
+            )),
         }
-        Ok(())
+    }
+
+    // The files, readings and exit status of the connection the pane lives in.
+    fn exit_code(&self) -> Option<u32> {
+        self.control.base.exit_code()
+    }
+
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        self.control.base.as_any()
     }
 
     fn resize(&self, cols: u16, rows: u16) -> io::Result<()> {
@@ -375,7 +544,10 @@ impl Transport for PaneTransport {
             *size = (cols, rows);
             changed
         };
-        if changed {
+        if self.control.hybrid {
+            self.control.base.resize(cols, rows)?;
+        }
+        if changed && !self.control.plain.load(Ordering::SeqCst) {
             self.control
                 .send(Reply::Ignore, &format!("refresh-client -C {cols}x{rows}"))?;
         }

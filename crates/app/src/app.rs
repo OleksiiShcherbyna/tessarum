@@ -1909,22 +1909,29 @@ impl App {
                 _ => return Err("tmux works with local and ssh profiles".to_string()),
             }
         }
+        let blocks = cfg.kind == "ssh"
+            && cfg.command_blocks == Some(true)
+            && cfg.tmux.is_none()
+            && self.settings.config.terminal.shell_integration;
+        // A session kept on the server with command blocks is joined in tmux's control mode.
+        let in_control = blocks && cfg.persist == Some(true);
         if cfg.persist == Some(true) && cfg.kind == "ssh" && cfg.tmux.is_none() {
             // The shell runs in tmux (or screen) on the server, under a name that is the same
             // for this tab each time, so a new connection lands in the same session.
             let name = term_config::persist_session_name(profile, pane);
-            let command = term_config::persist_command(&name, cfg.after_connect.as_deref());
+            let after = cfg.after_connect.as_deref();
+            let command = if in_control {
+                let shell = term_core::remote_shell_command();
+                term_config::persist_blocks_command(&name, after, &shell)
+            } else {
+                term_config::persist_command(&name, after)
+            };
             settings.insert("command".into(), command.into());
         } else if let Some(line) = &cfg.after_connect {
             settings.insert("after_connect".into(), line.clone().into());
         }
-        // On a server too, where it is asked for. Not where a command already takes the
-        // shell's place, as keeping the session on the server does.
-        if cfg.kind == "ssh"
-            && cfg.command_blocks == Some(true)
-            && cfg.tmux.is_none()
-            && !settings.contains_key("command")
-        {
+        // On a server too, where it is asked for.
+        if blocks && !settings.contains_key("command") {
             settings.insert(
                 "shell_command".into(),
                 term_core::remote_shell_command().into(),
@@ -1952,6 +1959,11 @@ impl App {
             .map_err(|e| e.to_string())?;
         let transport = if cfg.tmux.is_some() {
             let control = term_tmux::Control::start(transport);
+            let first = control.first_pane();
+            self.tmux.push((control, profile.to_string()));
+            first
+        } else if in_control {
+            let control = term_tmux::Control::when_asked(transport);
             let first = control.first_pane();
             self.tmux.push((control, profile.to_string()));
             first
