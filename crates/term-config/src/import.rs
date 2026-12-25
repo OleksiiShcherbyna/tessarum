@@ -56,6 +56,7 @@ pub(crate) fn blank() -> Profile {
         agent: None,
         identity_agent: None,
         forward_agent: None,
+        command_blocks: None,
         forward_x11: None,
         production: None,
         after_connect: None,

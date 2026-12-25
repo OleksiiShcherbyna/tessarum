@@ -69,6 +69,8 @@ pub struct ProfileForm {
     pub after_connect: String,
     /// SSH: keep the work on the server when the connection drops.
     pub persist: bool,
+    /// SSH: command blocks in the server's bash or zsh.
+    pub blocks: bool,
     pub vault_passphrase: String,
     pub data_bits: String,
     pub parity: String,
@@ -122,6 +124,7 @@ impl ProfileForm {
             x11: p.forward_x11.unwrap_or(false),
             after_connect: p.after_connect.clone().unwrap_or_default(),
             persist: p.persist.unwrap_or(false),
+            blocks: p.command_blocks.unwrap_or(false),
             vault_passphrase: p.vault_passphrase.clone().unwrap_or_default(),
             data_bits: p.data_bits.map(|v| v.to_string()).unwrap_or_default(),
             parity: p.parity.clone().unwrap_or_default(),
@@ -293,6 +296,9 @@ impl ProfileForm {
                     }
                     p.production = self.production.then_some(true);
                     p.persist = self.persist.then_some(true);
+                    if self.kind == "ssh" {
+                        p.command_blocks = self.blocks.then_some(true);
+                    }
                     p.forwards = self
                         .forwards
                         .split(',')

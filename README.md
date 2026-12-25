@@ -213,7 +213,7 @@ A program on the server can open its window on your screen. Turn it on in the SS
 - **Profiles** for local shells, SSH, Mosh, telnet and serial ports. Running Docker containers and Kubernetes pods are listed by themselves.
 - **tmux as tabs.** With tmux control mode in a profile, every tmux pane is a tab of its own, on this computer or over SSH.
 - **Long history, fast search**: 100,000 lines per pane by default, with regular expressions and whole words.
-- **Shell integration**: jump from prompt to prompt, copy the output of a command, be told when a long one ends, and see the rest of a command you ran before in grey.
+- **Shell integration**: jump from prompt to prompt, copy the output of a command, be told when a long one ends, and see the rest of a command you ran before in grey. A new local zsh or bash is set up by itself; for an SSH server with bash or zsh there is a switch in its profile, and nothing on the server is edited.
 - **Pictures in the terminal** (Sixel, kitty and iTerm2 protocols), ligatures, 24-bit colour, links you can click.
 - **Files over the terminal itself**: what `sz` or `tsz` sends lands in Downloads; for `rz` or `trz` you drop files on the window. `tsz` and `trz` also work through tmux.
 - **Workspaces** keep a set of tabs and splits under a name. **Highlight** rules colour the words you care about.

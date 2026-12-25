@@ -1904,6 +1904,18 @@ impl App {
         } else if let Some(line) = &cfg.after_connect {
             settings.insert("after_connect".into(), line.clone().into());
         }
+        // On a server too, where it is asked for. Not where a command already takes the
+        // shell's place, as keeping the session on the server does.
+        if cfg.kind == "ssh"
+            && cfg.command_blocks == Some(true)
+            && cfg.tmux.is_none()
+            && !settings.contains_key("command")
+        {
+            settings.insert(
+                "shell_command".into(),
+                term_core::remote_shell_command().into(),
+            );
+        }
         if cfg.kind == "local"
             && cfg.tmux.is_none()
             && self.settings.config.terminal.shell_integration

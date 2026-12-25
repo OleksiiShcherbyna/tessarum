@@ -89,6 +89,11 @@ pub struct Profile {
     /// kept on the server it is typed when the session is made, not on every reconnect.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_connect: Option<String>,
+    /// SSH: have bash and zsh on the server mark their commands, so that each one is a block here.
+    /// Not used with `persist` or `tmux`, which do not pass the marks on. Off unless you set it:
+    /// a router or a restricted shell may refuse to be started this way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command_blocks: Option<bool>,
     /// Program that starts the Mosh server on the far side (`mosh` profiles). Empty: `mosh-server`.
     #[serde(default)]
     pub mosh_server: Option<String>,
@@ -825,6 +830,7 @@ impl Profile {
             agent: None,
             identity_agent: None,
             forward_agent: None,
+            command_blocks: None,
             forward_x11: None,
             production: None,
             after_connect: None,
@@ -867,6 +873,7 @@ impl Default for Config {
                 agent: None,
                 identity_agent: None,
                 forward_agent: None,
+                command_blocks: None,
                 forward_x11: None,
                 production: None,
                 after_connect: None,

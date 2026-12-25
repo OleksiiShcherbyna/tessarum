@@ -45,11 +45,10 @@ if [[ -o interactive ]]; then
 fi
 "#;
 
-const BASHRC: &str = r#"# Written by Tessarum: command blocks. Switch off under Settings, Terminal.
-[ -r /etc/bash.bashrc ] && . /etc/bash.bashrc
-[ -r ~/.bashrc ] && . ~/.bashrc
-
-if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )) &&
+/// The marks of bash, after whatever files have been read.
+macro_rules! bash_marks {
+    () => {
+        r#"if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )) &&
    [[ "${PROMPT_COMMAND[*]}$PS0" != *'133;'* ]]; then
   # How the command ended is read first, before the person's own hooks change it.
   __tess_status() { __tess_code=$?; return $__tess_code; }
@@ -68,7 +67,58 @@ __tess_prompt"
   fi
   PS0='\e]133;C\a'"$PS0"
 fi
-"#;
+"#
+    };
+}
+
+const BASHRC: &str = concat!(
+    r#"# Written by Tessarum: command blocks. Switch off under Settings, Terminal.
+[ -r /etc/bash.bashrc ] && . /etc/bash.bashrc
+[ -r ~/.bashrc ] && . ~/.bashrc
+
+"#,
+    bash_marks!()
+);
+
+/// On a server: the file removes itself, then reads what a login bash reads.
+const REMOTE_BASHRC: &str = concat!(
+    r#"command rm -f -- "${BASH_SOURCE[0]}"; command rmdir -- "${BASH_SOURCE[0]%/*}" 2>/dev/null
+[ -r /etc/profile ] && . /etc/profile
+for __tess_file in ~/.bash_profile ~/.bash_login ~/.profile; do
+  if [ -r "$__tess_file" ]; then . "$__tess_file"; break; fi
+done
+unset __tess_file
+
+"#,
+    bash_marks!()
+);
+
+/// The command an SSH session runs in place of asking for a shell, so that bash and zsh on the
+/// server write command marks. Nothing of the person's is changed there: the one file it needs
+/// is made with `mktemp` and removes itself as it is read. Any other shell is started as usual,
+/// and so is the shell of a server without `mktemp`.
+pub fn remote_shell_command() -> String {
+    let script = format!(
+        r#"[ -r /etc/motd ] && [ ! -e "$HOME/.hushlogin" ] && cat /etc/motd
+d=$(mktemp -d "${{TMPDIR:-/tmp}}/tessarum.XXXXXX" 2>/dev/null) || exec "${{SHELL:-sh}}" -l
+case "${{SHELL##*/}}" in
+zsh)
+cat >"$d/.zshenv" <<'TESSARUM_END'
+command rm -f -- "$ZDOTDIR/.zshenv"; command rmdir -- "$ZDOTDIR" 2>/dev/null
+{ZSHENV}TESSARUM_END
+[ -n "${{ZDOTDIR+x}}" ] && export TESSARUM_ZDOTDIR="$ZDOTDIR"
+ZDOTDIR=$d exec "$SHELL" -l ;;
+bash)
+cat >"$d/rc" <<'TESSARUM_END'
+{REMOTE_BASHRC}TESSARUM_END
+exec "$SHELL" --rcfile "$d/rc" -i ;;
+*)
+rmdir "$d"
+exec "${{SHELL:-sh}}" -l ;;
+esac"#
+    );
+    format!("exec sh -c '{}'", script.replace('\'', r"'\''"))
+}
 
 /// What is added to the way a shell is started.
 #[derive(Debug, Default, PartialEq, Eq)]

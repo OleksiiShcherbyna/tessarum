@@ -1172,6 +1172,16 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Зв'язок втрачено. Нова спроба через {} с",
     ),
     (
+        "Command blocks on this server",
+        "Блоки команд на этом сервере",
+        "Блоки команд на цьому сервері",
+    ),
+    (
+        "For bash and zsh: jump between commands, copy their output, Explain a failed one. Not while the option above keeps the session on the server. Leave it off for routers and restricted shells.",
+        "Для bash и zsh: переход между командами, копирование их вывода, объяснение ошибки. Не работает, пока настройка выше держит сессию на сервере. Для роутеров и урезанных оболочек не включайте.",
+        "Для bash і zsh: перехід між командами, копіювання їх виводу, пояснення помилки. Не працює, поки налаштування вище тримає сесію на сервері. Для роутерів і обмежених оболонок не вмикайте.",
+    ),
+    (
         "Keep working when the connection drops",
         "Работать при обрыве связи",
         "Працювати при обриві зв'язку",

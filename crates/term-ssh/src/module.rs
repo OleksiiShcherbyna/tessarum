@@ -123,6 +123,7 @@ pub fn target_from(req: &OpenRequest) -> Result<Target> {
         x11,
         forwards,
         jump,
+        shell_command: req.str("shell_command")?.map(str::to_string),
         command: req
             .str("command")?
             .filter(|c| !c.trim().is_empty())
@@ -170,6 +171,7 @@ fn jump_target(
         identity_agent: identity_agent.cloned(),
         // The agent is never forwarded to a jump host.
         forward_agent: false,
+        shell_command: None,
         x11: None,
         forwards: Vec::new(),
         password: None,

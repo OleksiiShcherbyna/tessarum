@@ -75,6 +75,9 @@ pub struct Target {
     pub passphrase_later: Option<Later>,
     /// A server to go through first (a jump host). It may have a jump host of its own.
     pub jump: Option<Box<Target>>,
+    /// What starts the login shell instead of the plain request for one. Unlike `command`, what
+    /// follows is still a shell, so `after_connect` is typed into it.
+    pub shell_command: Option<String>,
     /// A command to run instead of the login shell (still on a terminal, as `ssh -t` does).
     pub command: Option<String>,
     /// A line typed into the login shell once it has spoken. Not used with `command`.
@@ -1353,7 +1356,7 @@ async fn run(
         // The server may refuse; the shell still works, just without the agent.
         let _ = channel.agent_forward(false).await;
     }
-    match &target.command {
+    match target.command.as_ref().or(target.shell_command.as_ref()) {
         Some(command) => channel
             .exec(true, command.as_str())
             .await

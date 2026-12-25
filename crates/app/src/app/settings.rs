@@ -276,6 +276,12 @@ impl App {
                 }
                 return;
             }
+            S::ProfileBlocks(on) => {
+                if let Some(f) = &mut page.profile_form {
+                    f.blocks = *on;
+                }
+                return;
+            }
             S::ProfileAgent(on) => {
                 if let Some(f) = &mut page.profile_form {
                     f.agent = *on;

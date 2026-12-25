@@ -173,6 +173,7 @@ pub enum Msg {
     ProfileX11(bool),
     ProfileProduction(bool),
     ProfilePersist(bool),
+    ProfileBlocks(bool),
     ProfileTab(bool),
     /// Window opacity, in percent.
     Opacity(f32),
@@ -453,6 +454,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         | Msg::ProfileX11(_)
         | Msg::ProfileProduction(_)
         | Msg::ProfilePersist(_)
+        | Msg::ProfileBlocks(_)
         | Msg::ProfileTab(_)
         | Msg::ProfileDelete
         | Msg::ProfileCancel
@@ -1904,6 +1906,16 @@ fn profile_editor<'a>(
                 "Runs the shell in tmux (or screen) on the server and reconnects by itself, back into the same session.",
             ),
             toggler(form.persist).on_toggle(Msg::ProfilePersist),
+        ));
+    }
+    if form.kind == "ssh" && !form.advanced {
+        col = col.push(setting(
+            fg,
+            crate::i18n::tr("Command blocks on this server"),
+            crate::i18n::tr(
+                "For bash and zsh: jump between commands, copy their output, Explain a failed one. Not while the option above keeps the session on the server. Leave it off for routers and restricted shells.",
+            ),
+            toggler(form.blocks).on_toggle(Msg::ProfileBlocks),
         ));
     }
     if (form.kind == "ssh" || form.kind == "mosh") && !form.advanced {

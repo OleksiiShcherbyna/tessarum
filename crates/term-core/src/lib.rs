@@ -26,7 +26,7 @@ pub use cast::{Cast, Replay};
 pub use error::{Error, Result};
 pub use graphics::{Image, ImageSpot, Placement};
 pub use highlight::{Highlighter, MAX_PATTERN, MAX_RULES, RuleSpec, mark_messages};
-pub use integrate::{Integration, shell_integration};
+pub use integrate::{Integration, remote_shell_command, shell_integration};
 pub use link::is_safe as link_is_safe;
 pub use listening::listening_ports;
 pub use local::{LocalConfig, LocalModule, LocalPty};

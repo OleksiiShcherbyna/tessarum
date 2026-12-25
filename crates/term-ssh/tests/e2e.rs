@@ -381,6 +381,7 @@ fn target(port: u16, user: &str) -> Target {
         jump: None,
         command: None,
         after_connect: None,
+        shell_command: None,
     }
 }
 
