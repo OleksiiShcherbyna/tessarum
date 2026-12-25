@@ -1207,3 +1207,17 @@ fn a_broken_settings_file_is_never_written_over() {
     );
     assert!(app.notice.is_some());
 }
+
+#[test]
+fn the_advice_about_servers_is_given_once() {
+    let (mut app, _) = App::boot();
+    let id = app.workspace.active_pane().expect("pane");
+    app.offer_server_tip(id, "local");
+    assert!(app.tip.is_none(), "not on this computer");
+    app.offer_server_tip(id, "ssh");
+    assert_eq!(app.tip, Some(id));
+    let _ = app.update(Msg::Tip(tips::Tip::Profile));
+    assert!(app.tip.is_none() && app.settings_active);
+    app.offer_server_tip(id, "ssh");
+    assert!(app.tip.is_none(), "once is enough");
+}

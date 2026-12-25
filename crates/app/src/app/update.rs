@@ -180,6 +180,7 @@ impl App {
             Msg::Watched => self.heard = Some(term_access::Screen::default()),
             #[cfg(target_os = "macos")]
             Msg::Heard(screen) => self.heard = Some(screen),
+            Msg::Tip(tip) => return self.on_tip(tip),
             Msg::CopyMade(profile, made) => match made {
                 Ok(copy) => {
                     let said = crate::i18n::trf(

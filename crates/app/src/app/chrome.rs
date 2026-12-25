@@ -263,8 +263,11 @@ impl App {
         if let Some(u) = &self.unlock {
             layers.push(unlock_dialog(u));
         }
+        // A notice is about now, so it goes before advice.
         if let Some(banner) = self.banner() {
             layers.push(banner);
+        } else if let Some(tip) = self.server_tip() {
+            layers.push(tip);
         }
         stack(layers).into()
     }

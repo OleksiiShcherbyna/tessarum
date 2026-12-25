@@ -767,10 +767,19 @@ const TABLE: &[(&str, &str, &str)] = &[
         "Команд з мітками поки немає. Спершу оберіть «Налаштувати блоки команд».",
     ),
     (
-        "Add the lines for your shell to its startup file and open a new tab. Each command then becomes a block: jump between them and copy the output of the last one. On a server, add them there.",
-        "Добавьте строки для вашей оболочки в её файл запуска и откройте новую вкладку. Каждая команда станет блоком: между ними можно переходить, а вывод последней копируется. На сервере добавьте их там.",
-        "Додайте рядки для вашої оболонки до її файлу запуску та відкрийте нову вкладку. Кожна команда стане блоком: між ними можна переходити, а вивід останньої копіюється. На сервері додайте їх там.",
+        "Add the lines for your shell to its startup file and open a new tab. Each command then becomes a block: jump between them, and copy the output of the last one. For an SSH server with bash or zsh, switch on command blocks in its profile instead.",
+        "Добавьте строки для своей оболочки в её файл запуска и откройте новую вкладку. Каждая команда станет блоком: можно переходить между ними и копировать вывод последней. Для SSH-сервера с bash или zsh вместо этого включите блоки команд в его профиле.",
+        "Додайте рядки для своєї оболонки до її файлу запуску та відкрийте нову вкладку. Кожна команда стане блоком: можна переходити між ними й копіювати вивід останньої. Для SSH-сервера з bash або zsh натомість увімкніть блоки команд у його профілі.",
     ),
+    ("On a server", "Вы на сервере", "Ви на сервері"),
+    (
+        "Its files open in a panel beside the terminal. In its profile you can mark it as production, so that a risky command is asked about, and switch on command blocks.",
+        "Его файлы открываются в панели рядом с терминалом. В профиле можно пометить сервер как production, чтобы об опасных командах переспрашивали, и включить блоки команд.",
+        "Його файли відкриваються в панелі поруч із терміналом. У профілі можна позначити сервер як production, щоб про небезпечні команди перепитували, і ввімкнути блоки команд.",
+    ),
+    ("Show files", "Показать файлы", "Показати файли"),
+    ("Open the profile", "Открыть профиль", "Відкрити профіль"),
+    ("Got it", "Понятно", "Зрозуміло"),
     (
         "Suggested fix",
         "Предлагаемое исправление",

@@ -453,6 +453,8 @@ enum Msg {
     UpdateFound(Result<Option<term_update::Found>, String>, bool),
     UpdateInstalled(Result<String, String>),
     Welcome(crate::welcome::Act),
+    /// A button of a piece of one-time advice.
+    Tip(tips::Tip),
     /// Collect the state of the server of a pane and have the model read it.
     ServerCheck(PaneId),
     /// Time to give the panes the sizes they were asked for.
@@ -1141,6 +1143,9 @@ struct App {
     ai_follow: Option<String>,
     /// The box for writing more about a piece of text, before it is sent.
     ai_detail: Option<AiDetail>,
+    /// The pane whose card of advice about servers is up, and whether it was ever given.
+    tip: Option<PaneId>,
+    server_tip_given: bool,
     /// The welcome card is shown; holds what the last import on it did.
     welcome: Option<String>,
     /// A command held back until the person says yes.
@@ -1414,6 +1419,8 @@ impl App {
             ai_detail: None,
             speaker: crate::speak::Speaker::default(),
             danger: None,
+            tip: None,
+            server_tip_given: false,
             welcome: None,
             update_state: settings_ui::Update::default(),
             agent_working: HashSet::new(),
@@ -1972,6 +1979,7 @@ impl App {
         };
         let session = Session::with_transport(transport, &config).map_err(|e| e.to_string())?;
         session.set_keep_scrollback(self.settings.config.features.keep_scrollback);
+        self.offer_server_tip(pane, &cfg.kind);
         let mut snapshot = session.snapshot().map_err(|e| e.to_string())?;
         self.highlighter.apply(&mut snapshot);
         self.panes.insert(
@@ -3794,7 +3802,7 @@ impl App {
         let text = format!(
             "{}\n\n# bash (~/.bashrc)\n```\n{}\n```\n# zsh (~/.zshrc)\n```\n{}\n```\n# fish (~/.config/fish/config.fish)\n```\n{}\n```",
             crate::i18n::tr(
-                "Add the lines for your shell to its startup file and open a new tab. Each command then becomes a block: jump between them, and copy the output of the last one. On a server, add them there."
+                "Add the lines for your shell to its startup file and open a new tab. Each command then becomes a block: jump between them, and copy the output of the last one. For an SSH server with bash or zsh, switch on command blocks in its profile instead."
             ),
             SETUP_BASH,
             SETUP_ZSH,
@@ -4462,6 +4470,8 @@ mod settings;
 mod sftp;
 #[path = "app/sizes.rs"]
 mod sizes;
+#[path = "app/tips.rs"]
+mod tips;
 #[path = "app/update.rs"]
 mod update;
 #[path = "app/vault.rs"]
