@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-25)
 
 - Security: a command from a model is never run by being typed at the prompt. Control characters are dropped; several lines go in as one paste, or are asked about where the shell cannot hold them together.
 - A settings file with an error in it is no longer written over when a setting is changed. Dated backups are on by default. A setting this version does not know is reported and the rest of the file is used.

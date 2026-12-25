@@ -7,7 +7,7 @@ exclude = ["vendor/block"]
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
-version = "0.4.1"
+version = "0.5.0"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

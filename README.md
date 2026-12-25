@@ -99,7 +99,7 @@ Claude Code, Codex, Gemini CLI and others open in a tab with one click. A ring m
 <td width="50%" valign="top">
 
 **One list, one click**<br>
-Groups, jump hosts, hosts from `~/.ssh/config`. A server can run a line of its own once you are in, such as `cd /var/www`.
+Groups, jump hosts, hosts from `~/.ssh/config`, the files it includes too. A server can run a line of its own once you are in, such as `cd /var/www`.
 
 </td>
 <td width="50%" valign="top">
@@ -119,7 +119,7 @@ One button reads load, disks, memory, failed services and recent errors, and the
 <td valign="top">
 
 **Careful on production**<br>
-A marked server is red, and a command that deletes, stops or restarts is asked about first. It reads the line you are on, so a script or an alias gets past it.
+A marked server is red, with a red line along its pane, and a command that deletes, stops or restarts is asked about first. It reads the line you are on, so a script or an alias gets past it.
 
 </td>
 </tr>
@@ -218,7 +218,9 @@ A program on the server can open its window on your screen. Turn it on in the SS
 - **Files over the terminal itself**: what `sz` or `tsz` sends lands in Downloads; for `rz` or `trz` you drop files on the window. `tsz` and `trz` also work through tmux.
 - **Workspaces** keep a set of tabs and splits under a name. **Highlight** rules colour the words you care about.
 - **A drop-down hotkey** that shows or hides the window from any program (Settings, Window; on Linux it needs X11).
-- **A careful paste**: text with several lines or control characters is shown to you first. A program in the terminal cannot read or write your clipboard.
+- **A careful paste**: text with several lines or control characters is shown to you first. A program in the terminal cannot read or write your clipboard. A command suggested by a model is typed at the prompt and never runs by itself.
+- **Without the mouse**: where the terminal does not have the keyboard, `Tab` and `Shift+Tab` walk the buttons and `Enter` or `Space` presses.
+- **Your settings file is safe**: a file with a mistake in it, or changed somewhere else, is not written over, and dated copies are kept.
 
 ## Keys worth knowing
 
@@ -270,7 +272,7 @@ One native program written in Rust. It keeps up with floods of output:
 | Confirm before closing | Asks before a tab, or all tabs, are closed |
 | Automatic sudo password | Types the vault entry named `sudo` when sudo asks |
 | One-time codes | Types the code for a two-step login from the vault |
-| Backups of settings | Keeps the last twenty dated copies of your settings |
+| Backups of settings | Keeps the last twenty dated copies of your settings (on unless you switch it off) |
 | Keep scrollback on clear | Clear moves the screen into history instead of erasing it |
 | Control from agents (MCP) | An agent can list and read your terminals and get the last command with its exit code; it needs your yes each time it types or runs a command |
 | Read aloud | Speaks the selected text with your system's voice; on Linux it needs `espeak-ng`, `espeak` or Speech Dispatcher |
