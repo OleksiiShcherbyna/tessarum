@@ -359,6 +359,30 @@ fn minimum_contrast_and_palette_changes_apply_to_snapshots() {
 }
 
 #[test]
+fn the_grey_of_comments_is_readable_and_only_on_the_plain_background() {
+    let s = sh("printf '\\033[90m#\\033[0m\\033[90;41mx'");
+    // tokyo-night, where the grey all but vanishes.
+    let back = Rgb::hex(0x1a1b26);
+    let grey = Rgb::hex(0x414868);
+    let mut p = term_core::Palette {
+        background: back,
+        ..term_core::Palette::default()
+    };
+    p.ansi[8] = grey;
+    s.set_palette(p).expect("palette");
+    let (snap, _) = finish(&s);
+    let colour = |c: Rgb| term_api::Color {
+        r: c.r,
+        g: c.g,
+        b: c.b,
+    };
+    let lifted = snap.cell(0, 0).expect("cell").fg;
+    let ratio = term_api::contrast_ratio(colour(lifted), colour(back));
+    assert!(ratio >= 3.5, "{ratio}");
+    assert_eq!(snap.cell(0, 1).expect("cell").fg, grey, "on another colour");
+}
+
+#[test]
 fn search_by_whole_word_and_by_regex() {
     use term_core::SearchOptions;
     let s = sh("printf 'cat concat cat2 cat\\nB-17 and B-204\\n'");

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The grey of comments and suggestions can be read in every colour scheme, also in a see-through window.
 - In an answer of the AI, each command of a block has its own Copy and Type at prompt.
 - "Paste new lines as spaces" leaves the lines alone when a comment in one would swallow the commands after it.
 - **Run a command on the servers of this tab** (command palette): the answers side by side, servers that said the same put together. A command that deletes, stops or restarts is asked about once more.

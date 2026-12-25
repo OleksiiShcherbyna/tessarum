@@ -33,6 +33,9 @@ impl Rgb {
     }
 }
 
+/// What the grey of comments keeps against the background.
+const GREY_CONTRAST: f64 = 3.5;
+
 /// The colors a terminal draws with.
 #[derive(Debug, Clone)]
 pub struct Palette {
@@ -143,11 +146,31 @@ impl Palette {
         }
     }
 
+    /// Lifts the grey of comments and suggestions (colour 8) until it can be read on the
+    /// terminal's own background, whatever the minimum contrast is set to: many schemes put it
+    /// so close to the background that it is lost, the more so in a see-through window.
+    /// Elsewhere it is left alone, so that what a program hid on purpose stays hidden.
+    pub fn readable_grey(&self, color: Color, fg: Rgb, bg: Rgb) -> Rgb {
+        let grey = matches!(
+            color,
+            Color::Named(NamedColor::BrightBlack) | Color::Indexed(8)
+        );
+        if grey && bg == self.background {
+            self.lifted(fg, bg, GREY_CONTRAST)
+        } else {
+            fg
+        }
+    }
+
     /// Lifts `fg` until it reads on `bg` at the configured minimum contrast.
     pub fn readable(&self, fg: Rgb, bg: Rgb) -> Rgb {
         if self.min_contrast <= 1.0 {
             return fg;
         }
+        self.lifted(fg, bg, self.min_contrast)
+    }
+
+    fn lifted(&self, fg: Rgb, bg: Rgb, min: f64) -> Rgb {
         let c = term_api::ensure_contrast(
             term_api::Color {
                 r: fg.r,
@@ -159,7 +182,7 @@ impl Palette {
                 g: bg.g,
                 b: bg.b,
             },
-            self.min_contrast,
+            min,
         );
         Rgb {
             r: c.r,

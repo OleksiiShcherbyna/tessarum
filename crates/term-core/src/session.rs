@@ -1134,7 +1134,10 @@ impl Session {
             if flags.contains(Flags::INVERSE) {
                 std::mem::swap(&mut fg, &mut bg);
             }
-            if p.min_contrast > 1.0 && !flags.contains(Flags::HIDDEN) {
+            if !flags.contains(Flags::HIDDEN) {
+                if !flags.contains(Flags::INVERSE) {
+                    fg = p.readable_grey(fg_color, fg, bg);
+                }
                 fg = p.readable(fg, bg);
             }
             if let Some(zero) = c.zerowidth().filter(|z| !z.is_empty())
