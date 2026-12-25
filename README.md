@@ -293,7 +293,7 @@ Point **Settings → Application** at a folder that Dropbox, iCloud Drive or Syn
 
 | System | How |
 |---|---|
-| **macOS** (Apple silicon) | Open the `.dmg` and drag Tessarum to Applications. The first time, right click it and choose **Open**: the app is not notarized by Apple yet. |
+| **macOS** (Apple silicon) | Open the `.dmg` and drag Tessarum to Applications. The app is not notarized by Apple yet, so the first time macOS refuses to open it: go to **System Settings → Privacy & Security**, scroll down and press **Open Anyway**. On macOS 14 and older, right click the app and choose **Open**. |
 | **Windows** | Unzip and run `tessarum.exe`. |
 | **Linux** | `sudo apt install ./tessarum_0.5.0_amd64.deb`, or unpack the [`.tar.gz`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.5.0/Tessarum-0.5.0-linux-x86_64.tar.gz). |
 

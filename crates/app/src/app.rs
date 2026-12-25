@@ -73,6 +73,15 @@ fn own_title() -> bool {
     cfg!(target_os = "macos") && !NATIVE_TITLEBAR.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// macOS: the blur behind a see-through window keeps to its corners (see `mac`).
+fn round_the_blur() -> Task<Msg> {
+    #[cfg(target_os = "macos")]
+    return window::oldest()
+        .and_then(|id| window::run(id, |w| crate::mac::round_the_blur(w)).discard());
+    #[cfg(not(target_os = "macos"))]
+    Task::none()
+}
+
 /// macOS, tabs in the title bar: names the window and keeps its buttons where they are.
 fn retitle(title: String) -> Task<Msg> {
     #[cfg(target_os = "macos")]
@@ -1529,12 +1538,19 @@ impl App {
                 check_for_update(true)
             };
         let retitle = retitle(app.title.clone());
+        // Only with blur: without it the all but clear background would add a pale rim.
+        let round = if app.settings.config.appearance.blur {
+            round_the_blur()
+        } else {
+            Task::none()
+        };
         (
             app,
             Task::batch([
                 iced::system::theme().map(Msg::SystemTheme),
                 title_grip(false),
                 center_window_buttons(),
+                round,
                 retitle,
                 find_containers(),
                 start_check,

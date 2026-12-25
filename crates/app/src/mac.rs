@@ -17,7 +17,7 @@ use std::ptr::NonNull;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSView, NSWindow, NSWindowButton, NSWindowDidResizeNotification, NSWindowStyleMask,
+    NSColor, NSView, NSWindow, NSWindowButton, NSWindowDidResizeNotification, NSWindowStyleMask,
 };
 use objc2_foundation::{NSNotification, NSNotificationCenter, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -39,6 +39,17 @@ fn system_window(window: &dyn HasWindowHandle) -> Option<Retained<NSWindow>> {
 pub fn set_movable(window: &dyn HasWindowHandle, movable: bool) {
     if let Some(window) = system_window(window) {
         window.setMovable(movable);
+    }
+}
+
+/// Keeps what is blurred behind a see-through window inside its rounded corners. On a window
+/// whose own background is entirely clear the system blurs a squarer shape than it draws, and
+/// each corner gets a pale wedge; a background that is all but clear does not.
+pub fn round_the_blur(window: &dyn HasWindowHandle) {
+    if let Some(window) = system_window(window) {
+        // SAFETY: a colour made from two numbers, on the main thread.
+        let all_but_clear = unsafe { NSColor::colorWithWhite_alpha(1.0, 0.001) };
+        window.setBackgroundColor(Some(&all_but_clear));
     }
 }
 

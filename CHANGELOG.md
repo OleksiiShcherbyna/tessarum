@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- macOS: with blur switched on, the four corners of the window no longer show pale wedges.
+
 ## 0.5.0 (2026-12-25)
 
 - Security: a command from a model is never run by being typed at the prompt. Control characters are dropped; several lines go in as one paste, or are asked about where the shell cannot hold them together.
