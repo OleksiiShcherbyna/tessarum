@@ -17,9 +17,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.3.0/Tessarum-0.3.0-macos-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-5b9dff?style=for-the-badge&logo=apple&logoColor=white"></a>
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.3.0/Tessarum-0.3.0-windows-x86_64.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-5b9dff?style=for-the-badge"></a>
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.3.0/tessarum_0.3.0_amd64.deb"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-5b9dff?style=for-the-badge&logo=linux&logoColor=white"></a>
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.4.1/Tessarum-0.4.1-macos-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-5b9dff?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.4.1/Tessarum-0.4.1-windows-x86_64.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-5b9dff?style=for-the-badge"></a>
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.4.1/tessarum_0.4.1_amd64.deb"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-5b9dff?style=for-the-badge&logo=linux&logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -293,7 +293,7 @@ Point **Settings → Application** at a folder that Dropbox, iCloud Drive or Syn
 |---|---|
 | **macOS** (Apple silicon) | Open the `.dmg` and drag Tessarum to Applications. The first time, right click it and choose **Open**: the app is not notarized by Apple yet. |
 | **Windows** | Unzip and run `tessarum.exe`. |
-| **Linux** | `sudo apt install ./tessarum_0.3.0_amd64.deb`, or unpack the [`.tar.gz`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.3.0/Tessarum-0.3.0-linux-x86_64.tar.gz). |
+| **Linux** | `sudo apt install ./tessarum_0.4.1_amd64.deb`, or unpack the [`.tar.gz`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.4.1/Tessarum-0.4.1-linux-x86_64.tar.gz). |
 
 For AI help, sign in to [Claude Code](https://claude.com/claude-code) or Codex (`codex login`), or add an API key in **Settings → AI agents**.
 
