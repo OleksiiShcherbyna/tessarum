@@ -254,6 +254,9 @@ impl App {
         if let Some(f) = &self.quick_form {
             layers.push(quick_dialog(f));
         }
+        if let Some(run) = &self.group_run {
+            layers.push(self.group_run_box(run));
+        }
         if let Some(run) = &self.server_agent {
             layers.push(self.server_agent_box(run));
         }

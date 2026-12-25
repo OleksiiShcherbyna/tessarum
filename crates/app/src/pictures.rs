@@ -233,6 +233,22 @@ fn scenes() -> Vec<Scene> {
             });
         }),
         ("welcome", |app, _| app.welcome = Some(String::new())),
+        ("server-tip", |app, pane| app.tip = Some(pane)),
+        ("group-run", |app, pane| {
+            let transport = app.panes[&pane].session.transport();
+            let said = |name: &str| (name.to_string(), transport.clone());
+            app.group_run = Some(group_run::GroupRun {
+                servers: ["web-1", "web-2", "web-3"].map(said).into(),
+                command: "systemctl restart nginx".into(),
+                warned: Some("systemctl restart nginx".into()),
+                running: None,
+                answers: group_run::grouped(vec![
+                    ("web-1".into(), "nginx/1.24.0\n[exit 0]".into()),
+                    ("web-2".into(), "nginx/1.18.0\n[exit 0]".into()),
+                    ("web-3".into(), "nginx/1.24.0\n[exit 0]".into()),
+                ]),
+            });
+        }),
         ("unlock", |app, _| {
             app.unlock = Some(Unlock {
                 pass: zeroize::Zeroizing::new(String::new()),

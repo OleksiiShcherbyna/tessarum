@@ -15,6 +15,8 @@ pub enum Command {
     Agents,
     /// Compare the servers of the tab in front.
     CompareServers,
+    /// Run one command on every server of the tab in front.
+    RunOnServers,
     /// Write the commands of this terminal that worked into a new runbook.
     MakeRunbook,
     /// Find a command that was run before and put it on the line.
@@ -286,6 +288,7 @@ impl Command {
             Command::History => "Search command history",
             Command::Agents => "Agents: what each is doing",
             Command::CompareServers => "Compare the servers of this tab",
+            Command::RunOnServers => "Run a command on the servers of this tab",
             Command::MakeRunbook => "Make a runbook from this session",
             Command::Settings => "Open settings",
             Command::Chat => "AI chat",
@@ -344,6 +347,7 @@ impl Command {
             ("history", Command::History),
             ("agents", Command::Agents),
             ("servers.compare", Command::CompareServers),
+            ("servers.run", Command::RunOnServers),
             ("runbook.make", Command::MakeRunbook),
             ("tab.rename", Command::RenameTab),
             ("tab.reopen", Command::ReopenTab),

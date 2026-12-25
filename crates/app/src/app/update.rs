@@ -181,6 +181,7 @@ impl App {
             #[cfg(target_os = "macos")]
             Msg::Heard(screen) => self.heard = Some(screen),
             Msg::Tip(tip) => return self.on_tip(tip),
+            Msg::GroupRun(m) => return self.on_group_run(m),
             Msg::CopyMade(profile, made) => match made {
                 Ok(copy) => {
                     let said = crate::i18n::trf(
@@ -790,6 +791,7 @@ impl App {
                 } else {
                     let closed = std::mem::take(&mut self.chat.focused)
                         || self.server_agent.take().is_some()
+                        || self.group_run.take().is_some()
                         || self.quick_form.take().is_some()
                         || self.everywhere.take().is_some()
                         || self.library.take().is_some()

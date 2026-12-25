@@ -455,6 +455,8 @@ enum Msg {
     Welcome(crate::welcome::Act),
     /// A button of a piece of one-time advice.
     Tip(tips::Tip),
+    /// The box that runs one command on the servers of a tab.
+    GroupRun(group_run::Msg3),
     /// Collect the state of the server of a pane and have the model read it.
     ServerCheck(PaneId),
     /// Time to give the panes the sizes they were asked for.
@@ -1223,6 +1225,9 @@ struct App {
     /// A saved command waiting for its blanks.
     quick_form: Option<QuickForm>,
     server_agent: Option<server_agent::Run>,
+    group_run: Option<group_run::GroupRun>,
+    /// Counts the runs, so that an answer to a closed box is not taken by the next one.
+    group_ticket: u64,
     /// The window is not in front: what happens is said through the system.
     away: bool,
     /// The pane whose program was last told it has the focus.
@@ -1469,6 +1474,8 @@ impl App {
             failed: HashMap::new(),
             quick_form: None,
             server_agent: None,
+            group_run: None,
+            group_ticket: 0,
             away: false,
             focus_told: None,
             picked: false,
@@ -2682,6 +2689,7 @@ impl App {
             || self.welcome.is_some()
             || self.quick_form.is_some()
             || self.server_agent.is_some()
+            || self.group_run.is_some()
             || self.everywhere.is_some()
             || self.library.is_some()
             || self.settings_active
@@ -4074,6 +4082,7 @@ impl App {
             }
             Command::MakeRunbook => self.make_runbook(pane),
             Command::CompareServers => return self.compare_servers(),
+            Command::RunOnServers => return self.open_group_run(),
             Command::Agents => {
                 let items = self.agent_items();
                 if items.is_empty() {
@@ -4458,6 +4467,8 @@ mod chrome;
 mod dialogs;
 #[path = "app/events.rs"]
 mod events;
+#[path = "app/group_run.rs"]
+mod group_run;
 #[path = "app/panels.rs"]
 mod panels;
 #[path = "app/panes.rs"]

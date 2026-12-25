@@ -133,7 +133,7 @@ Browse files and move them with a click. Edit a file on the server in your own e
 <td valign="top">
 
 **A whole group at once**<br>
-**Open all** puts up to 8 servers side by side; with broadcast on, one command goes to every one.
+**Open all** puts up to 8 servers side by side; with broadcast on, one command goes to every one. **Run a command on the servers of this tab** runs it on each and puts together the ones that answered the same, so the odd one out is seen at once.
 
 </td>
 </tr>
