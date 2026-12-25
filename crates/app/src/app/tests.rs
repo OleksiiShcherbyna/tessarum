@@ -1063,7 +1063,7 @@ fn waiting_to_reconnect_does_not_hold_the_window_up() {
         .build()
         .expect("runtime");
     let _inside = runtime.enter();
-    let mut waiting = Box::pin(super::pause(std::time::Duration::from_secs(30)));
+    let mut waiting = std::pin::pin!(super::pause(std::time::Duration::from_secs(30)));
     let started = std::time::Instant::now();
     let mut looking = std::task::Context::from_waker(std::task::Waker::noop());
     assert!(waiting.as_mut().poll(&mut looking).is_pending());
