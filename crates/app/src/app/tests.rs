@@ -1227,9 +1227,10 @@ fn the_chat_takes_the_screen_along_with_secrets_hidden() {
     let (app, _) = App::boot();
     let id = app.workspace.active_pane().expect("pane");
     let session = app.panes[&id].session.clone();
-    session
-        .write(b"echo api_key=abcdefgh12345678 marker-$((40+2))\n")
-        .expect("write");
+    // The marker is spelled so that only the output of the command reads "marker-42".
+    let answer = if cfg!(windows) { "4^2" } else { "$((40+2))" };
+    let typed = format!("echo api_key=abcdefgh12345678 marker-{answer}\r");
+    session.write(typed.as_bytes()).expect("write");
     let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
     loop {
         let seen = app

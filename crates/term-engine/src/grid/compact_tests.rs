@@ -234,6 +234,20 @@ fn compact_history_takes_less_room() {
 
 #[test]
 fn coloured_lines_take_less_room_and_read_back_the_same() {
+    // The table of styles is one for the whole process and other tests fill it, after which
+    // nothing more is packed: the room is measured in a process of its own.
+    const ALONE: &str = "TESSARUM_TEST_ALONE";
+    if std::env::var_os(ALONE).is_none() {
+        let name = "grid::compact_tests::coloured_lines_take_less_room_and_read_back_the_same";
+        let run = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name])
+            .env(ALONE, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stdout);
+        assert!(run.status.success() && said.contains("1 passed"), "{said}");
+        return;
+    }
     let mut a = make(true, 80, 10, 5_000);
     let mut b = make(false, 80, 10, 5_000);
     let mut p: Processor = Processor::new();

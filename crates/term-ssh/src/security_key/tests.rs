@@ -246,6 +246,7 @@ mod openssh {
                 passphrase_later: None,
                 jump: None,
                 after_connect: None,
+                shell_command: None,
             };
             let store = crate::HostStore::new(at("known_hosts"), None);
             let transport =
