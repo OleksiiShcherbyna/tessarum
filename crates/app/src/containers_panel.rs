@@ -5,7 +5,7 @@
 use crate::press::button;
 use iced::widget::{Column, Row, column, container, row, text};
 use iced::{Background, Element, Fill, Length, Task};
-use term_config::browse::{self, Action, Item, Kind};
+use term_config::browse::{self, Action, Item, Kind, View};
 
 use super::*;
 
@@ -16,6 +16,8 @@ pub(super) const FILTER: &str = "containers-filter";
 const WAIT: Duration = Duration::from_secs(30);
 /// Most rows drawn; the filter finds the rest.
 const SHOWN: usize = 200;
+/// Most lines of a log or a description.
+const READ: usize = 600;
 
 /// Where the programs run.
 #[derive(Clone)]
@@ -25,6 +27,9 @@ pub(super) enum Place {
     Server(PaneId, String),
 }
 
+/// The item looked at, what of it, and the text once read.
+type Opened = (Item, View, Option<Result<String, String>>);
+
 /// One open window.
 pub(super) struct Browser {
     /// The server of the pane that was in front, to switch to.
@@ -33,8 +38,15 @@ pub(super) struct Browser {
     pub kind: Kind,
     /// `None` while the listing is being read.
     pub rows: Option<Result<Vec<Item>, String>>,
-    /// The cluster `kubectl` talks to.
+    /// The cluster `kubectl` talks to, or the Docker context.
     pub context: String,
+    /// The clusters that can be chosen, and the one chosen here instead of the current.
+    pub contexts: Vec<String>,
+    pub chosen: Option<String>,
+    /// Only the pods of this namespace.
+    pub space: Option<String>,
+    /// The item looked at, what of it, and the text read.
+    pub open: Option<Opened>,
     pub filter: String,
     /// The action waiting for its second press.
     pub ask: Option<(Action, Item)>,
@@ -44,6 +56,14 @@ pub(super) struct Browser {
     turn: u64,
 }
 
+/// What one reading of the list brought.
+#[derive(Debug, Clone)]
+pub(super) struct Listing {
+    rows: Vec<Item>,
+    context: String,
+    contexts: Vec<String>,
+}
+
 #[derive(Debug, Clone)]
 pub(super) enum Msg3 {
     Close,
@@ -51,7 +71,12 @@ pub(super) enum Msg3 {
     Place(bool),
     Refresh,
     Filter(String),
-    Listed(u64, Result<(Vec<Item>, String), String>),
+    Listed(u64, Result<Listing, String>),
+    Context(String),
+    Space(Option<String>),
+    Open(Item, View),
+    Shut,
+    Read(u64, Result<String, String>),
     Act(Action, Item),
     Confirm,
     Keep,
@@ -170,6 +195,10 @@ impl App {
             kind: Kind::Docker,
             rows: None,
             context: String::new(),
+            contexts: Vec::new(),
+            chosen: None,
+            space: None,
+            open: None,
             filter: String::new(),
             ask: None,
             said: None,
@@ -188,11 +217,26 @@ impl App {
             kind: Kind::Docker,
             rows: Some(Ok(rows)),
             context: String::new(),
+            contexts: Vec::new(),
+            chosen: None,
+            space: None,
+            open: None,
             filter: String::new(),
             ask: ask.flatten(),
             said: None,
             turn: 0,
         });
+    }
+
+    /// The first row looked at, for the pictures.
+    #[cfg(test)]
+    pub(crate) fn fake_detail(&mut self, view: View, said: &str) {
+        if let Some(b) = self.browser.as_mut()
+            && let Some(Ok(rows)) = &b.rows
+            && let Some(first) = rows.first()
+        {
+            b.open = Some((first.clone(), view, Some(Ok(said.to_string()))));
+        }
     }
 
     fn runner(&self, place: &Place) -> Result<Runner, String> {
@@ -214,24 +258,57 @@ impl App {
         b.rows = None;
         b.ask = None;
         let (turn, kind, place) = (b.turn, b.kind, b.place.clone());
+        let chosen = b.chosen.clone();
         let runner = self.runner(&place);
         Task::perform(
             blocking(move || {
                 let runner = runner?;
-                let rows = browse::parse(kind, &runner.run(kind, &browse::list_args(kind))?);
-                let context = if kind == Kind::Kubernetes {
-                    let args = ["config", "current-context"].map(String::from);
-                    runner
-                        .run(kind, &args)
-                        .unwrap_or_default()
-                        .trim()
-                        .to_string()
-                } else {
-                    String::new()
+                let ask = |args: &[&str]| {
+                    let args: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
+                    runner.run(kind, &args).unwrap_or_default()
                 };
-                Ok((rows, context))
+                let list = browse::in_context(kind, chosen.as_deref(), browse::list_args(kind));
+                let rows = browse::parse(kind, &runner.run(kind, &list)?);
+                let (context, contexts) = if kind == Kind::Kubernetes {
+                    (
+                        chosen.unwrap_or_else(|| ask(&["config", "current-context"])),
+                        browse::contexts(&ask(&["config", "get-contexts", "-o", "name"])),
+                    )
+                } else {
+                    (ask(&["context", "show"]), Vec::new())
+                };
+                Ok(Listing {
+                    rows,
+                    context: context.trim().to_string(),
+                    contexts,
+                })
             }),
             move |r| Msg::Browser(Msg3::Listed(turn, r)),
+        )
+    }
+
+    /// Reads one view of an item; nothing is changed by it.
+    fn browser_read(&mut self, item: Item, view: View) -> Task<Msg> {
+        let Some(b) = self.browser.as_mut() else {
+            return Task::none();
+        };
+        b.turn += 1;
+        b.ask = None;
+        b.open = Some((item.clone(), view, None));
+        let Some(args) = browse::view_args(b.kind, view, &item) else {
+            return Task::none();
+        };
+        let (turn, kind, place) = (b.turn, b.kind, b.place.clone());
+        let args = browse::in_context(kind, b.chosen.as_deref(), args);
+        let runner = self.runner(&place);
+        Task::perform(
+            blocking(move || {
+                let said = runner?.run(kind, &args)?;
+                // A description holds the variables of the container: secrets are blanked.
+                let lines: Vec<&str> = said.lines().take(READ).collect();
+                Ok(crate::redact::redact(&lines.join("\n")))
+            }),
+            move |r| Msg::Browser(Msg3::Read(turn, r)),
         )
     }
 
@@ -244,6 +321,9 @@ impl App {
             Msg3::Kind(kind) => {
                 b.kind = kind;
                 b.said = None;
+                (b.open, b.space, b.chosen) = (None, None, None);
+                b.context.clear();
+                b.contexts.clear();
                 return self.browser_list();
             }
             Msg3::Place(server) => {
@@ -252,15 +332,37 @@ impl App {
                     _ => Place::Here,
                 };
                 b.said = None;
+                (b.open, b.space, b.chosen) = (None, None, None);
+                b.context.clear();
+                b.contexts.clear();
                 return self.browser_list();
             }
-            Msg3::Refresh => return self.browser_list(),
+            Msg3::Context(name) => {
+                (b.open, b.space, b.said) = (None, None, None);
+                b.chosen = Some(name);
+                return self.browser_list();
+            }
+            Msg3::Space(space) => b.space = space,
+            Msg3::Open(item, view) => return self.browser_read(item, view),
+            Msg3::Shut => b.open = None,
+            Msg3::Read(turn, result) => {
+                if turn == b.turn && let Some(open) = b.open.as_mut() {
+                    open.2 = Some(result);
+                }
+            }
+            Msg3::Refresh => {
+                if let Some((item, view, _)) = b.open.clone() {
+                    return self.browser_read(item, view);
+                }
+                return self.browser_list();
+            }
             Msg3::Filter(f) => b.filter = f,
             Msg3::Listed(turn, result) => {
                 if turn == b.turn {
-                    b.rows = Some(result.map(|(rows, context)| {
-                        b.context = context;
-                        rows
+                    b.rows = Some(result.map(|l| {
+                        b.context = l.context;
+                        b.contexts = l.contexts;
+                        l.rows
                     }));
                 }
             }
@@ -303,9 +405,11 @@ impl App {
         let Some(args) = browse::action_args(b.kind, action, &item) else {
             return Task::none();
         };
+        let args = browse::in_context(b.kind, b.chosen.as_deref(), args);
         // The list is not to be pressed again while this runs.
         b.rows = None;
         b.said = None;
+        b.open = None;
         let (turn, kind, place) = (b.turn, b.kind, b.place.clone());
         let runner = self.runner(&place);
         let done = format!("{}: {}", crate::i18n::tr(label(action)), item.name);
@@ -324,6 +428,7 @@ impl App {
         let Some(args) = browse::action_args(b.kind, action, item) else {
             return Task::none();
         };
+        let args = browse::in_context(b.kind, b.chosen.as_deref(), args);
         let kind = b.kind;
         let what = format!("{}: {}", crate::i18n::tr(label(action)), item.name);
         let (name, profile) = match &b.place {
@@ -414,26 +519,68 @@ impl App {
             Msg3::Refresh,
         ));
         let mut all = column![head, picks].spacing(10);
-        if b.kind == Kind::Kubernetes && !b.context.is_empty() {
+        if !b.context.is_empty() {
+            let label = if b.kind == Kind::Kubernetes {
+                "Cluster: {}"
+            } else {
+                "Docker context: {}"
+            };
             all = all.push(
-                text(crate::i18n::trf("Cluster: {}", &[&b.context]))
+                text(crate::i18n::trf(label, &[&b.context]))
                     .size(12)
                     .style(crate::kit::muted),
             );
         }
-        all = all.push(
-            crate::kit::text_input(crate::i18n::tr("Filter"), &b.filter)
-                .id(FILTER)
-                .size(13)
-                .padding([6, 10])
-                .on_input(move |f| send(Msg3::Filter(f))),
-        );
+        if b.contexts.len() > 1 && b.open.is_none() {
+            let mut line = Row::new().spacing(4);
+            for name in &b.contexts {
+                line = line.push(chip(
+                    name.clone(),
+                    *name == b.context,
+                    Msg3::Context(name.clone()),
+                ));
+            }
+            all = all.push(line.wrap());
+        }
+        if let Some(Ok(rows)) = &b.rows
+            && b.open.is_none()
+        {
+            let spaces: std::collections::BTreeSet<&str> = rows
+                .iter()
+                .filter(|i| !i.space.is_empty())
+                .map(|i| i.space.as_str())
+                .collect();
+            if spaces.len() > 1 {
+                let mut line = Row::new().spacing(4).push(chip(
+                    crate::i18n::tr("All namespaces").into(),
+                    b.space.is_none(),
+                    Msg3::Space(None),
+                ));
+                for space in spaces {
+                    line = line.push(chip(
+                        space.to_string(),
+                        b.space.as_deref() == Some(space),
+                        Msg3::Space(Some(space.to_string())),
+                    ));
+                }
+                all = all.push(line.wrap());
+            }
+        }
+        if b.open.is_none() {
+            all = all.push(
+                crate::kit::text_input(crate::i18n::tr("Filter"), &b.filter)
+                    .id(FILTER)
+                    .size(13)
+                    .padding([6, 10])
+                    .on_input(move |f| send(Msg3::Filter(f))),
+            );
+        }
         if let Some((action, item)) = &b.ask {
             let what = match b.kind {
                 Kind::Docker => item.name.clone(),
                 Kind::Kubernetes => format!("{}/{}", item.space, item.name),
             };
-            let place = if b.context.is_empty() || b.kind == Kind::Docker {
+            let place = if b.context.is_empty() {
                 target
             } else {
                 format!("{target}, {}", b.context)
@@ -500,6 +647,9 @@ impl App {
                             .iter()
                             .any(|f| f.to_lowercase().contains(&needle))
                 }) {
+                    if b.space.as_ref().is_some_and(|s| *s != item.space) {
+                        continue;
+                    }
                     found += 1;
                     if found <= SHOWN {
                         list = list.push(self.browser_row(b.kind, item));
@@ -528,6 +678,10 @@ impl App {
                     .max_height(room)
                     .into()
             }
+        };
+        let body = match &b.open {
+            Some((item, view, read)) => self.browser_detail(b.kind, item, *view, read.as_ref(), room),
+            None => body,
         };
         all = all.push(body);
         all = all.push(
@@ -561,7 +715,7 @@ impl App {
             Kind::Docker => item.name.clone(),
             Kind::Kubernetes => format!("{}/{}", item.space, item.name),
         };
-        let note = match kind {
+        let mut note = match kind {
             Kind::Docker => format!("{} · {}", item.detail, item.note),
             Kind::Kubernetes => format!(
                 "{} · {}",
@@ -569,8 +723,15 @@ impl App {
                 crate::i18n::trf("restarts: {}", &[&item.note])
             ),
         };
+        if !item.extra.is_empty() {
+            note = format!("{note} · {}", item.extra);
+        }
+        let title = button(text(name).size(13).wrapping(text::Wrapping::None))
+            .padding(0)
+            .style(button::text)
+            .on_press(Msg::Browser(Msg3::Open(item.clone(), View::Overview)));
         let words = column![
-            text(name).size(13).wrapping(text::Wrapping::None),
+            title,
             text(note)
                 .size(11)
                 .style(crate::kit::muted)
@@ -620,6 +781,94 @@ impl App {
                 .align_y(iced::Center)
                 .into()
         }
+    }
+
+    /// One item, looked at: what the list knows, its log, its events, its description.
+    fn browser_detail<'a>(
+        &self,
+        kind: Kind,
+        item: &'a Item,
+        view: View,
+        read: Option<&'a Result<String, String>>,
+        room: f32,
+    ) -> Element<'a, Msg> {
+        let tr = crate::i18n::tr;
+        let send = Msg::Browser;
+        let mut tabs = Row::new().spacing(4).push(
+            button(text(tr("Back")).size(12))
+                .padding([3, 8])
+                .style(crate::kit::secondary)
+                .on_press(send(Msg3::Shut)),
+        );
+        let views: &[(View, &str)] = match kind {
+            Kind::Docker => &[
+                (View::Overview, "Overview"),
+                (View::Logs, "Logs"),
+                (View::Source, "Inspect"),
+            ],
+            Kind::Kubernetes => &[
+                (View::Overview, "Overview"),
+                (View::Logs, "Logs"),
+                (View::Events, "Events"),
+                (View::Source, "YAML"),
+            ],
+        };
+        for (v, name) in views {
+            tabs = tabs.push(
+                button(text(tr(name)).size(12))
+                    .padding([3, 8])
+                    .style(if *v == view {
+                        crate::kit::primary
+                    } else {
+                        crate::kit::secondary
+                    })
+                    .on_press(send(Msg3::Open(item.clone(), *v))),
+            );
+        }
+        let body: Element<'a, Msg> = if view == View::Overview {
+            let kube = kind == Kind::Kubernetes;
+            let facts = [
+                ("Name", item.name.clone()),
+                ("Namespace", item.space.clone()),
+                ("State", item.state.clone()),
+                ("Health", item.health().map(tr).unwrap_or_default().to_string()),
+                (if kube { "Ready" } else { "Image" }, item.detail.clone()),
+                (if kube { "Restarts" } else { "Status" }, item.note.clone()),
+                (if kube { "Age" } else { "Ports" }, item.extra.clone()),
+            ];
+            let mut list = Column::new().spacing(4);
+            // Only what is known has a line.
+            for (name, value) in facts.into_iter().filter(|f| !f.1.is_empty()) {
+                list = list.push(
+                    row![
+                        text(tr(name)).size(12).width(100).style(crate::kit::muted),
+                        text(value).size(13).width(Fill),
+                    ]
+                    .spacing(8),
+                );
+            }
+            list.into()
+        } else {
+            let (said, style): (String, fn(&iced::Theme) -> iced::widget::text::Style) =
+                match read {
+                    None => (tr("Looking...").to_string(), crate::kit::muted),
+                    Some(Ok(t)) if t.trim().is_empty() => {
+                        (tr("Nothing here").to_string(), crate::kit::muted)
+                    }
+                    Some(Ok(t)) => (t.clone(), text::default),
+                    Some(Err(why)) => (why.clone(), crate::kit::danger_text),
+                };
+            container(
+                crate::tokens::vscroll(text(said).size(12).font(self.font).style(style))
+                    .height(Length::Shrink),
+            )
+            .max_height(room)
+            .padding(8)
+            .width(Fill)
+            .style(crate::kit::card)
+            .into()
+        };
+        column![tabs.wrap(), body].spacing(8).into()
     }
 }
 

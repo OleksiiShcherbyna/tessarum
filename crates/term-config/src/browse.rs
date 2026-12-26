@@ -20,9 +20,22 @@ pub struct Item {
     pub state: String,
     /// What the program says about it: `Up 2 hours`, `3 restarts`.
     pub note: String,
+    /// The published ports of a container; the age of a pod.
+    pub extra: String,
 }
 
 impl Item {
+    /// What the health check of a container says, when it has one.
+    pub fn health(&self) -> Option<&'static str> {
+        [
+            ("(healthy)", "healthy"),
+            ("(unhealthy)", "unhealthy"),
+            ("(health: starting)", "health starting"),
+        ]
+        .iter()
+        .find_map(|(sign, word)| self.note.contains(sign).then_some(*word))
+    }
+
     /// Whether it is at work.
     pub fn running(&self) -> bool {
         self.state.eq_ignore_ascii_case("running")
@@ -70,7 +83,7 @@ pub fn list_args(kind: Kind) -> Vec<String> {
             "ps",
             "-a",
             "--format",
-            "{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}",
+            "{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Ports}}",
         ],
         Kind::Kubernetes => &["get", "pods", "-A", "--no-headers", "--request-timeout=8s"],
     };
@@ -124,6 +137,76 @@ pub fn command_line(kind: Kind, args: &[String]) -> String {
     line
 }
 
+/// What can be read about one item without touching it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    Overview,
+    Logs,
+    /// Of a pod only.
+    Events,
+    /// `docker inspect`, or the pod as YAML.
+    Source,
+}
+
+/// The arguments that read `view` of `item`; the overview needs none.
+pub fn view_args(kind: Kind, view: View, item: &Item) -> Option<Vec<String>> {
+    let name = item.name.as_str();
+    let space = item.space.as_str();
+    if !crate::containers::clean(name)
+        || (kind == Kind::Kubernetes && !crate::containers::clean(space))
+    {
+        return None;
+    }
+    let of_this = format!("involvedObject.name={name}");
+    let args: Vec<&str> = match (kind, view) {
+        (_, View::Overview) | (Kind::Docker, View::Events) => return None,
+        (Kind::Docker, View::Logs) => vec!["logs", "--tail", "200", name],
+        (Kind::Docker, View::Source) => vec!["inspect", name],
+        (Kind::Kubernetes, View::Logs) => vec!["logs", "--tail=200", "-n", space, name],
+        (Kind::Kubernetes, View::Events) => vec![
+            "get",
+            "events",
+            "-n",
+            space,
+            "--field-selector",
+            &of_this,
+            "--request-timeout=8s",
+        ],
+        (Kind::Kubernetes, View::Source) => {
+            vec!["get", "pod", "-n", space, name, "-o", "yaml"]
+        }
+    };
+    Some(args.into_iter().map(str::to_string).collect())
+}
+
+/// The names of the clusters a kubeconfig can talk to, from `get-contexts -o name`.
+pub fn contexts(output: &str) -> Vec<String> {
+    output
+        .lines()
+        .map(str::trim)
+        .filter(|c| context_name(c))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Whether `name` can be handed to `--context`: a word, and not an option.
+fn context_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('-')
+        && !name.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+/// `args` aimed at the cluster `context`; the kubeconfig itself is not changed.
+pub fn in_context(kind: Kind, context: Option<&str>, args: Vec<String>) -> Vec<String> {
+    match context.filter(|c| kind == Kind::Kubernetes && context_name(c)) {
+        Some(c) => ["--context".to_string(), c.to_string()]
+            .into_iter()
+            .chain(args)
+            .collect(),
+        None => args,
+    }
+}
+
 /// The items in what the listing printed. Lines that are not items are left out.
 pub fn parse(kind: Kind, output: &str) -> Vec<Item> {
     output
@@ -138,6 +221,7 @@ pub fn parse(kind: Kind, output: &str) -> Vec<Item> {
                     detail: image.to_string(),
                     state: state.to_string(),
                     note: note.to_string(),
+                    extra: f.next().unwrap_or_default().to_string(),
                 })
             }
             Kind::Kubernetes => {
@@ -153,6 +237,11 @@ pub fn parse(kind: Kind, output: &str) -> Vec<Item> {
                     detail: (*ready).to_string(),
                     state: (*state).to_string(),
                     note: (*restarts).to_string(),
+                    // The age is the last column: `3 (5m ago)` puts words between.
+                    extra: f
+                        .last()
+                        .filter(|_| f.len() > 5)
+                        .map_or_else(String::new, |a| (*a).to_string()),
                 })
             }
         })
@@ -181,6 +270,22 @@ mod tests {
             (pods[0].space.as_str(), pods[0].note.as_str()),
             ("default", "3")
         );
+    }
+
+    #[test]
+    fn health_ports_and_age_are_read_and_reading_changes_nothing() {
+        let c = parse(Kind::Docker, "web\ti\trunning\tUp 1h (healthy)\t80/tcp").remove(0);
+        assert_eq!((c.health(), c.extra.as_str()), (Some("healthy"), "80/tcp"));
+        let p = parse(Kind::Kubernetes, "a  b  1/1  Running  2 (5m ago)  3d").remove(0);
+        assert_eq!(p.extra, "3d");
+        for view in [View::Logs, View::Events, View::Source] {
+            let args = view_args(Kind::Kubernetes, view, &p).expect("args");
+            assert!(["logs", "get"].contains(&args[0].as_str()));
+        }
+        assert!(view_args(Kind::Docker, View::Events, &c).is_none());
+        let aimed = in_context(Kind::Kubernetes, Some("arn:aws:eks/x"), vec!["get".into()]);
+        assert_eq!(aimed, ["--context", "arn:aws:eks/x", "get"]);
+        assert_eq!(contexts("one\n--kubeconfig=/x\nbad name\n"), ["one"]);
     }
 
     #[test]

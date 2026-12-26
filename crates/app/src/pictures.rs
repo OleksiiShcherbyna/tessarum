@@ -323,6 +323,23 @@ fn scenes() -> Vec<Scene> {
             );
             app.fake_browser(rows, true);
         }),
+        ("containers-detail", |app, _| {
+            let rows = term_config::browse::parse(
+                term_config::browse::Kind::Docker,
+                "web\tnginx:1.27\trunning\tUp 2 hours (healthy)\t0.0.0.0:8080->80/tcp\n",
+            );
+            app.fake_browser(rows, false);
+            app.fake_detail(term_config::browse::View::Overview, "");
+        }),
+        ("why", |app, _| {
+            app.insight = term_config::diagnose::diagnose(
+                "Authentication failed. (web.example.com:22)",
+            )
+            .map(insight::Insight::Why);
+        }),
+        ("report", |app, _| {
+            app.open_report();
+        }),
         ("sftp-conflict", |app, pane| {
             let mut panel = sftp_panel::Panel::connecting();
             panel.status = sftp_panel::Status::Ready;
