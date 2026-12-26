@@ -1,10 +1,6 @@
 use std::cmp::max;
 use std::mem;
-use std::mem::MaybeUninit;
 use std::ops::{Index, IndexMut};
-
-#[cfg(feature = "serde")]
-use serde::{Deserialize, Serialize};
 
 use super::{GridCell, Row};
 use crate::index::Line;
@@ -29,7 +25,6 @@ const MAX_CACHE_SIZE: usize = 1_000;
 /// [`Deref`]: std::ops::Deref
 /// [`zero`]: #structfield.zero
 #[derive(Clone, Debug)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Storage<T> {
     inner: Vec<Row<T>>,
 

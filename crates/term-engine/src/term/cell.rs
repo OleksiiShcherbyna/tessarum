@@ -3,17 +3,13 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use bitflags::bitflags;
-#[cfg(feature = "serde")]
-use serde::{Deserialize, Serialize};
-
 use crate::grid::{self, GridCell, Packed, Text};
 use crate::index::Column;
 use crate::vte::ansi::{Color, Hyperlink as VteHyperlink, NamedColor};
+use bitflags::bitflags;
 
 bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
     pub struct Flags: u16 {
         const INVERSE                   = 0b0000_0000_0000_0001;
         const BOLD                      = 0b0000_0000_0000_0010;
@@ -38,11 +34,13 @@ bitflags! {
     }
 }
 
+/// The most zero-width characters one cell holds.
+pub const MAX_ZEROWIDTH: usize = 32;
+
 /// Counter for hyperlinks without explicit ID.
 static HYPERLINK_ID_SUFFIX: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Hyperlink {
     inner: Arc<HyperlinkInner>,
 }
@@ -78,7 +76,6 @@ impl From<Hyperlink> for VteHyperlink {
 }
 
 #[derive(Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 struct HyperlinkInner {
     /// Identifier for the given hyperlink.
     id: String,
@@ -128,7 +125,6 @@ impl ResetDiscriminant<Color> for Cell {
 /// allocation required ahead of time for every cell, with some additional overhead when the extra
 /// storage is actually required.
 #[derive(Default, Debug, Clone, Eq, PartialEq)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct CellExtra {
     zerowidth: Vec<char>,
     underline_color: Option<Color>,
@@ -137,7 +133,6 @@ pub struct CellExtra {
 
 /// Content and attributes of a single cell in the terminal grid.
 #[derive(Clone, Debug, Eq, PartialEq)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Cell {
     pub c: char,
     pub fg: Color,
@@ -169,6 +164,11 @@ impl Cell {
     /// Write a new zerowidth character to this cell.
     #[inline]
     pub fn push_zerowidth(&mut self, character: char) {
+        // No writing system stacks anywhere near this many marks; without a limit a stream of
+        // them grows one cell until the memory is gone.
+        if self.zerowidth().is_some_and(|z| z.len() >= MAX_ZEROWIDTH) {
+            return;
+        }
         let extra = self.extra.get_or_insert(Default::default());
         Arc::make_mut(extra).zerowidth.push(character);
     }
@@ -318,9 +318,12 @@ fn color_key(color: Color) -> u32 {
     }
 }
 
+/// The text and the styles of a line being packed.
+type Scratch = (Vec<u16>, Vec<(u16, u16)>);
+
 /// The number of a style; `None` when the table is full and it is not in it.
 fn style_number(fg: Color, bg: Color, flags: Flags) -> Option<u16> {
-    static KNOWN: Mutex<Option<HashMap<(u32, u32, u16), u16>>> = Mutex::new(None);
+    static KNOWN: Mutex<Option<HashMap<StyleKey, u16>>> = Mutex::new(None);
     let key = (color_key(fg), color_key(bg), flags.bits());
     let plain = default_cells();
     if key == (color_key(plain.fg), color_key(plain.bg), 0) {
@@ -373,7 +376,7 @@ fn prepare(style: u16, high: u16) -> bool {
 /// A line without emoji of the upper planes, links or combining marks, packed.
 fn pack_cells(cells: &[Cell], line: &mut Packed) -> bool {
     thread_local! {
-        static SCRATCH: RefCell<(Vec<u16>, Vec<(u16, u16)>)> = RefCell::default();
+        static SCRATCH: RefCell<Scratch> = RefCell::default();
     }
     SCRATCH.with_borrow_mut(|(codes, runs)| {
         codes.clear();

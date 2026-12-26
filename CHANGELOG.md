@@ -11,6 +11,11 @@
 - The first time you open a server, a card says what can be done there: its files, the production mark, command blocks. It is shown once.
 - Command blocks on SSH servers with bash or zsh, without editing anything there: switch it on in the profile. Also in a session kept on the server, where it needs tmux there; the history of such a session comes back after a reconnect.
 - macOS: with blur switched on, the four corners of the window no longer show pale wedges.
+- A program or server could freeze a tab by asking for more keyboard modes than are kept.
+- A stream of combining marks can no longer grow one cell until the memory is gone: a cell holds
+  32 at most.
+- The terminal engine has no unsafe code left, and the vi mode and pattern search it never used
+  are gone.
 
 ## 0.5.0 (2026-12-25)
 

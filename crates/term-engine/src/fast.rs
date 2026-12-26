@@ -10,12 +10,12 @@
 
 use std::ops::Range;
 
-use alacritty_terminal::event::EventListener;
-use alacritty_terminal::grid::{Dimensions, GridCell};
-use alacritty_terminal::index::{Column, Line, Point};
-use alacritty_terminal::term::cell::{Cell, Flags, LineBuilder};
-use alacritty_terminal::term::{Term, TermMode};
-use alacritty_terminal::vte::ansi::{
+use crate::event::EventListener;
+use crate::grid::{Dimensions, GridCell};
+use crate::index::{Column, Line, Point};
+use crate::term::cell::{Cell, Flags, LineBuilder};
+use crate::term::{Term, TermMode};
+use crate::vte::ansi::{
     Attr, CharsetIndex, Color, Handler, NamedColor, Processor, Rgb, StandardCharset,
 };
 
@@ -1043,7 +1043,7 @@ fn print_run<L: EventListener>(term: &mut Term<L>, run: &[u8]) {
         let mut k = 0;
         while k < cells_needed {
             let (c, len, w) = decode(run, i);
-            let odd = |cell: &alacritty_terminal::term::cell::Cell| {
+            let odd = |cell: &crate::term::cell::Cell| {
                 cell.extra.is_some()
                     || cell
                         .flags
@@ -1093,9 +1093,9 @@ fn print_run<L: EventListener>(term: &mut Term<L>, run: &[u8]) {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
-    use alacritty_terminal::event::Event;
-    use alacritty_terminal::grid::Dimensions;
-    use alacritty_terminal::term::Config;
+    use crate::event::Event;
+    use crate::grid::Dimensions;
+    use crate::term::Config;
 
     #[derive(Clone)]
     struct Null;
@@ -1321,7 +1321,7 @@ mod tests {
     }
 
     fn dump(term: &Term<Null>) -> String {
-        use alacritty_terminal::index::{Line, Point};
+        use crate::index::{Line, Point};
         let g = term.grid();
         let mut s = String::new();
         let top = -(term.history_size() as i32);
@@ -1538,7 +1538,7 @@ mod tests {
     #[test]
     #[ignore = "measurement"]
     fn scroll_cost() {
-        use alacritty_terminal::index::Line;
+        use crate::index::Line;
         for history in [0usize, 100_000] {
             let cfg = Config {
                 scrolling_history: history,
@@ -1578,7 +1578,7 @@ mod tests {
         f.advance(&mut p, &mut t, b"hello fast world\r\nsecond line of text");
         assert_eq!(t.grid().cursor.point.column.0, 19);
         let row: String = (0..16)
-            .map(|c| t.grid()[alacritty_terminal::index::Line(0)][Column(c)].c)
+            .map(|c| t.grid()[crate::index::Line(0)][Column(c)].c)
             .collect();
         assert_eq!(row, "hello fast world");
     }
@@ -1598,7 +1598,7 @@ mod tests {
             f.advance(&mut p, &mut t, &data[..cut]);
             f.advance(&mut p, &mut t, &data[cut..]);
             let row: String = (0..text.chars().count() + 3)
-                .map(|c| t.grid()[alacritty_terminal::index::Line(0)][Column(c)].c)
+                .map(|c| t.grid()[crate::index::Line(0)][Column(c)].c)
                 .collect();
             let wide = text.contains('日');
             if !wide {
@@ -1619,7 +1619,7 @@ mod tests {
             b"\x1b]0;a long window title that is plain text\x07ok",
         );
         let row: String = (0..2)
-            .map(|c| t.grid()[alacritty_terminal::index::Line(0)][Column(c)].c)
+            .map(|c| t.grid()[crate::index::Line(0)][Column(c)].c)
             .collect();
         assert_eq!(row, "ok");
     }

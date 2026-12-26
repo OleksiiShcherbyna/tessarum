@@ -1,12 +1,8 @@
 //! A line of the history in little room: its characters in one or two bytes each, and the
 //! places where the style changes. A cell of a full line takes 24 bytes.
 
-#[cfg(feature = "serde")]
-use serde::{Deserialize, Serialize};
-
 /// The characters of a line: bytes when all are below U+0100, which most lines are.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 enum Chars {
     Bytes(Vec<u8>),
     Wide(Vec<u16>),
@@ -22,7 +18,6 @@ pub(crate) enum Text<'a> {
 
 /// The style in force up to (not including) the column `end`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 struct Run {
     end: u16,
     style: u16,
@@ -33,7 +28,6 @@ struct Run {
 /// The buffers are kept when the line is filled again, so a full history takes new lines without
 /// asking for memory.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Packed {
     chars: Chars,
     /// Empty: the whole line is of style 0, the default one.

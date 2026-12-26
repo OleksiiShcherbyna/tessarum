@@ -6218,7 +6218,6 @@ dependencies = [
  "bitflags 2.13.2",
  "log",
  "parking_lot",
- "regex-automata",
  "unicode-width",
  "vte",
 ]

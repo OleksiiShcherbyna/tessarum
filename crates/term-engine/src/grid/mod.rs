@@ -3,9 +3,6 @@
 use std::cmp::{max, min};
 use std::ops::{Bound, Deref, Index, IndexMut, Range, RangeBounds};
 
-#[cfg(feature = "serde")]
-use serde::{Deserialize, Serialize};
-
 use crate::index::{Column, Line, Point};
 use crate::term::cell::{Flags, ResetDiscriminant};
 use crate::vte::ansi::{CharsetIndex, StandardCharset};
@@ -133,14 +130,11 @@ pub enum Scroll {
 ///                        columns
 /// ```
 #[derive(Clone, Debug)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Grid<T> {
     /// Current cursor for writing data.
-    #[cfg_attr(feature = "serde", serde(skip))]
     pub cursor: Cursor<T>,
 
     /// Last saved cursor.
-    #[cfg_attr(feature = "serde", serde(skip))]
     pub saved_cursor: Cursor<T>,
 
     /// Lines in the grid. Each row holds a list of cells corresponding to the
@@ -165,11 +159,9 @@ pub struct Grid<T> {
 
     /// Lines that have left the top of the history for good, so that a line can be given a
     /// number that stays its own.
-    #[cfg_attr(feature = "serde", serde(skip))]
     dropped: usize,
 
     /// Whether lines that go into the history keep only their used cells.
-    #[cfg_attr(feature = "serde", serde(skip, default = "compact_default"))]
     compact: bool,
 }
 

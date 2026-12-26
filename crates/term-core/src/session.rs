@@ -505,7 +505,7 @@ impl Session {
             .name("tessarum-reader".into())
             .spawn(move || {
                 let mut parser: Processor = Processor::new();
-                let mut fast = crate::fast::Fast::new();
+                let mut fast = alacritty_terminal::fast::Fast::new();
                 let mut buf = vec![0u8; 256 * 1024];
                 let mut detector = zmodem_dir.as_ref().map(|_| Detector::new());
                 let mut trz_detector = zmodem_dir.as_ref().map(|_| term_trzsz::Detector::new());

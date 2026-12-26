@@ -2,10 +2,7 @@
 
 use std::cmp::{max, min};
 use std::ops::{Index, IndexMut, Range, RangeFrom, RangeFull, RangeTo, RangeToInclusive};
-use std::{ptr, slice};
-
-#[cfg(feature = "serde")]
-use serde::{Deserialize, Serialize};
+use std::slice;
 
 use crate::grid::{GridCell, Packed, Text};
 use crate::index::Column;
@@ -13,7 +10,6 @@ use crate::term::cell::ResetDiscriminant;
 
 /// A row in the grid.
 #[derive(Default, Clone, Debug)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Row<T> {
     inner: Vec<T>,
 
@@ -43,19 +39,7 @@ impl<T: GridCell> Row<T> {
         debug_assert!(columns >= 1);
 
         let mut inner: Vec<T> = Vec::with_capacity(columns);
-
-        // This is a slightly optimized version of `std::vec::Vec::resize`.
-        unsafe {
-            let mut ptr = inner.as_mut_ptr();
-
-            for _ in 1..columns {
-                ptr::write(ptr, T::default());
-                ptr = ptr.offset(1);
-            }
-            ptr::write(ptr, T::default());
-
-            inner.set_len(columns);
-        }
+        inner.resize_with(columns, T::default);
 
         Row {
             inner,

@@ -5,7 +5,6 @@
 
 mod cast;
 mod error;
-mod fast;
 mod graphics;
 mod highlight;
 mod integrate;
