@@ -520,6 +520,27 @@ fn pictures_of_every_page() {
     }
 }
 
+/// The strip's list stands against the strip, level with what was pressed.
+#[test]
+fn the_list_of_a_category_stands_beside_the_strip() {
+    let (mut app, _) = fresh(Size::new(1280.0, 800.0));
+    crate::i18n::set(crate::i18n::Lang::En);
+    sample_groups(&mut app);
+    app.sidebar_pinned = true;
+    app.settings.config.window.server_icons = true;
+    app.rail_open = Some(3);
+    app.rail_at = 223.0;
+    settle(&mut app);
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), app.window, app.view());
+    let row = ui
+        .find("api-01")
+        .expect("a server of the category")
+        .bounds();
+    // The strip is 80 wide; the list's padding and the row's sign come before the name.
+    assert!((80.0..170.0).contains(&row.x), "{row:?}");
+    assert!((200.0..320.0).contains(&row.y), "{row:?}");
+}
+
 /// What the window says to a press: on the commands menu's own lines, and anywhere else.
 #[test]
 fn a_press_outside_the_commands_menu_closes_it() {

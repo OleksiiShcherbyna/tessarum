@@ -180,16 +180,16 @@ impl App {
             && let Some(flyout) = self.rail_flyout(&look)
         {
             // A click anywhere else closes it.
-            let beside = left + RAIL_W;
+            // `left` is already past the strip, which stays pressable.
             layers.push(
                 pin(mouse_area(container(text("")).width(Fill).height(Fill))
                     .on_press(Msg::RailOpen(None)))
-                .x(beside)
+                .x(left)
                 .into(),
             );
             layers.push(
                 pin(iced::widget::opaque(flyout))
-                    .x(beside + 4.0)
+                    .x(left + 4.0)
                     .y(top + self.rail_flyout_y())
                     .into(),
             );
