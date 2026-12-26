@@ -541,6 +541,57 @@ fn the_list_of_a_category_stands_beside_the_strip() {
     assert!((200.0..320.0).contains(&row.y), "{row:?}");
 }
 
+/// Presses what reads `what` and gives the window what it said to that.
+fn click(app: &mut App, what: &str) {
+    let messages: Vec<Msg> = {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.window, app.view());
+        ui.click(what)
+            .unwrap_or_else(|e| panic!("{what} is not there to press: {e:?}"));
+        ui.into_messages().collect()
+    };
+    for message in messages {
+        let _ = app.update(message);
+    }
+}
+
+/// The strip by hand: a category opens, another takes its place at one press, and a place
+/// under them closes the list.
+#[test]
+fn the_strip_answers_presses() {
+    let (mut app, _) = fresh(Size::new(1280.0, 800.0));
+    crate::i18n::set(crate::i18n::Lang::En);
+    sample_groups(&mut app);
+    app.sidebar_pinned = true;
+    app.settings.config.window.server_icons = true;
+    settle(&mut app);
+    click(&mut app, "Production");
+    let first = app.rail_open.expect("the category opened");
+    click(&mut app, "Staging");
+    let second = app.rail_open.expect("the other took its place");
+    assert_ne!(first, second);
+    click(&mut app, "Staging");
+    assert_eq!(app.rail_open, None, "pressed again, it closes");
+    click(&mut app, "Production");
+    click(&mut app, "Docker");
+    assert_eq!(app.rail_open, None, "the list goes when a place is opened");
+    assert!(app.browser.is_some(), "and the place opens");
+}
+
+/// The three dots of the narrowest pane lead to what the line has no room for.
+#[test]
+fn the_dots_of_a_narrow_pane_open_what_did_not_fit() {
+    let (mut app, pane) = fresh(Size::new(640.0, 420.0));
+    crate::i18n::set(crate::i18n::Lang::En);
+    let _ = app.command(pane, term_ui::Command::SplitColumns);
+    let _ = app.command(pane, term_ui::Command::SplitColumns);
+    app.pane_more = Some(pane);
+    settle(&mut app);
+    click(&mut app, "Commands");
+    assert_eq!(app.pane_more, None);
+    assert_eq!(app.quick_menu, Some(pane));
+}
+
 /// What the window says to a press: on the commands menu's own lines, and anywhere else.
 #[test]
 fn a_press_outside_the_commands_menu_closes_it() {

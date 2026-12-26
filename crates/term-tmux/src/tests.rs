@@ -365,7 +365,44 @@ fn without_tmux_screen_still_keeps_the_session() {
         std::thread::sleep(Duration::from_millis(50));
     }
     let again = Window::open(&line, home.path(), "/bin/zsh", "/usr/bin:/bin");
-    again.wait("kept-6");
+    // Apple's screen now and then comes back without drawing on a busy machine: it is asked
+    // to draw again. Should the text still be missing, say what screen itself holds.
+    let screen = |args: &[&str]| {
+        let out = std::process::Command::new("/usr/bin/screen")
+            .env("HOME", home.path())
+            .args(args)
+            .output()
+            .expect("screen");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let end = Instant::now() + Duration::from_secs(30);
+    let mut asked = Instant::now();
+    while !again.screen().contains("kept-6") {
+        if Instant::now() >= end {
+            let copy = home.path().join("hardcopy");
+            screen(&[
+                "-S",
+                &name,
+                "-p",
+                "0",
+                "-X",
+                "hardcopy",
+                &copy.to_string_lossy(),
+            ]);
+            std::thread::sleep(Duration::from_millis(500));
+            panic!(
+                "nothing drawn after coming back\nsessions: {}\nscreen holds: {:?}\nshown: {:?}",
+                screen(&["-ls"]),
+                std::fs::read_to_string(&copy),
+                again.screen().trim()
+            );
+        }
+        if asked.elapsed() >= Duration::from_secs(2) {
+            screen(&["-S", &name, "-X", "redisplay"]);
+            asked = Instant::now();
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
     let _ = std::process::Command::new("/usr/bin/screen")
         .env("HOME", home.path())
         .args(["-S", &name, "-X", "quit"])

@@ -751,7 +751,7 @@ impl App {
                 .wrapping(text::Wrapping::None),
         ];
         // The state in words, the colour only helps.
-        let state = text(item.state.clone())
+        let state = text(state_word(&item.state))
             .size(12)
             .width(88)
             .style(if running {
@@ -843,7 +843,7 @@ impl App {
             let facts = [
                 ("Name", item.name.clone()),
                 ("Namespace", item.space.clone()),
-                ("State", item.state.clone()),
+                ("State", state_word(&item.state)),
                 (
                     "Health",
                     item.health().map(tr).unwrap_or_default().to_string(),
@@ -898,6 +898,23 @@ fn label(action: Action) -> &'static str {
         Action::Restart => "Restart",
         Action::Delete => "Delete",
     }
+}
+
+/// The state of a container in the person's language. What a cluster says of a pod
+/// (`Pending`, `CrashLoopBackOff`) is what one searches for, and stays as it is.
+fn state_word(state: &str) -> String {
+    let known = [
+        "running",
+        "exited",
+        "paused",
+        "restarting",
+        "created",
+        "dead",
+    ];
+    known
+        .into_iter()
+        .find(|k| *k == state)
+        .map_or_else(|| state.to_string(), |k| crate::i18n::tr(k).to_string())
 }
 
 #[cfg(test)]

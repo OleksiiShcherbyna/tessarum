@@ -81,10 +81,8 @@ impl App {
                             text(shown)
                                 .size(13)
                                 .wrapping(iced::widget::text::Wrapping::None),
-                            text(detail)
-                                .size(11)
-                                .style(crate::kit::muted)
-                                .wrapping(iced::widget::text::Wrapping::None),
+                            // The address takes what the name leaves, and ends in "…".
+                            crate::kit::fitted(detail, 11.0, crate::kit::muted),
                         ]
                         .spacing(8)
                         .align_y(iced::Center),
@@ -785,8 +783,13 @@ impl App {
         // they open and close, with no empty half beside a short one.
         let everything: Vec<usize> = (0..commands.len()).collect();
         let (name_width, command) = measure(&everything);
-        let width = (name_width + command + AROUND).min(room - 12.0).max(1.0);
-        let fits = ((width - name_width - AROUND) / LETTER).max(8.0) as usize;
+        /// What the letters may take beyond their reckoned width: a command is to end in
+        /// "…", not under the edge of the menu.
+        const SPARE: f32 = 16.0;
+        let width = (name_width + command + AROUND + SPARE)
+            .min(room - 12.0)
+            .max(1.0);
+        let fits = ((width - name_width - AROUND - SPARE) / LETTER).max(8.0) as usize;
         // With no room to read them, the commands are left out: the names say enough.
         let names_only = width - name_width - AROUND < 12.0 * LETTER;
         let tk = crate::kit::tk(&self.theme());

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A long command in the commands menu and a long address in the list of profiles end in "…".
+- The containers window says a container's state and health in Russian and Ukrainian.
+
 ## 0.6.0 (2026-12-26)
 
 - The strip's list of servers opens beside the category you press, and pressing another category goes straight to it.
