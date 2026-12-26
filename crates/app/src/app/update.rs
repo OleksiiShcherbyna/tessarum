@@ -3,6 +3,16 @@
 use super::*;
 
 impl App {
+    /// Closes the server list if the keyboard opened it.
+    fn close_keyboard_list(&mut self) -> bool {
+        if !std::mem::take(&mut self.sidebar_keys) {
+            return false;
+        }
+        self.sidebar_hover = false;
+        self.sidebar_sel = None;
+        true
+    }
+
     pub(super) fn update(&mut self, msg: Msg) -> Task<Msg> {
         // The system puts the window buttons back where it had them when it lays the title bar
         // out again: after a resize or a new title. The tick catches whatever else does. A new
@@ -692,11 +702,44 @@ impl App {
                 }
             }
             Msg::SidebarPointer(p) => {
-                if p.x > SIDEBAR_W || p.y < TAB_BAR {
+                if !self.sidebar_keys && (p.x > SIDEBAR_W || p.y < TAB_BAR) {
                     self.sidebar_hover = false;
                 }
             }
-            Msg::SidebarFilter(t) => self.sidebar_filter = t,
+            Msg::SidebarFilter(t) => {
+                self.sidebar_filter = t;
+                // Enter opens the first match.
+                self.sidebar_sel = self.sidebar_keys.then_some(0);
+            }
+            Msg::SidebarMove(d) => {
+                let n: usize = self.sidebar_sections().iter().map(|s| s.entries.len()).sum();
+                if n > 0 {
+                    let at = self.sidebar_sel.map_or(0, |i| i as i32 + d);
+                    self.sidebar_sel = Some(at.rem_euclid(n as i32) as usize);
+                }
+            }
+            Msg::SidebarOpen => {
+                let name = self
+                    .sidebar_sections()
+                    .into_iter()
+                    .flat_map(|s| s.entries)
+                    .nth(self.sidebar_sel.unwrap_or(0))
+                    .map(|e| e.0);
+                if let Some(name) = name {
+                    self.close_keyboard_list();
+                    return self.update(Msg::NewTabProfile(name));
+                }
+            }
+            Msg::SidebarFavorite(name) => {
+                let favorites = &mut self.settings.config.favorites;
+                if let Some(i) = favorites.iter().position(|f| *f == name) {
+                    favorites.remove(i);
+                } else {
+                    favorites.push(name);
+                }
+                self.sidebar_sel = None;
+                self.save_config();
+            }
             Msg::SidebarNew => {
                 self.open_settings();
                 self.sidebar_hover = false;
@@ -789,7 +832,8 @@ impl App {
                 if let Some(m) = self.pending_mcp.take() {
                     let _ = m.reply.send(Err("the person declined".to_string()));
                 } else {
-                    let closed = std::mem::take(&mut self.chat.focused)
+                    let closed = self.close_keyboard_list()
+                        || std::mem::take(&mut self.chat.focused)
                         || self.server_agent.take().is_some()
                         || self.group_run.take().is_some()
                         || self.quick_form.take().is_some()

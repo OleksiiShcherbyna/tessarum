@@ -218,6 +218,19 @@ impl App {
                 _ => None,
             }));
         }
+        if self.sidebar_keys {
+            subs.push(iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::ArrowDown),
+                    ..
+                }) => Some(Msg::SidebarMove(1)),
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::ArrowUp),
+                    ..
+                }) => Some(Msg::SidebarMove(-1)),
+                _ => None,
+            }));
+        }
         if self.palette.is_some() {
             subs.push(iced::event::listen_with(|event, _, _| match event {
                 iced::Event::Keyboard(keyboard::Event::KeyPressed {

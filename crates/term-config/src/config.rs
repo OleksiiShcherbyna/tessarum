@@ -172,6 +172,8 @@ pub struct Appearance {
     pub min_contrast: f32,
     /// Turn off animations.
     pub reduced_motion: bool,
+    /// Lower rows in the server list, the file panel and the command palette.
+    pub compact: bool,
     /// Draw ligatures such as `=>` and `!=`.
     pub ligatures: bool,
     /// Interface language: `auto` (the system's), `en`, `ru` or `uk`.
@@ -198,6 +200,7 @@ impl Default for Appearance {
             scheme: "dark".into(),
             scheme_light: None,
             theme_mode: "system".into(),
+            compact: false,
             font_family: String::new(),
             font_size: 14.0,
             min_contrast: 1.0,
@@ -475,6 +478,9 @@ pub struct Config {
     /// Groups made on the Profiles page, so an empty one stays until it gets connections.
     #[serde(default)]
     pub groups: Vec<String>,
+    /// Connections kept at the top of the server list, by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub favorites: Vec<String>,
     /// Shortcut overrides: command id to key (`"split.columns" = "ctrl+shift+d"`).
     pub keys: BTreeMap<String, String>,
     /// What each plugin may do, by plugin id.
@@ -948,6 +954,7 @@ impl Default for Config {
             default_profile: "shell".into(),
             profiles,
             groups: Vec::new(),
+            favorites: Vec::new(),
             keys: BTreeMap::new(),
             plugins: BTreeMap::new(),
             vault: VaultSettings::default(),

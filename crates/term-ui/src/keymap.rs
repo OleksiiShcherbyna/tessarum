@@ -41,6 +41,10 @@ pub enum Command {
     MoveTabRight,
     /// Focus the neighbouring pane.
     FocusPane(Direction),
+    /// Move the divider of the focused pane that way.
+    ResizePane(Direction),
+    /// Open the server list and walk it with the keyboard.
+    Servers,
     /// Cycle focus through panes.
     NextPane,
     /// Open search.
@@ -155,8 +159,13 @@ pub fn lookup(key: &Key, m: Modifiers, mac: bool) -> Option<Command> {
 }
 
 fn mac_binding(key: &Key, m: Modifiers) -> Option<Command> {
-    if !m.logo() || m.control() {
+    if !m.logo() {
         return None;
+    }
+    if m.control() {
+        return (!m.alt() && !m.shift())
+            .then(|| arrow(key).map(Command::ResizePane))
+            .flatten();
     }
     if m.alt() {
         return (!m.shift())
@@ -197,6 +206,7 @@ fn mac_binding(key: &Key, m: Modifiers) -> Option<Command> {
         ("r", true) => Some(Command::History),
         ("t", true) => Some(Command::ReopenTab),
         ("p", true) => Some(Command::Palette),
+        ("e", true) => Some(Command::Servers),
         ("m", true) => Some(Command::MaximizePane),
         ("i", true) => Some(Command::Broadcast),
         (",", false) => Some(Command::Settings),
@@ -214,6 +224,9 @@ fn other_binding(key: &Key, m: Modifiers) -> Option<Command> {
     }
     if m == Modifiers::ALT {
         return digit_tab(&letter(key)?);
+    }
+    if m == Modifiers::ALT | Modifiers::SHIFT {
+        return arrow(key).map(Command::ResizePane);
     }
     if !(m.control() && m.shift()) {
         return None;
@@ -246,6 +259,7 @@ fn other_binding(key: &Key, m: Modifiers) -> Option<Command> {
         "h" => Some(Command::History),
         "z" => Some(Command::ReopenTab),
         "p" => Some(Command::Palette),
+        "s" => Some(Command::Servers),
         "m" => Some(Command::MaximizePane),
         "i" => Some(Command::Broadcast),
         "," | "<" => Some(Command::Settings),
@@ -271,6 +285,11 @@ impl Command {
             Command::FocusPane(Direction::Left) => "Focus pane to the left",
             Command::FocusPane(Direction::Right) => "Focus pane to the right",
             Command::NextPane => "Next pane",
+            Command::ResizePane(Direction::Up) => "Move the pane divider up",
+            Command::ResizePane(Direction::Down) => "Move the pane divider down",
+            Command::ResizePane(Direction::Left) => "Move the pane divider left",
+            Command::ResizePane(Direction::Right) => "Move the pane divider right",
+            Command::Servers => "Server list",
             Command::Find => "Find in scrollback",
             Command::Copy => "Copy",
             Command::Paste => "Paste",
@@ -327,6 +346,11 @@ impl Command {
             ("pane.focus_left", Command::FocusPane(Direction::Left)),
             ("pane.focus_right", Command::FocusPane(Direction::Right)),
             ("pane.next", Command::NextPane),
+            ("pane.resize_up", Command::ResizePane(Direction::Up)),
+            ("pane.resize_down", Command::ResizePane(Direction::Down)),
+            ("pane.resize_left", Command::ResizePane(Direction::Left)),
+            ("pane.resize_right", Command::ResizePane(Direction::Right)),
+            ("servers", Command::Servers),
             ("find", Command::Find),
             ("copy", Command::Copy),
             ("paste", Command::Paste),

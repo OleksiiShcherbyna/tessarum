@@ -29,6 +29,7 @@
         "background_image": "",
         "blur": false,
         "bold_weight": "bold",
+        "compact": false,
         "font_family": "",
         "font_size": 14.0,
         "font_weight": "normal",
@@ -55,6 +56,13 @@
       "description": "Profile used by the \"new tab\" shortcut.",
       "type": "string",
       "default": "shell"
+    },
+    "favorites": {
+      "description": "Connections kept at the top of the server list, by name.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
     },
     "features": {
       "description": "Extra features that are off until you switch them on (`[features]`).",
@@ -385,6 +393,11 @@
           "description": "Weight of bold text: `semibold`, `bold`, `extrabold` or `black`.",
           "type": "string",
           "default": "bold"
+        },
+        "compact": {
+          "description": "Lower rows in the server list, the file panel and the command palette.",
+          "type": "boolean",
+          "default": false
         },
         "font_family": {
           "description": "Font family; empty means the system monospace font.",

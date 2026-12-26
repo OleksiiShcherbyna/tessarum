@@ -119,6 +119,7 @@ pub enum Msg {
     Contrast(f32),
     Ligatures(bool),
     ReducedMotion(bool),
+    Compact(bool),
     TabPosition(String),
     Scrollback(usize),
     CopyOnSelect(bool),
@@ -566,6 +567,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         }
         Msg::Ligatures(v) => config.appearance.ligatures = *v,
         Msg::ReducedMotion(v) => config.appearance.reduced_motion = *v,
+        Msg::Compact(v) => config.appearance.compact = *v,
         Msg::TabPosition(p) => {
             config.window.tab_position = match p.as_str() {
                 "bottom" => TabPosition::Bottom,
@@ -665,6 +667,11 @@ pub const INDEX: &[(Section, &str, &str)] = &[
         Section::Application,
         "Reduce motion",
         "animations accessibility reduced_motion",
+    ),
+    (
+        Section::Application,
+        "Compact lists",
+        "density compact rows",
     ),
     (Section::Appearance, "Color scheme", "theme colors scheme"),
     (
@@ -2095,6 +2102,12 @@ fn page_application<'a>(config: &'a Config, fg: Color, extras: &Extras) -> Eleme
                     "Reduce motion",
                     "Turn off animations.",
                     toggler(a.reduced_motion).on_toggle(Msg::ReducedMotion),
+                ),
+                setting(
+                    fg,
+                    "Compact lists",
+                    "Lower rows in the server list, the file panel and the command palette.",
+                    toggler(a.compact).on_toggle(Msg::Compact),
                 ),
                 text(crate::i18n::tr(
                     "Settings live in config.toml (Config file); the encrypted vault, known hosts and plugins sit next to it."

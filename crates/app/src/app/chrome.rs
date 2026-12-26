@@ -3,6 +3,19 @@
 use super::*;
 use iced::widget::column;
 
+/// The filter of the server list.
+pub(super) const SIDEBAR_FILTER: &str = "sidebar-filter";
+
+/// One heading of the server list with what is under it.
+pub(super) struct SidebarSection {
+    pub title: Option<String>,
+    /// The group that "Open all" opens.
+    pub group: Option<String>,
+    pub editable: bool,
+    /// Name, address or program, kind.
+    pub entries: Vec<(String, String, String)>,
+}
+
 impl App {
     pub(super) fn view(&self) -> Element<'_, Msg> {
         let look = self.look();
@@ -288,21 +301,19 @@ impl App {
         }
     }
 
-    /// The servers sidebar: your profiles by group, with a filter. Names and groups are the ones
-    /// you gave in the profile editor.
-    pub(super) fn sidebar_view(&self, look: &Look) -> Element<'_, Msg> {
-        let fg = if luma(look.bg) > 0.5 {
-            Color::BLACK
-        } else {
-            Color::WHITE
-        };
-        let query = self.sidebar_filter.trim().to_string();
-        let all = self.picker_matches(&query);
+    /// What the server list shows, in order: favorites, connections of no group, each group,
+    /// then those found on this computer. The arrow keys walk the same order.
+    pub(super) fn sidebar_sections(&self) -> Vec<SidebarSection> {
+        let mut favorites = Vec::new();
         let mut groups: std::collections::BTreeMap<String, Vec<(String, String, String)>> =
             std::collections::BTreeMap::new();
         let mut found: std::collections::BTreeMap<&str, Vec<(String, String, String)>> =
             std::collections::BTreeMap::new();
-        for e in all {
+        for e in self.picker_matches(self.sidebar_filter.trim()) {
+            if self.settings.config.favorites.contains(&e.0) {
+                favorites.push(e);
+                continue;
+            }
             match self.found_under(&e.0) {
                 Some(heading) => found.entry(heading).or_default().push(e),
                 None => {
@@ -312,6 +323,58 @@ impl App {
                 }
             }
         }
+        let mut sections = Vec::new();
+        if !favorites.is_empty() {
+            // Those read from elsewhere have nothing of ours to edit.
+            let editable = favorites.iter().all(|e| self.found_under(&e.0).is_none());
+            sections.push(SidebarSection {
+                title: Some(crate::i18n::tr("Favorites").to_string()),
+                group: None,
+                editable,
+                entries: favorites,
+            });
+        }
+        // The map keeps the nameless group first.
+        for (group, entries) in groups {
+            let named = !group.is_empty();
+            sections.push(SidebarSection {
+                title: named.then(|| group.clone()),
+                group: named.then_some(group),
+                editable: true,
+                entries,
+            });
+        }
+        for title in [FROM_SSH_CONFIG, AI_AGENTS, ON_THIS_COMPUTER] {
+            if let Some(entries) = found.remove(title) {
+                sections.push(SidebarSection {
+                    title: Some(crate::i18n::tr(title).to_string()),
+                    group: None,
+                    editable: false,
+                    entries,
+                });
+            }
+        }
+        sections
+    }
+
+    /// The servers sidebar: your profiles by group, with a filter. Names and groups are the ones
+    /// you gave in the profile editor.
+    pub(super) fn sidebar_view(&self, look: &Look) -> Element<'_, Msg> {
+        let fg = if luma(look.bg) > 0.5 {
+            Color::BLACK
+        } else {
+            Color::WHITE
+        };
+        let query = self.sidebar_filter.trim().to_string();
+        let sections = self.sidebar_sections();
+        let chosen = self.sidebar_sel.and_then(|n| {
+            sections
+                .iter()
+                .flat_map(|s| s.entries.iter())
+                .nth(n)
+                .map(|e| e.0.clone())
+        });
+        let compact = self.settings.config.appearance.compact;
         let heading = |t: String| -> Element<'_, Msg> {
             container(text(t.to_uppercase()).size(11).style(crate::kit::muted))
                 .padding(iced::Padding::ZERO.top(12).bottom(2).left(12))
@@ -328,6 +391,9 @@ impl App {
                     editable: bool|
          -> Element<'_, Msg> {
             let current = here.as_deref() == Some(name.as_str());
+            // Where the arrow keys are.
+            let marked = chosen.as_deref() == Some(name.as_str());
+            let favorite = self.settings.config.favorites.contains(&name);
             let production = self
                 .settings
                 .config
@@ -353,7 +419,7 @@ impl App {
             );
             let line = iced::widget::text::Wrapping::None;
             let mut words = column![text(shown).size(14).wrapping(line)].spacing(1);
-            if !detail.is_empty() {
+            if !detail.is_empty() && !compact {
                 words = words.push(
                     text(detail)
                         .size(11)
@@ -385,7 +451,7 @@ impl App {
                 .center_y(Fill),
             )
             .width(Fill)
-            .height(44)
+            .height(if compact { 30 } else { 44 })
             .padding(iced::Padding::ZERO.left(14).right(10))
             .style(move |_: &Theme, status| {
                 let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
@@ -405,14 +471,20 @@ impl App {
                             .into(),
                     ))
                 } else {
-                    hovered.then_some(Background::Color(Color { a: 0.08, ..fg }))
+                    (hovered || marked).then_some(Background::Color(Color { a: 0.08, ..fg }))
                 };
                 button::Style {
                     background: fill,
                     text_color: fg,
                     border: Border {
                         color: Color {
-                            a: if current { 0.22 } else { 0.0 },
+                            a: if marked {
+                                0.9
+                            } else if current {
+                                0.22
+                            } else {
+                                0.0
+                            },
                             ..accent
                         },
                         width: 1.0,
@@ -423,6 +495,33 @@ impl App {
             })
             .on_press(Msg::NewTabProfile(name.clone()));
             let mut r = Row::new().align_y(iced::Center).push(open);
+            r = r.push(crate::kit::hint(
+                button(
+                    icon(if favorite { Icon::StarFull } else { Icon::Star }, 12.0)
+                        .center()
+                        .style(move |t: &Theme| iced::widget::text::Style {
+                            color: Some(if favorite {
+                                crate::kit::tk(t).warning
+                            } else {
+                                Color {
+                                    a: 0.6,
+                                    ..crate::kit::tk(t).text_muted
+                                }
+                            }),
+                        }),
+                )
+                .width(22)
+                .height(26)
+                .padding(0)
+                .style(flat(fg))
+                .on_press(Msg::SidebarFavorite(name.clone())),
+                if favorite {
+                    "Remove from favorites"
+                } else {
+                    "Add to favorites"
+                },
+                None,
+            ));
             if editable {
                 r = r.push(crate::kit::hint(
                     button(icon(Icon::Highlighter, 11.0).center())
@@ -468,7 +567,7 @@ impl App {
                 .padding(iced::Padding::ZERO.left(12).top(4).bottom(8)),
             );
         }
-        if !query.is_empty() && groups.is_empty() && found.is_empty() {
+        if !query.is_empty() && sections.is_empty() {
             list = list.push(
                 container(
                     text(crate::i18n::tr("Nothing matches"))
@@ -478,33 +577,25 @@ impl App {
                 .padding(12),
             );
         }
-        // Profiles without a group first, then each group under its name.
-        if let Some(top) = groups.remove("") {
-            for e in top {
-                list = list.push(item(e, true));
+        for section in sections {
+            if let Some(title) = section.title {
+                let title = heading(title);
+                list = list.push(match section.group {
+                    Some(group) => Element::from(
+                        row![
+                            container(title).width(Fill),
+                            button(text(crate::i18n::tr("Open all")).size(11))
+                                .padding([2, 8])
+                                .style(flat(fg))
+                                .on_press(Msg::OpenGroup(group)),
+                        ]
+                        .align_y(iced::alignment::Vertical::Bottom),
+                    ),
+                    None => title,
+                });
             }
-        }
-        for (group, entries) in groups {
-            list = list.push(
-                row![
-                    container(heading(group.clone())).width(Fill),
-                    button(text(crate::i18n::tr("Open all")).size(11))
-                        .padding([2, 8])
-                        .style(flat(fg))
-                        .on_press(Msg::OpenGroup(group)),
-                ]
-                .align_y(iced::alignment::Vertical::Bottom),
-            );
-            for e in entries {
-                list = list.push(item(e, true));
-            }
-        }
-        for title in [FROM_SSH_CONFIG, AI_AGENTS, ON_THIS_COMPUTER] {
-            if let Some(entries) = found.remove(title) {
-                list = list.push(heading(crate::i18n::tr(title).to_string()));
-                for e in entries {
-                    list = list.push(item(e, false));
-                }
+            for e in section.entries {
+                list = list.push(item(e, section.editable));
             }
         }
         let header = row![
@@ -546,7 +637,9 @@ impl App {
             column![
                 header,
                 crate::kit::text_input(crate::i18n::tr("Filter"), &self.sidebar_filter)
+                    .id(SIDEBAR_FILTER)
                     .on_input(Msg::SidebarFilter)
+                    .on_submit(Msg::SidebarOpen)
                     .size(13)
                     .padding([6, 10]),
                 crate::tokens::vscroll(list).height(Fill),

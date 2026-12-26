@@ -130,6 +130,8 @@ fn strip_lead() -> f32 {
     traffic_lights() + 30.0
 }
 /// Width of the servers sidebar.
+/// How far one key press moves a divider, as a share of its split.
+const RESIZE_STEP: f32 = 0.04;
 const SIDEBAR_W: f32 = 270.0;
 const UI_FONT: Font = Font::with_name("Source Sans 3");
 
@@ -555,6 +557,12 @@ enum Msg {
     SidebarFilter(String),
     SidebarEdit(String),
     SidebarNew,
+    /// Keep a connection at the top of the server list, or stop doing so.
+    SidebarFavorite(String),
+    /// The arrow keys in the server list.
+    SidebarMove(i32),
+    /// Enter in its filter.
+    SidebarOpen,
     PickerClearRecent,
     // Dividers
     DividerPress(usize),
@@ -1164,6 +1172,10 @@ struct App {
     switch_kick: bool,
     sidebar_hover: bool,
     sidebar_filter: String,
+    /// The row the arrow keys are on.
+    sidebar_sel: Option<usize>,
+    /// The list was opened from the keyboard: the pointer does not close it.
+    sidebar_keys: bool,
     /// Profiles opened lately, newest first.
     recent: Vec<String>,
     /// The palette's lines run last, newest first: they head the list.
@@ -1435,6 +1447,8 @@ impl App {
             switch_kick: false,
             sidebar_hover: false,
             sidebar_filter: String::new(),
+            sidebar_sel: None,
+            sidebar_keys: false,
             recent: Vec::new(),
             palette_recent: Vec::new(),
             hover_tab: None,
@@ -4040,6 +4054,21 @@ impl App {
                     window::Mode::Windowed
                 };
                 return window::oldest().and_then(move |id| window::set_mode(id, mode));
+            }
+            Command::ResizePane(dir) => {
+                // A maximized pane shows no dividers to move.
+                if self.maximized.is_none()
+                    && let Some(tab) = self.workspace.active_tab_mut()
+                    && tab.root.nudge(pane, dir, RESIZE_STEP)
+                {
+                    self.save();
+                }
+            }
+            Command::Servers => {
+                self.sidebar_hover = true;
+                self.sidebar_keys = true;
+                self.sidebar_sel = Some(0);
+                return iced::widget::operation::focus(chrome::SIDEBAR_FILTER);
             }
             Command::MaximizePane => {
                 self.maximized = if self.maximized.is_some() {

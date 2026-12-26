@@ -200,6 +200,38 @@ impl Node {
         }
     }
 
+    /// Moves the divider nearest to `pane` that can move in direction `dir` by `step` of its
+    /// split. False when no split above the pane lies that way.
+    pub fn nudge(&mut self, pane: PaneId, dir: Direction, step: f32) -> bool {
+        let Node::Split {
+            split,
+            ratio,
+            first,
+            second,
+        } = self
+        else {
+            return false;
+        };
+        let child = if first.contains(pane) {
+            first
+        } else if second.contains(pane) {
+            second
+        } else {
+            return false;
+        };
+        // The innermost split that fits wins.
+        if child.nudge(pane, dir, step) {
+            return true;
+        }
+        let change = match (*split, dir) {
+            (Split::Columns, Direction::Left) | (Split::Rows, Direction::Up) => -step,
+            (Split::Columns, Direction::Right) | (Split::Rows, Direction::Down) => step,
+            _ => return false,
+        };
+        *ratio = (*ratio + change).clamp(MIN_RATIO, MAX_RATIO);
+        true
+    }
+
     /// Sets the ratio of the split at `path`, clamped to a usable range.
     pub fn set_ratio(&mut self, path: &[bool], new_ratio: f32) -> bool {
         match (self, path.split_first()) {
@@ -616,6 +648,19 @@ mod tests {
         ws.focus_pane(b);
         let d = ws.split_active(Split::Rows).unwrap_or(0);
         (ws, [a, b, c, d])
+    }
+
+    #[test]
+    fn the_keyboard_moves_the_nearest_divider_that_way() {
+        let mut node = Node::Pane(1);
+        node.split_pane(1, Split::Columns, 2);
+        node.split_pane(2, Split::Rows, 3);
+        // Pane 3 has no columns of its own: the outer divider moves.
+        assert!(node.nudge(3, Direction::Left, 0.1));
+        assert!(matches!(&node, Node::Split { ratio, .. } if (*ratio - 0.4).abs() < 1e-6));
+        assert!(node.nudge(3, Direction::Down, 0.1));
+        assert!(!node.nudge(1, Direction::Up, 0.1));
+        assert!(!node.nudge(9, Direction::Left, 0.1));
     }
 
     #[test]

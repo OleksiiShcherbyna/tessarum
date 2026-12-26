@@ -55,6 +55,8 @@ pub enum Icon {
     Chat,
     Pause,
     Diff,
+    Star,
+    StarFull,
 }
 
 impl Icon {
@@ -65,6 +67,8 @@ impl Icon {
             Icon::Chat => '\u{ea6b}',
             Icon::Pause => '\u{ead1}',
             Icon::Diff => '\u{eae1}',
+            Icon::Star => '\u{ea6a}',
+            Icon::StarFull => '\u{eb59}',
             Icon::Gear => '\u{eb51}',
             Icon::Pin => '\u{eba0}',
             Icon::Plus => '\u{ea60}',
