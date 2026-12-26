@@ -375,6 +375,9 @@ impl App {
                             }),
                         }),
                         words,
+                        // Said in words too: the red of the icon alone is not enough.
+                        production
+                            .then(|| { text("PROD").size(10).style(crate::kit::danger_text) }),
                     ]
                     .spacing(8)
                     .align_y(iced::Center),
@@ -421,20 +424,60 @@ impl App {
             .on_press(Msg::NewTabProfile(name.clone()));
             let mut r = Row::new().align_y(iced::Center).push(open);
             if editable {
-                r = r.push(
+                r = r.push(crate::kit::hint(
                     button(icon(Icon::Highlighter, 11.0).center())
                         .width(26)
                         .height(26)
                         .padding(0)
                         .style(flat(fg))
                         .on_press(Msg::SidebarEdit(name)),
-                );
+                    "Edit",
+                    None,
+                ));
             }
             r.into()
         };
         let mut list = Column::new()
             .spacing(1)
             .padding(iced::Padding::ZERO.right(4));
+        let has_servers = !self.settings.ssh_hosts.is_empty()
+            || self
+                .settings
+                .config
+                .profiles
+                .values()
+                .any(|p| p.kind == "ssh");
+        if query.is_empty() && !has_servers {
+            list = list.push(
+                container(
+                    column![
+                        text(crate::i18n::tr("No saved connections")).size(14),
+                        text(crate::i18n::tr(
+                            "Add a server, or take the ones another program has."
+                        ))
+                        .size(12)
+                        .style(crate::kit::muted),
+                        crate::kit::button(text(crate::i18n::tr("New connection")).size(12))
+                            .on_press(Msg::SidebarNew),
+                        crate::kit::button(text(crate::i18n::tr("Import...")).size(12))
+                            .style(crate::kit::secondary)
+                            .on_press(Msg::Settings(settings_ui::Msg::ImportServers)),
+                    ]
+                    .spacing(8),
+                )
+                .padding(iced::Padding::ZERO.left(12).top(4).bottom(8)),
+            );
+        }
+        if !query.is_empty() && groups.is_empty() && found.is_empty() {
+            list = list.push(
+                container(
+                    text(crate::i18n::tr("Nothing matches"))
+                        .size(13)
+                        .style(crate::kit::muted),
+                )
+                .padding(12),
+            );
+        }
         // Profiles without a group first, then each group under its name.
         if let Some(top) = groups.remove("") {
             for e in top {
@@ -477,21 +520,17 @@ impl App {
                 None
             ),
             crate::kit::hint(
-                crate::kit::hint(
-                    button(icon(Icon::Pin, 12.0).center())
-                        .width(26)
-                        .height(26)
-                        .padding(0)
-                        .style(flat(if self.sidebar_pinned {
-                            crate::tokens::Tokens::for_background(look.bg).accent
-                        } else {
-                            fg
-                        }))
-                        .on_press(Msg::SidebarToggle),
-                    "Keep the list open",
-                    None
-                ),
-                "Servers",
+                button(icon(Icon::Pin, 12.0).center())
+                    .width(26)
+                    .height(26)
+                    .padding(0)
+                    .style(flat(if self.sidebar_pinned {
+                        crate::tokens::Tokens::for_background(look.bg).accent
+                    } else {
+                        fg
+                    }))
+                    .on_press(Msg::SidebarToggle),
+                "Keep the list open",
                 None
             ),
         ]
@@ -879,7 +918,9 @@ impl App {
                 Some(report) => Some(progress_bar(report, bg)),
                 None if vertical && accent.is_none() && !activity => None,
                 None => Some(
-                    bar(accent.unwrap_or(if activity {
+                    bar(accent.unwrap_or(if selected {
+                        crate::tokens::Tokens::for_background(bg).accent
+                    } else if activity {
                         Color { a: 0.25, ..fg }
                     } else {
                         Color { a: 0.12, ..fg }
@@ -964,11 +1005,25 @@ impl App {
                 .align_y(iced::Center)
                 .style(move |_| container::Style {
                     background: Some(Background::Color(if selected { bg } else { chrome })),
+                    border: Border {
+                        radius: iced::border::top(8),
+                        ..Border::default()
+                    },
                     ..container::Style::default()
                 });
+            // The same line under it as under every other tab.
+            let line = if selected {
+                crate::tokens::Tokens::for_background(bg).accent
+            } else {
+                Color { a: 0.12, ..fg }
+            };
             let bar = container(text(""))
-                .height(if vertical { 0.0 } else { 4.0 })
-                .width(Fill);
+                .height(if vertical { 0.0 } else { 3.0 })
+                .width(Fill)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(line)),
+                    ..container::Style::default()
+                });
             cells.push(
                 container(mouse_area(column![body, bar]).on_press(Msg::SettingsTabPress))
                     .width(if vertical {
@@ -1079,14 +1134,16 @@ impl App {
         } else {
             let mut r = Row::new().align_y(iced::Center).height(Fill);
             r = r.push(container(text("")).width(traffic_lights()));
-            r = r.push(
+            r = r.push(crate::kit::hint(
                 button(icon(Icon::Sidebar, 13.0).center())
                     .width(30)
                     .height(28)
                     .padding(0)
                     .style(flat(fg))
                     .on_press(Msg::SidebarToggle),
-            );
+                "Show the list of servers",
+                None,
+            ));
             for c in cells {
                 r = r.push(c);
             }

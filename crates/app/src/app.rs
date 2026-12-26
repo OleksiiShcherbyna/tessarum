@@ -1166,6 +1166,8 @@ struct App {
     sidebar_filter: String,
     /// Profiles opened lately, newest first.
     recent: Vec<String>,
+    /// The palette's lines run last, newest first: they head the list.
+    palette_recent: Vec<String>,
     hover_tab: Option<usize>,
     /// Smooth hover transitions for tabs and dividers.
     anim: crate::anim::Anims<AnimKey>,
@@ -1434,6 +1436,7 @@ impl App {
             sidebar_hover: false,
             sidebar_filter: String::new(),
             recent: Vec::new(),
+            palette_recent: Vec::new(),
             hover_tab: None,
             anim: crate::anim::Anims::default(),
             last_frame: None,
@@ -2929,6 +2932,16 @@ impl App {
                 });
             }
         }
+        items.push(palette::Item {
+            title: crate::i18n::tr("Switch light or dark look").to_string(),
+            hint: "theme.toggle".to_string(),
+            action: palette::Action::ToggleLook,
+        });
+        // What was run last is at hand without typing.
+        items.sort_by_key(|i| {
+            let at = self.palette_recent.iter().position(|t| *t == i.title);
+            at.unwrap_or(usize::MAX)
+        });
         items
     }
 
@@ -2941,8 +2954,17 @@ impl App {
         let Some(item) = shown.get(pick).and_then(|i| p.items.get(*i)) else {
             return Task::none();
         };
+        self.palette_recent.retain(|t| *t != item.title);
+        self.palette_recent.insert(0, item.title.clone());
+        self.palette_recent.truncate(5);
         let pane = self.workspace.active_pane();
         match item.action.clone() {
+            palette::Action::ToggleLook => {
+                let light = luma(self.look().bg) > 0.5;
+                let mode = if light { "dark" } else { "light" };
+                self.on_settings(settings_ui::Msg::ThemeMode(mode.into()));
+                Task::none()
+            }
             palette::Action::Builtin(cmd) => match pane {
                 Some(pane) => self.command(pane, cmd),
                 None => Task::none(),

@@ -95,9 +95,14 @@ fn fresh(size: Size) -> (App, PaneId) {
         p.profile = "production database replica in Frankfurt".into();
         p.label = Some("deploy@db-replica-01.internal.example.com".into());
     }
-    // PICTURE_THEME=light draws the light look.
-    if std::env::var("PICTURE_THEME").as_deref() == Ok("light") {
-        app.settings.config.appearance.theme_mode = "light".into();
+    // PICTURE_THEME=light draws the light look, PICTURE_SCHEME=slate a scheme by name.
+    let named = std::env::var("PICTURE_SCHEME").ok();
+    let light = std::env::var("PICTURE_THEME").as_deref() == Ok("light");
+    if light || named.is_some() {
+        app.settings.config.appearance.theme_mode = if light { "light" } else { "dark" }.into();
+        if let Some(name) = named {
+            app.settings.config.appearance.scheme = name;
+        }
         let scheme = app.settings.scheme_for("shell").clone();
         if let Some(p) = app.panes.get_mut(&pane) {
             let _ = p.session.set_palette(palette_of(&scheme, 1.0));

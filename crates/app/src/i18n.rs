@@ -268,6 +268,31 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("`{}` did not answer", "«{}» не ответил", "«{}» не відповів"),
     ("Import...", "Импорт...", "Імпорт..."),
     (
+        "Switch light or dark look",
+        "Переключить светлое или тёмное оформление",
+        "Перемкнути світле чи темне оформлення",
+    ),
+    (
+        "↑↓ choose · Enter run · Esc close",
+        "↑↓ выбор · Enter выполнить · Esc закрыть",
+        "↑↓ вибір · Enter виконати · Esc закрити",
+    ),
+    (
+        "No saved connections",
+        "Сохранённых подключений нет",
+        "Збережених підключень немає",
+    ),
+    (
+        "Add a server, or take the ones another program has.",
+        "Добавьте сервер или перенесите из другой программы.",
+        "Додайте сервер або перенесіть з іншої програми.",
+    ),
+    (
+        "Show the list of servers",
+        "Показать список серверов",
+        "Показати список серверів",
+    ),
+    (
         "PuTTY (.reg), MobaXterm (.mxtsessions), CSV, Ansible inventory or config.yaml",
         "PuTTY (.reg), MobaXterm (.mxtsessions), CSV, инвентарь Ansible или config.yaml",
         "PuTTY (.reg), MobaXterm (.mxtsessions), CSV, інвентар Ansible або config.yaml",

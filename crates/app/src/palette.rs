@@ -18,6 +18,8 @@ pub enum Action {
     AskAi,
     AskAiQuestion,
     Welcome,
+    /// From the light look to the dark one, or back.
+    ToggleLook,
     ServerCheck,
     /// Run the saved command with this number in the pane in front.
     Quick(usize),
