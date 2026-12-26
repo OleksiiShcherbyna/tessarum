@@ -332,8 +332,19 @@ fn scenes() -> Vec<Scene> {
             app.fake_detail(term_config::browse::View::Overview, "");
         }),
         ("rail", |app, _| {
+            sample_groups(app);
             app.sidebar_pinned = true;
             app.settings.config.window.server_icons = true;
+        }),
+        ("rail-open", |app, _| {
+            sample_groups(app);
+            app.sidebar_pinned = true;
+            app.settings.config.window.server_icons = true;
+            app.rail_open = Some(1);
+        }),
+        ("docked", |app, _| {
+            sample_groups(app);
+            app.sidebar_pinned = true;
         }),
         ("why", |app, _| {
             app.insight =
@@ -438,6 +449,29 @@ fn scenes() -> Vec<Scene> {
             app.ports.insert(pane, ports_panel::Panel::default());
         }),
     ]
+}
+
+/// Servers in categories of the person's own, and one favorite.
+fn sample_groups(app: &mut App) {
+    for (name, group) in [
+        ("api-01", "Production"),
+        ("worker-01", "Production"),
+        ("staging-01", "Staging"),
+        ("gateway", "Home lab"),
+    ] {
+        app.settings.config.profiles.insert(
+            name.into(),
+            term_config::Profile {
+                kind: "ssh".into(),
+                host: Some(format!("{name}.example.com")),
+                user: Some("deploy".into()),
+                group: Some(group.into()),
+                production: Some(group == "Production"),
+                ..Default::default()
+            },
+        );
+    }
+    app.settings.config.favorites = vec!["gateway".into()];
 }
 
 #[test]

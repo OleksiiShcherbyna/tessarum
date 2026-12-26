@@ -176,6 +176,22 @@ impl App {
                 .into(),
             );
         }
+        if self.rail()
+            && let Some(flyout) = self.rail_flyout(&look)
+        {
+            // A click anywhere else closes it.
+            layers.push(
+                mouse_area(container(text("")).width(Fill).height(Fill))
+                    .on_press(Msg::RailOpen(None))
+                    .into(),
+            );
+            layers.push(
+                pin(iced::widget::opaque(flyout))
+                    .x(left + 4.0)
+                    .y(top + 8.0)
+                    .into(),
+            );
+        }
         if let Some((menu, x, y)) = self.quick_menu_layer() {
             layers.push(
                 mouse_area(container(text("")).width(Fill).height(Fill))
@@ -310,6 +326,29 @@ impl App {
         }
     }
 
+    pub(super) fn folded(&self, title: &str) -> bool {
+        self.settings
+            .config
+            .window
+            .folded_groups
+            .iter()
+            .any(|f| f == title)
+    }
+
+    /// The categories as the wide list draws them and the arrow keys walk them: a folded one
+    /// holds nothing, unless something is being looked for.
+    pub(super) fn shown_sections(&self) -> Vec<SidebarSection> {
+        let mut sections = self.sidebar_sections();
+        if self.sidebar_filter.trim().is_empty() {
+            for s in &mut sections {
+                if s.title.as_deref().is_some_and(|t| self.folded(t)) {
+                    s.entries.clear();
+                }
+            }
+        }
+        sections
+    }
+
     /// What the server list shows, in order: favorites, connections of no group, each group,
     /// then those found on this computer. The arrow keys walk the same order.
     pub(super) fn sidebar_sections(&self) -> Vec<SidebarSection> {
@@ -332,6 +371,7 @@ impl App {
                 }
             }
         }
+        let favorites_shown = favorites.len();
         let mut sections = Vec::new();
         if !favorites.is_empty() {
             sections.push(SidebarSection {
@@ -340,11 +380,17 @@ impl App {
                 entries: favorites,
             });
         }
-        // The map keeps the nameless group first.
+        // The map keeps the nameless group first. Under favorites it needs a heading of its own,
+        // or it reads as more of them.
+        let alone = favorites_shown == 0 && groups.len() == 1 && found.is_empty();
         for (group, entries) in groups {
             let named = !group.is_empty();
             sections.push(SidebarSection {
-                title: named.then(|| group.clone()),
+                title: if named {
+                    Some(group.clone())
+                } else {
+                    (!alone).then(|| crate::i18n::tr("Servers").to_string())
+                },
                 group: named.then_some(group),
                 entries,
             });
@@ -361,109 +407,413 @@ impl App {
         sections
     }
 
-    /// The kept-open list as icons: each server by its first letters, the name on hover, and
-    /// below them the other places of the window.
+    /// The places under the wide list, each by name.
+    fn places_list(&self, look: &Look) -> Element<'_, Msg> {
+        let fg = if luma(look.bg) > 0.5 {
+            Color::BLACK
+        } else {
+            Color::WHITE
+        };
+        let edge = look.divider;
+        let line = move |_: &Theme| container::Style {
+            background: Some(Background::Color(edge)),
+            ..container::Style::default()
+        };
+        // A low window keeps its room for the servers: the signs alone, named on hover.
+        if self.window.height < 560.0 {
+            let mut signs = Row::new().spacing(4);
+            for (glyph, name, _, press) in self.places() {
+                signs = signs.push(
+                    container(crate::kit::hint(
+                        button(icon(glyph, 14.0).center())
+                            .width(Fill)
+                            .height(28)
+                            .padding(0)
+                            .style(flat(fg))
+                            .on_press(press),
+                        name,
+                        None,
+                    ))
+                    .width(Fill),
+                );
+            }
+            return column![container(text("")).height(1).width(Fill).style(line), signs]
+                .spacing(4)
+                .into();
+        }
+        let mut grid = Column::new().spacing(4);
+        let mut places = self.places().into_iter().peekable();
+        while places.peek().is_some() {
+            let mut line = Row::new().spacing(4);
+            for _ in 0..2 {
+                line = match places.next() {
+                    Some((glyph, _, name, press)) => line.push(
+                        button(
+                            row![
+                                icon(glyph, 13.0).width(16).center(),
+                                text(crate::i18n::tr(name))
+                                    .size(12)
+                                    .wrapping(text::Wrapping::None)
+                            ]
+                            .spacing(8)
+                            .align_y(iced::Center),
+                        )
+                        .width(Fill)
+                        .padding([7, 8])
+                        .clip(true)
+                        .style(move |theme: &Theme, status| {
+                            let mut style = flat(fg)(theme, status);
+                            if style.background.is_none() {
+                                style.background = Some(Background::Color(Color { a: 0.05, ..fg }));
+                            }
+                            style.border.radius = 8.0.into();
+                            style
+                        })
+                        .on_press(press),
+                    ),
+                    None => line.push(container(text("")).width(Fill)),
+                };
+            }
+            grid = grid.push(line);
+        }
+        column![container(text("")).height(1).width(Fill).style(line), grid]
+            .spacing(8)
+            .into()
+    }
+
+    /// One server of the list: its sign, its name, the star and the pencil.
+    fn server_row<'a>(
+        &'a self,
+        look: &Look,
+        (name, detail, kind): (String, String, String),
+        editable: bool,
+        chosen: Option<&str>,
+    ) -> Element<'a, Msg> {
+        let fg = if luma(look.bg) > 0.5 {
+            Color::BLACK
+        } else {
+            Color::WHITE
+        };
+        let density = self.settings.config.appearance.density;
+        let compact = density == term_config::Density::Compact;
+        // The server of the pane in front is tinted with the scheme's accent.
+        let here = self
+            .workspace
+            .active_pane()
+            .and_then(|id| self.panes.get(&id))
+            .map(|p| p.profile.clone());
+        let accent = crate::tokens::Tokens::for_background(look.bg).accent;
+        let current = here.as_deref() == Some(name.as_str());
+        // Where the arrow keys are.
+        let marked = chosen == Some(name.as_str());
+        let favorite = self.settings.config.favorites.contains(&name);
+        let production = self
+            .settings
+            .config
+            .profiles
+            .get(&name)
+            .is_some_and(|p| p.production == Some(true));
+        let glyph = if kind == "ssh" {
+            Icon::Server
+        } else {
+            Icon::Terminal
+        };
+        // The second line only when there is one: an empty line kept under a lone name
+        // would push the name above its icon.
+        // One line each, cut at the edge: a long name that wrapped ran into the next row.
+        // The heading already says which were read from the SSH configuration.
+        let shown = self.agent_of(&name).map_or_else(
+            || {
+                name.strip_suffix(term_config::SSH_CONFIG_SUFFIX)
+                    .unwrap_or(&name)
+                    .to_string()
+            },
+            |a| a.name.clone(),
+        );
+        let line = iced::widget::text::Wrapping::None;
+        let mut words = column![text(shown).size(14).wrapping(line)].spacing(1);
+        if !detail.is_empty() && !compact {
+            words = words.push(
+                text(detail)
+                    .size(11)
+                    .style(crate::kit::muted)
+                    .wrapping(line),
+            );
+        }
+        let words = container(words).width(Fill).clip(true);
+        let open = button(
+            container(
+                row![
+                    icon(glyph, 13.0).style(move |t: &Theme| iced::widget::text::Style {
+                        color: Some(if production {
+                            crate::kit::tk(t).danger
+                        } else if current {
+                            accent
+                        } else {
+                            crate::kit::tk(t).text_muted
+                        }),
+                    }),
+                    words,
+                    // Said in words too: the red of the icon alone is not enough.
+                    production.then(|| { text("PROD").size(10).style(crate::kit::danger_text) }),
+                ]
+                .spacing(8)
+                .align_y(iced::Center),
+            )
+            .center_y(Fill),
+        )
+        .width(Fill)
+        .height(density.pick(30, 44, 54))
+        .padding(iced::Padding::ZERO.left(14).right(10))
+        .style(move |_: &Theme, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            // The current one: the accent fading out to the right, inside a thin line.
+            let fill = if current {
+                let strong = if hovered { 0.28 } else { 0.20 };
+                Some(Background::Gradient(
+                    iced::gradient::Linear::new(iced::Radians(std::f32::consts::FRAC_PI_2))
+                        .add_stop(
+                            0.0,
+                            Color {
+                                a: strong,
+                                ..accent
+                            },
+                        )
+                        .add_stop(1.0, Color { a: 0.04, ..accent })
+                        .into(),
+                ))
+            } else {
+                (hovered || marked).then_some(Background::Color(Color { a: 0.08, ..fg }))
+            };
+            button::Style {
+                background: fill,
+                text_color: fg,
+                border: Border {
+                    color: Color {
+                        a: if marked {
+                            0.9
+                        } else if current {
+                            0.22
+                        } else {
+                            0.0
+                        },
+                        ..accent
+                    },
+                    width: 1.0,
+                    radius: 8.0.into(),
+                },
+                ..button::Style::default()
+            }
+        })
+        .on_press(Msg::NewTabProfile(name.clone()));
+        let mut r = Row::new().align_y(iced::Center).push(open);
+        r = r.push(crate::kit::hint(
+            button(
+                icon(if favorite { Icon::StarFull } else { Icon::Star }, 12.0)
+                    .center()
+                    .style(move |t: &Theme| iced::widget::text::Style {
+                        color: Some(if favorite {
+                            crate::kit::tk(t).warning
+                        } else {
+                            Color {
+                                a: 0.6,
+                                ..crate::kit::tk(t).text_muted
+                            }
+                        }),
+                    }),
+            )
+            .width(22)
+            .height(26)
+            .padding(0)
+            .style(flat(fg))
+            .on_press(Msg::SidebarFavorite(name.clone())),
+            if favorite {
+                "Remove from favorites"
+            } else {
+                "Add to favorites"
+            },
+            None,
+        ));
+        if editable {
+            r = r.push(crate::kit::hint(
+                button(icon(Icon::Highlighter, 11.0).center())
+                    .width(26)
+                    .height(26)
+                    .padding(0)
+                    .style(flat(fg))
+                    .on_press(Msg::SidebarEdit(name)),
+                "Edit",
+                None,
+            ));
+        } else {
+            // The place of the pencil, so that the stars make one column.
+            r = r.push(container(text("")).width(26));
+        }
+        r.into()
+    }
+
+    /// The kept-open list folded into a strip: a button for each of your categories, which
+    /// opens its servers beside it, and the other places of the window. Each says what it is.
     fn rail_view(&self, look: &Look) -> Element<'_, Msg> {
         let fg = if luma(look.bg) > 0.5 {
             Color::BLACK
         } else {
             Color::WHITE
         };
-        let square = move |content: Element<'static, Msg>, press: Msg| {
-            button(container(content).center_x(Fill).center_y(Fill))
-                .width(36)
-                .height(32)
-                .padding(0)
-                .style(flat(fg))
-                .on_press(press)
+        let mut categories = Column::new().spacing(2).align_x(iced::Center);
+        for (n, section) in self.sidebar_sections().into_iter().enumerate() {
+            let glyph = section_icon(&section);
+            let name = section_caption(&section);
+            let count = section.entries.len();
+            categories = categories.push(rail_tile(
+                fg,
+                glyph,
+                format!("{name} {count}"),
+                self.rail_open == Some(n),
+                Msg::RailOpen(Some(n)),
+            ));
+        }
+        let line = look.divider;
+        let mut places = Column::new().spacing(2).align_x(iced::Center).push(
+            container(text(""))
+                .height(1)
+                .width(Fill)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(line)),
+                    ..container::Style::default()
+                }),
+        );
+        places = places.push(rail_tile(
+            fg,
+            Icon::Plus,
+            crate::i18n::tr("New").to_string(),
+            false,
+            Msg::SidebarNew,
+        ));
+        for (glyph, _, short, press) in self.places() {
+            places = places.push(rail_tile(
+                fg,
+                glyph,
+                crate::i18n::tr(short).to_string(),
+                false,
+                press,
+            ));
+        }
+        let height = (self.window.height - self.origin().1).max(120.0);
+        let expand = rail_tile(
+            fg,
+            Icon::ChevronRight,
+            crate::i18n::tr("Expand").to_string(),
+            false,
+            Msg::SidebarIcons,
+        );
+        // With no room to hold the places at the bottom, all of it scrolls.
+        let tiles = self.sidebar_sections().len() + self.places().len() + 2;
+        let content: Element<'_, Msg> = if height < tiles as f32 * RAIL_TILE {
+            column![
+                expand,
+                crate::tokens::vscroll(column![categories, places].spacing(12)).height(Fill)
+            ]
+            .spacing(8)
+            .align_x(iced::Center)
+            .into()
+        } else {
+            column![
+                expand,
+                crate::tokens::vscroll(categories).height(Fill),
+                places
+            ]
+            .spacing(8)
+            .align_x(iced::Center)
+            .into()
         };
-        let glyph = |g: Icon| -> Element<'static, Msg> { icon(g, 13.0).center().into() };
-        let mut list = Column::new().spacing(2).align_x(iced::Center);
-        for (name, _, _) in self.sidebar_sections().into_iter().flat_map(|s| s.entries) {
-            let shown = name
-                .strip_suffix(term_config::SSH_CONFIG_SUFFIX)
-                .unwrap_or(&name);
-            let letters: String = shown.chars().take(2).collect();
-            let production = self
-                .settings
-                .config
-                .profiles
-                .get(&name)
-                .is_some_and(|p| p.production == Some(true));
-            // Production is marked by a sign as well as by its colour.
-            let mark: Element<'static, Msg> = if production {
-                text(format!("!{letters}"))
-                    .size(12)
-                    .style(crate::kit::danger_text)
-                    .into()
-            } else {
-                text(letters).size(12).into()
-            };
-            let tip = shown.to_string();
-            list = list.push(iced::widget::tooltip(
-                square(mark, Msg::NewTabProfile(name)),
-                container(text(tip).size(12))
-                    .padding([4, 8])
-                    .style(crate::tokens::raised),
-                iced::widget::tooltip::Position::Right,
-            ));
-        }
-        let mut places = column![crate::kit::hint(
-            square(glyph(Icon::Plus), Msg::SidebarNew),
-            "New connection",
-            None
-        )]
-        .spacing(2);
-        places = places.push(crate::kit::hint(
-            square(glyph(Icon::Server), Msg::BrowseContainers),
-            "Containers and pods: Docker, Kubernetes",
-            None,
-        ));
-        if self.settings.config.features.chat {
-            places = places.push(crate::kit::hint(
-                square(glyph(Icon::Chat), Msg::ToggleChat),
-                "Ask the assistant",
-                None,
-            ));
-        }
-        places = places.push(crate::kit::hint(
-            square(glyph(Icon::Gear), Msg::OpenSettings),
-            "Settings",
-            None,
-        ));
         let chrome = Color {
             a: 1.0,
             ..look.chrome
         };
         let edge = look.divider;
-        container(
-            column![
-                crate::kit::hint(
-                    square(glyph(Icon::Sidebar), Msg::SidebarIcons),
-                    "Show the names",
-                    None
-                ),
-                crate::tokens::vscroll(list).height(Fill),
-                places,
-            ]
-            .spacing(8)
-            .align_x(iced::Center),
+        container(content)
+            .padding([8, 4])
+            .width(RAIL_W)
+            .height(Length::Fixed(height))
+            .style(move |_| container::Style {
+                background: Some(Background::Color(chrome)),
+                border: Border {
+                    color: edge,
+                    width: 1.0,
+                    radius: 0.0.into(),
+                },
+                ..container::Style::default()
+            })
+            .into()
+    }
+
+    /// The servers of the category pressed in the strip, beside it.
+    pub(super) fn rail_flyout(&self, look: &Look) -> Option<Element<'_, Msg>> {
+        let section = self.sidebar_sections().into_iter().nth(self.rail_open?)?;
+        let mut head = row![text(section_caption(&section)).size(15).width(Fill)]
+            .align_y(iced::Center)
+            .spacing(8);
+        if let Some(group) = section.group.clone() {
+            head = head.push(
+                button(text(crate::i18n::tr("Open all")).size(11))
+                    .padding([2, 8])
+                    .style(crate::kit::secondary)
+                    .on_press(Msg::OpenGroup(group)),
+            );
+        }
+        let mut list = Column::new()
+            .spacing(1)
+            .padding(iced::Padding::ZERO.right(4));
+        for e in section.entries {
+            let editable = self.found_under(&e.0).is_none();
+            list = list.push(self.server_row(look, e, editable, None));
+        }
+        let room = (self.window.height - self.origin().1 - 16.0).max(120.0);
+        Some(
+            container(
+                column![head, crate::tokens::vscroll(list).height(Length::Shrink)].spacing(8),
+            )
+            .padding(12)
+            .width(SIDEBAR_W)
+            .max_height(room)
+            .style(crate::tokens::raised)
+            .into(),
         )
-        .padding([8, 6])
-        .width(RAIL_W)
-        .height(Length::Fixed(
-            (self.window.height - self.origin().1).max(120.0),
-        ))
-        .style(move |_| container::Style {
-            background: Some(Background::Color(chrome)),
-            border: Border {
-                color: edge,
-                width: 1.0,
-                radius: 0.0.into(),
-            },
-            ..container::Style::default()
-        })
-        .into()
+    }
+
+    /// The other places of the window the list leads to: sign, name, short name, what opens it.
+    /// The containers are only here; the rest stand in the top bar unless the list is kept open.
+    fn places(&self) -> Vec<(Icon, &'static str, &'static str, Msg)> {
+        use term_config::browse::Kind;
+        let features = &self.settings.config.features;
+        let mut places = vec![
+            (
+                Icon::Package,
+                "Docker containers",
+                "Docker",
+                Msg::BrowseContainers(Kind::Docker),
+            ),
+            (
+                Icon::Cluster,
+                "Kubernetes pods",
+                "Kubernetes",
+                Msg::BrowseContainers(Kind::Kubernetes),
+            ),
+        ];
+        if self.sidebar_pinned {
+            if features.chat {
+                places.push((Icon::Chat, "AI chat", "Chat", Msg::ToggleChat));
+            }
+            if features.runbooks {
+                places.push((Icon::Book, "Runbooks", "Runbooks", Msg::ToggleRunbooks));
+            }
+            if features.changes {
+                places.push((Icon::Diff, "Changes", "Changes", Msg::ToggleChanges));
+            }
+            places.push((Icon::Gear, "Settings", "Settings", Msg::OpenSettings));
+        }
+        places
     }
 
     /// The servers sidebar: your profiles by group, with a filter. Names and groups are the ones
@@ -478,7 +828,7 @@ impl App {
             Color::WHITE
         };
         let query = self.sidebar_filter.trim().to_string();
-        let sections = self.sidebar_sections();
+        let sections = self.shown_sections();
         let chosen = self.sidebar_sel.and_then(|n| {
             sections
                 .iter()
@@ -486,172 +836,6 @@ impl App {
                 .nth(n)
                 .map(|e| e.0.clone())
         });
-        let density = self.settings.config.appearance.density;
-        let compact = density == term_config::Density::Compact;
-        let heading = |t: String| -> Element<'_, Msg> {
-            container(text(t.to_uppercase()).size(11).style(crate::kit::muted))
-                .padding(iced::Padding::ZERO.top(12).bottom(2).left(12))
-                .into()
-        };
-        // The server of the pane in front is tinted with the scheme's accent.
-        let here = self
-            .workspace
-            .active_pane()
-            .and_then(|id| self.panes.get(&id))
-            .map(|p| p.profile.clone());
-        let accent = crate::tokens::Tokens::for_background(look.bg).accent;
-        let item = |(name, detail, kind): (String, String, String),
-                    editable: bool|
-         -> Element<'_, Msg> {
-            let current = here.as_deref() == Some(name.as_str());
-            // Where the arrow keys are.
-            let marked = chosen.as_deref() == Some(name.as_str());
-            let favorite = self.settings.config.favorites.contains(&name);
-            let production = self
-                .settings
-                .config
-                .profiles
-                .get(&name)
-                .is_some_and(|p| p.production == Some(true));
-            let glyph = if kind == "ssh" {
-                Icon::Server
-            } else {
-                Icon::Terminal
-            };
-            // The second line only when there is one: an empty line kept under a lone name
-            // would push the name above its icon.
-            // One line each, cut at the edge: a long name that wrapped ran into the next row.
-            // The heading already says which were read from the SSH configuration.
-            let shown = self.agent_of(&name).map_or_else(
-                || {
-                    name.strip_suffix(term_config::SSH_CONFIG_SUFFIX)
-                        .unwrap_or(&name)
-                        .to_string()
-                },
-                |a| a.name.clone(),
-            );
-            let line = iced::widget::text::Wrapping::None;
-            let mut words = column![text(shown).size(14).wrapping(line)].spacing(1);
-            if !detail.is_empty() && !compact {
-                words = words.push(
-                    text(detail)
-                        .size(11)
-                        .style(crate::kit::muted)
-                        .wrapping(line),
-                );
-            }
-            let words = container(words).width(Fill).clip(true);
-            let open = button(
-                container(
-                    row![
-                        icon(glyph, 13.0).style(move |t: &Theme| iced::widget::text::Style {
-                            color: Some(if production {
-                                crate::kit::tk(t).danger
-                            } else if current {
-                                accent
-                            } else {
-                                crate::kit::tk(t).text_muted
-                            }),
-                        }),
-                        words,
-                        // Said in words too: the red of the icon alone is not enough.
-                        production
-                            .then(|| { text("PROD").size(10).style(crate::kit::danger_text) }),
-                    ]
-                    .spacing(8)
-                    .align_y(iced::Center),
-                )
-                .center_y(Fill),
-            )
-            .width(Fill)
-            .height(density.pick(30, 44, 54))
-            .padding(iced::Padding::ZERO.left(14).right(10))
-            .style(move |_: &Theme, status| {
-                let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-                // The current one: the accent fading out to the right, inside a thin line.
-                let fill = if current {
-                    let strong = if hovered { 0.28 } else { 0.20 };
-                    Some(Background::Gradient(
-                        iced::gradient::Linear::new(iced::Radians(std::f32::consts::FRAC_PI_2))
-                            .add_stop(
-                                0.0,
-                                Color {
-                                    a: strong,
-                                    ..accent
-                                },
-                            )
-                            .add_stop(1.0, Color { a: 0.04, ..accent })
-                            .into(),
-                    ))
-                } else {
-                    (hovered || marked).then_some(Background::Color(Color { a: 0.08, ..fg }))
-                };
-                button::Style {
-                    background: fill,
-                    text_color: fg,
-                    border: Border {
-                        color: Color {
-                            a: if marked {
-                                0.9
-                            } else if current {
-                                0.22
-                            } else {
-                                0.0
-                            },
-                            ..accent
-                        },
-                        width: 1.0,
-                        radius: 8.0.into(),
-                    },
-                    ..button::Style::default()
-                }
-            })
-            .on_press(Msg::NewTabProfile(name.clone()));
-            let mut r = Row::new().align_y(iced::Center).push(open);
-            r = r.push(crate::kit::hint(
-                button(
-                    icon(if favorite { Icon::StarFull } else { Icon::Star }, 12.0)
-                        .center()
-                        .style(move |t: &Theme| iced::widget::text::Style {
-                            color: Some(if favorite {
-                                crate::kit::tk(t).warning
-                            } else {
-                                Color {
-                                    a: 0.6,
-                                    ..crate::kit::tk(t).text_muted
-                                }
-                            }),
-                        }),
-                )
-                .width(22)
-                .height(26)
-                .padding(0)
-                .style(flat(fg))
-                .on_press(Msg::SidebarFavorite(name.clone())),
-                if favorite {
-                    "Remove from favorites"
-                } else {
-                    "Add to favorites"
-                },
-                None,
-            ));
-            if editable {
-                r = r.push(crate::kit::hint(
-                    button(icon(Icon::Highlighter, 11.0).center())
-                        .width(26)
-                        .height(26)
-                        .padding(0)
-                        .style(flat(fg))
-                        .on_press(Msg::SidebarEdit(name)),
-                    "Edit",
-                    None,
-                ));
-            } else {
-                // The place of the pencil, so that the stars make one column.
-                r = r.push(container(text("")).width(26));
-            }
-            r.into()
-        };
         let mut list = Column::new()
             .spacing(1)
             .padding(iced::Padding::ZERO.right(4));
@@ -693,41 +877,55 @@ impl App {
                 .padding(12),
             );
         }
-        for section in sections {
-            if let Some(title) = section.title {
-                let title = heading(title);
-                list = list.push(match section.group {
-                    Some(group) => Element::from(
-                        row![
-                            container(title).width(Fill),
-                            button(text(crate::i18n::tr("Open all")).size(11))
-                                .padding([2, 8])
-                                .style(flat(fg))
-                                .on_press(Msg::OpenGroup(group)),
-                        ]
-                        .align_y(iced::alignment::Vertical::Bottom),
-                    ),
-                    None => title,
-                });
+        // How many each holds, folded ones included.
+        let counts: Vec<usize> = self
+            .sidebar_sections()
+            .iter()
+            .map(|s| s.entries.len())
+            .collect();
+        for (section, count) in sections.into_iter().zip(counts) {
+            if let Some(title) = section.title.clone() {
+                let folded = query.is_empty() && self.folded(&title);
+                let head = button(
+                    row![
+                        icon(
+                            if folded {
+                                Icon::ChevronRight
+                            } else {
+                                Icon::ChevronDown
+                            },
+                            10.0
+                        ),
+                        icon(section_icon(&section), 12.0),
+                        text(title.clone()).size(12),
+                        text(count.to_string()).size(11).style(crate::kit::muted),
+                    ]
+                    .spacing(6)
+                    .align_y(iced::Center),
+                )
+                .width(Fill)
+                .padding([5, 6])
+                .style(flat(fg))
+                .on_press(Msg::FoldGroup(title));
+                let mut line = row![head].align_y(iced::Center);
+                if let Some(group) = section.group {
+                    line = line.push(
+                        button(text(crate::i18n::tr("Open all")).size(11))
+                            .padding([3, 8])
+                            .style(flat(fg))
+                            .on_press(Msg::OpenGroup(group)),
+                    );
+                }
+                list = list.push(container(line).padding(iced::Padding::ZERO.top(6)));
             }
             for e in section.entries {
                 // Those read from elsewhere have nothing of ours to edit.
                 let editable = self.found_under(&e.0).is_none();
-                list = list.push(item(e, editable));
+                list = list.push(self.server_row(look, e, editable, chosen.as_deref()));
             }
         }
         let header = row![
             text(crate::i18n::tr("Servers")).size(15).width(Fill),
-            self.sidebar_pinned.then(|| crate::kit::hint(
-                button(icon(Icon::Sidebar, 12.0).center())
-                    .width(26)
-                    .height(26)
-                    .padding(0)
-                    .style(flat(fg))
-                    .on_press(Msg::SidebarIcons),
-                "Icons only",
-                None
-            )),
             crate::kit::hint(
                 button(icon(Icon::Plus, 12.0).center())
                     .width(26)
@@ -736,6 +934,16 @@ impl App {
                     .style(flat(fg))
                     .on_press(Msg::SidebarNew),
                 "New connection",
+                None
+            ),
+            crate::kit::hint(
+                button(icon(Icon::ChevronLeft, 12.0).center())
+                    .width(26)
+                    .height(26)
+                    .padding(0)
+                    .style(flat(fg))
+                    .on_press(Msg::SidebarIcons),
+                "Fold into a strip",
                 None
             ),
             crate::kit::hint(
@@ -771,6 +979,7 @@ impl App {
                     .size(13)
                     .padding([6, 10]),
                 crate::tokens::vscroll(list).height(Fill),
+                self.places_list(look),
             ]
             .spacing(8),
         )
@@ -1315,6 +1524,12 @@ impl App {
                 None,
             )
         });
+        // A list kept open holds these: twice on one screen is once too many.
+        let docked = self.sidebar_pinned;
+        let gear = (!docked).then_some(gear);
+        let chat = chat.filter(|_| !docked);
+        let changes = changes.filter(|_| !docked);
+        let runbooks = runbooks.filter(|_| !docked);
         let controls = row![
             crate::kit::hint(
                 button(icon(Icon::Plus, 13.0).center())
@@ -1393,7 +1608,7 @@ impl App {
                     .push(changes)
                     .push(runbooks)
                     .push(chat)
-                    .push(container(gear).padding([0, 8])),
+                    .push(gear.map(|g| container(g).padding([0, 8]))),
             )
             .width(Fill)
             .height(TAB_BAR)
@@ -1576,4 +1791,66 @@ impl App {
         };
         stack![backdrop, placed].into()
     }
+}
+
+/// The sign of a category of the server list.
+fn section_icon(section: &SidebarSection) -> Icon {
+    match section.title.as_deref() {
+        Some(t) if t == crate::i18n::tr("Favorites") => Icon::StarFull,
+        Some(t) if t == crate::i18n::tr(AI_AGENTS) => Icon::Agent,
+        Some(t) if t == crate::i18n::tr(ON_THIS_COMPUTER) => Icon::Terminal,
+        Some(t) if t == crate::i18n::tr(FROM_SSH_CONFIG) => Icon::Key,
+        Some(_) => Icon::Folder,
+        None => Icon::Server,
+    }
+}
+
+/// Its name; the connections of no group are just servers.
+fn section_caption(section: &SidebarSection) -> String {
+    if section.title.as_deref() == Some(crate::i18n::tr(FROM_SSH_CONFIG)) {
+        return "SSH config".to_string();
+    }
+    if section.title.as_deref() == Some(crate::i18n::tr(ON_THIS_COMPUTER)) {
+        return crate::i18n::tr("Local").to_string();
+    }
+    section
+        .title
+        .clone()
+        .unwrap_or_else(|| crate::i18n::tr("Servers").to_string())
+}
+
+/// The height one button of the strip takes, its gap included.
+const RAIL_TILE: f32 = 46.0;
+
+/// A button of the strip: the sign, and under it what it is.
+fn rail_tile<'a>(fg: Color, glyph: Icon, name: String, on: bool, press: Msg) -> Element<'a, Msg> {
+    // A long name is cut with dots; the whole of it heads the list it opens.
+    let short = if name.chars().count() > 12 {
+        let (words, count) = name.rsplit_once(' ').unwrap_or((&name, ""));
+        let cut: String = words.chars().take(9).collect();
+        format!("{cut}\u{2026} {count}").trim_end().to_string()
+    } else {
+        name
+    };
+    button(
+        column![
+            icon(glyph, 15.0).center(),
+            text(short).size(10).wrapping(text::Wrapping::None)
+        ]
+        .spacing(2)
+        .width(Fill)
+        .align_x(iced::Center),
+    )
+    .width(Fill)
+    .padding([4, 0])
+    .clip(true)
+    .style(move |theme: &Theme, status| {
+        let mut style = flat(fg)(theme, status);
+        if on {
+            style.background = Some(Background::Color(Color { a: 0.14, ..fg }));
+        }
+        style
+    })
+    .on_press(press)
+    .into()
 }

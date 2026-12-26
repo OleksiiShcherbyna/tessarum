@@ -134,7 +134,7 @@ fn strip_lead() -> f32 {
 const RESIZE_STEP: f32 = 0.04;
 const SIDEBAR_W: f32 = 270.0;
 /// The list kept open with icons only.
-const RAIL_W: f32 = 52.0;
+const RAIL_W: f32 = 80.0;
 const UI_FONT: Font = Font::with_name("Source Sans 3");
 
 /// The program icon for the window and the task bar. A broken picture only means no icon.
@@ -557,7 +557,11 @@ enum Msg {
     SidebarToggle,
     /// Between the whole list and its icons.
     SidebarIcons,
-    BrowseContainers,
+    BrowseContainers(term_config::browse::Kind),
+    /// The category of the strip whose servers are shown, by its place in the list.
+    RailOpen(Option<usize>),
+    /// A category of the list is folded or unfolded.
+    FoldGroup(String),
     SidebarHover(bool),
     /// A key press while a shortcut is being recorded on the Hotkeys page.
     HotkeyKey(keyboard::Key, keyboard::Modifiers),
@@ -1158,6 +1162,7 @@ struct App {
     picker_sel: usize,
     /// The servers sidebar stays open (otherwise it slides out when the pointer is at the left edge).
     sidebar_pinned: bool,
+    rail_open: Option<usize>,
     ask_ai: Option<AskAi>,
     /// The last answer to a question, shown in a card until closed.
     ai_answer: Option<crate::answer::Card>,
@@ -1449,6 +1454,7 @@ impl App {
             agent_tunnels: std::collections::HashMap::new(),
             picker_sel: 0,
             sidebar_pinned: false,
+            rail_open: None,
             ask_ai: None,
             ai_answer: None,
             ai_follow: None,
@@ -1533,6 +1539,7 @@ impl App {
             problems: all_problems,
             notice,
         };
+        app.sidebar_pinned = app.settings.config.window.server_list_open;
         // A second program started by hand is a second window, not a second owner of the
         // tabs: both would write them down, the last one winning.
         if let Some(paths) = paths.as_ref().filter(|_| !app.secondary && !cfg!(test)) {
@@ -2753,6 +2760,7 @@ impl App {
             || self.server_agent.is_some()
             || self.browser.is_some()
             || self.insight.is_some()
+            || self.rail_open.is_some()
             || self.group_run.is_some()
             || self.everywhere.is_some()
             || self.library.is_some()
@@ -4134,7 +4142,7 @@ impl App {
             Command::ShellSetup => self.shell_setup_card(pane),
             Command::Record => self.toggle_recording(pane),
             Command::Containers => return find_containers(),
-            Command::Browse => return self.open_browser(),
+            Command::Browse => return self.open_browser(term_config::browse::Kind::Docker),
             Command::Explain => self.explain_screen(),
             Command::Report => self.open_report(),
             Command::NewWindow => {

@@ -266,12 +266,14 @@
       "$ref": "#/$defs/Window",
       "default": {
         "check_updates": null,
+        "folded_groups": [],
         "hide_tab_close": false,
         "hide_tab_numbers": false,
         "native_titlebar": false,
         "quake_hotkey": null,
         "restore_session": null,
         "server_icons": false,
+        "server_list_open": false,
         "status_bar": false,
         "tab_position": "top",
         "tab_width": "fill"
@@ -1173,6 +1175,14 @@
           ],
           "default": null
         },
+        "folded_groups": {
+          "description": "Categories of the server list that are folded, by their heading.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
         "hide_tab_close": {
           "description": "Do not show the close button on tabs (close with the shortcut or the menu).",
           "type": "boolean",
@@ -1206,6 +1216,11 @@
         },
         "server_icons": {
           "description": "The kept-open server list shows icons only.",
+          "type": "boolean",
+          "default": false
+        },
+        "server_list_open": {
+          "description": "The server list is kept open beside the terminal.",
           "type": "boolean",
           "default": false
         },

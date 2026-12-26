@@ -692,11 +692,37 @@ impl App {
                 self.picker = t;
                 self.picker_sel = 0;
             }
-            Msg::SidebarToggle => self.sidebar_pinned = !self.sidebar_pinned,
-            Msg::BrowseContainers => return self.open_browser(),
+            Msg::SidebarToggle => {
+                self.sidebar_pinned = !self.sidebar_pinned;
+                self.rail_open = None;
+                self.settings.config.window.server_list_open = self.sidebar_pinned;
+                self.save_config();
+                self.save();
+            }
+            Msg::BrowseContainers(kind) => {
+                self.rail_open = None;
+                return self.open_browser(kind);
+            }
+            Msg::FoldGroup(title) => {
+                let folded = &mut self.settings.config.window.folded_groups;
+                match folded.iter().position(|f| *f == title) {
+                    Some(n) => {
+                        folded.remove(n);
+                    }
+                    None => folded.push(title),
+                }
+                self.sidebar_sel = None;
+                self.save_config();
+            }
+            Msg::RailOpen(n) => self.rail_open = n.filter(|n| self.rail_open != Some(*n)),
             Msg::SidebarIcons => {
-                let icons = !self.settings.config.window.server_icons;
-                self.settings.config.window.server_icons = icons;
+                // From the whole list, folding also keeps it open.
+                let window = &mut self.settings.config.window;
+                window.server_icons = !(self.sidebar_pinned && window.server_icons);
+                window.server_list_open = true;
+                self.sidebar_pinned = true;
+                self.rail_open = None;
+                self.sidebar_filter.clear();
                 self.save_config();
                 // The terminals get the room, or give it back.
                 self.save();
@@ -728,11 +754,7 @@ impl App {
                 self.sidebar_sel = self.sidebar_keys.then_some(0);
             }
             Msg::SidebarMove(d) => {
-                let n: usize = self
-                    .sidebar_sections()
-                    .iter()
-                    .map(|s| s.entries.len())
-                    .sum();
+                let n: usize = self.shown_sections().iter().map(|s| s.entries.len()).sum();
                 if n > 0 {
                     let at = self.sidebar_sel.map_or(0, |i| i as i32 + d);
                     self.sidebar_sel = Some(at.rem_euclid(n as i32) as usize);
@@ -740,7 +762,7 @@ impl App {
             }
             Msg::SidebarOpen => {
                 let name = self
-                    .sidebar_sections()
+                    .shown_sections()
                     .into_iter()
                     .flat_map(|s| s.entries)
                     .nth(self.sidebar_sel.unwrap_or(0))
@@ -751,6 +773,7 @@ impl App {
                 }
             }
             Msg::SidebarFavorite(name) => {
+                self.rail_open = None;
                 let favorites = &mut self.settings.config.favorites;
                 if let Some(i) = favorites.iter().position(|f| *f == name) {
                     favorites.remove(i);
@@ -858,6 +881,7 @@ impl App {
                         || self.server_agent.take().is_some()
                         || self.browser.take().is_some()
                         || self.insight.take().is_some()
+                        || self.rail_open.take().is_some()
                         || self.group_run.take().is_some()
                         || self.quick_form.take().is_some()
                         || self.everywhere.take().is_some()

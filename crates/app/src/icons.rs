@@ -16,6 +16,7 @@ pub enum Icon {
     Close,
     ChevronDown,
     ChevronRight,
+    ChevronLeft,
     ArrowUp,
     ArrowDown,
     ArrowRight,
@@ -57,6 +58,8 @@ pub enum Icon {
     Diff,
     Star,
     StarFull,
+    Package,
+    Cluster,
 }
 
 impl Icon {
@@ -69,6 +72,8 @@ impl Icon {
             Icon::Diff => '\u{eae1}',
             Icon::Star => '\u{ea6a}',
             Icon::StarFull => '\u{eb59}',
+            Icon::Package => '\u{eb29}',
+            Icon::Cluster => '\u{ebb9}',
             Icon::Gear => '\u{eb51}',
             Icon::Pin => '\u{eba0}',
             Icon::Plus => '\u{ea60}',
@@ -76,6 +81,7 @@ impl Icon {
             Icon::Close => '\u{ea76}',
             Icon::ChevronDown => '\u{eab4}',
             Icon::ChevronRight => '\u{eab6}',
+            Icon::ChevronLeft => '\u{eab5}',
             Icon::ArrowUp => '\u{eaa1}',
             Icon::ArrowDown => '\u{ea9a}',
             Icon::ArrowRight => '\u{ea9c}',

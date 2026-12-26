@@ -179,7 +179,7 @@ impl Runner {
 
 impl App {
     /// Opens the window on the server in front, when the pane in front is one, else here.
-    pub(super) fn open_browser(&mut self) -> Task<Msg> {
+    pub(super) fn open_browser(&mut self, kind: Kind) -> Task<Msg> {
         let server = self.workspace.active_pane().and_then(|p| {
             self.ssh_transport(p)?;
             Some((p, self.panes.get(&p)?.profile.clone()))
@@ -192,7 +192,7 @@ impl App {
         self.browser = Some(Browser {
             server,
             place,
-            kind: Kind::Docker,
+            kind,
             rows: None,
             context: String::new(),
             contexts: Vec::new(),
@@ -521,6 +521,15 @@ impl App {
             Msg3::Refresh,
         ));
         let mut all = column![head, picks].spacing(10);
+        if b.server.is_none() {
+            all = all.push(
+                text(crate::i18n::tr(
+                    "These are of this computer. For a server's, open a tab to it and come here from there.",
+                ))
+                .size(12)
+                .style(crate::kit::muted),
+            );
+        }
         if !b.context.is_empty() {
             let label = if b.kind == Kind::Kubernetes {
                 "Cluster: {}"

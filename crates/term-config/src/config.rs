@@ -355,6 +355,10 @@ pub struct Window {
     pub status_bar: bool,
     /// The kept-open server list shows icons only.
     pub server_icons: bool,
+    /// The server list is kept open beside the terminal.
+    pub server_list_open: bool,
+    /// Categories of the server list that are folded, by their heading.
+    pub folded_groups: Vec<String>,
     /// Width of tabs on a horizontal strip: `fill` (share the strip), `fixed` or `dynamic` (fit
     /// the title).
     pub tab_width: String,
@@ -379,6 +383,8 @@ impl Default for Window {
             check_updates: None,
             status_bar: false,
             server_icons: false,
+            server_list_open: false,
+            folded_groups: Vec::new(),
             tab_width: "fill".into(),
             hide_tab_numbers: false,
             hide_tab_close: false,
