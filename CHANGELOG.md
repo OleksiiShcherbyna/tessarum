@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A pane too narrow for all its buttons shows three dots that open the rest.
 - Row height in three steps (Settings → Application): compact, comfortable, spacious.
 - The server list: categories fold and say how many they hold; Docker, Kubernetes, the assistant, runbooks, changes and settings are under it, and while it is kept open they are not repeated in the top bar. It folds into a strip with a named button for each category, which opens its servers beside it. Whether it is kept open and folded is remembered.
 - The containers window shows published ports and health, switches the cluster and the namespace, and reads an item without touching it: overview, log, events, `inspect` or YAML (secrets blanked).

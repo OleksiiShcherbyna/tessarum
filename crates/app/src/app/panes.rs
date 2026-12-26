@@ -528,6 +528,18 @@ impl App {
                 Some("A pinned tab stays at the front and is not closed by accident"),
             )
         }));
+        // What a narrow pane has no room for stays one press away, and says that it is there.
+        r = r.push(cramped.then(|| {
+            let more = button(icon(Icon::Dots, 13.0))
+                .padding([3, 8])
+                .style(flat(fg))
+                .on_press(Msg::PaneMore(id));
+            if self.pane_more == Some(id) {
+                Element::from(more)
+            } else {
+                crate::kit::hint(more, "More", Some("What did not fit on this line"))
+            }
+        }));
         // A red line along the top of a production server's pane: seen without reading.
         let line = self.is_production(id).then(|| {
             container(text(""))
@@ -635,6 +647,69 @@ impl App {
                 self.anim.aim(AnimKey::Group(i), target);
             }
         }
+    }
+
+    /// The menu behind the three dots of a narrow pane's bar, and where it goes: the actions the
+    /// bar left out, each by name.
+    pub(super) fn pane_more_layer(&self) -> Option<(Element<'_, Msg>, f32, f32)> {
+        const WIDTH: f32 = 220.0;
+        let id = self.pane_more?;
+        if self.settings_active {
+            return None;
+        }
+        let tab = self.workspace.active_tab()?;
+        let area = self.area();
+        let r = match self.maximized {
+            Some(m) if m == id => area,
+            _ => {
+                let placed = tab.root.layout(area, GAP);
+                placed.iter().find(|(p, _)| *p == id)?.1
+            }
+        };
+        let p = self.panes.get(&id)?;
+        let pinned = self
+            .workspace
+            .tabs()
+            .iter()
+            .any(|t| t.pinned && t.root.panes().contains(&id));
+        let mut items = Vec::new();
+        if p.kind == "ssh" && !p.ended {
+            items.push((Icon::Terminal, "Agent", Msg::ServerAgentOpen(id)));
+            items.push((Icon::Agent, "Check server", Msg::ServerCheck(id)));
+        }
+        items.push((
+            Icon::Pin,
+            if pinned { "Unpin" } else { "Pin" },
+            Msg::TogglePinPane(id),
+        ));
+        let mut list = Column::new().spacing(2);
+        for (glyph, name, press) in items {
+            list = list.push(
+                button(
+                    Row::new()
+                        .push(icon(glyph, 13.0).width(18).center())
+                        .push(text(crate::i18n::tr(name)).size(13))
+                        .spacing(8)
+                        .align_y(iced::Center),
+                )
+                .width(Fill)
+                .padding([6, 8])
+                .style(crate::kit::ghost)
+                .on_press(Msg::PaneMoreDo(Box::new(press))),
+            );
+        }
+        let menu = iced::widget::opaque(
+            container(list)
+                .padding(6)
+                .width(WIDTH)
+                .style(crate::tokens::raised),
+        );
+        let (left, mut top) = self.origin();
+        if self.settings.config.window.tab_position == TabPosition::Left {
+            top += self.title_inset();
+        }
+        let x = left + (r.x + r.w - WIDTH - 8.0).max(r.x);
+        Some((menu, x, top + r.y + CONN_BAR + 4.0))
     }
 
     /// The open commands menu and where it goes in the window: under the bar of its pane.

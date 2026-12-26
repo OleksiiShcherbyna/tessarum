@@ -192,6 +192,16 @@ impl App {
                     .into(),
             );
         }
+        if let Some((menu, x, y)) = self.pane_more_layer() {
+            // A click anywhere else closes it.
+            layers.push(
+                mouse_area(container(text("")).width(Fill).height(Fill))
+                    .on_press(Msg::PaneMoreClose)
+                    .on_right_press(Msg::PaneMoreClose)
+                    .into(),
+            );
+            layers.push(pin(menu).x(x).y(y).into());
+        }
         if let Some((menu, x, y)) = self.quick_menu_layer() {
             layers.push(
                 mouse_area(container(text("")).width(Fill).height(Fill))

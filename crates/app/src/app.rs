@@ -560,6 +560,10 @@ enum Msg {
     BrowseContainers(term_config::browse::Kind),
     /// The category of the strip whose servers are shown, by its place in the list.
     RailOpen(Option<usize>),
+    /// The three dots of a narrow pane: open its menu, close it, do one of its items.
+    PaneMore(PaneId),
+    PaneMoreClose,
+    PaneMoreDo(Box<Msg>),
     /// A category of the list is folded or unfolded.
     FoldGroup(String),
     SidebarHover(bool),
@@ -1245,6 +1249,7 @@ struct App {
     chat_stop: Option<iced::task::Handle>,
     /// The pane whose quick commands menu is open.
     quick_menu: Option<PaneId>,
+    pane_more: Option<PaneId>,
     /// The category of the commands menu that is open: `None` is the first, empty is none.
     quick_group: Option<String>,
     /// What is typed in the search of the commands menu.
@@ -1508,6 +1513,7 @@ impl App {
             in_player: false,
             chat_stop: None,
             quick_menu: None,
+            pane_more: None,
             quick_group: None,
             quick_query: String::new(),
             tools: HashMap::new(),
@@ -2287,6 +2293,9 @@ impl App {
         if self.ai_detail.as_ref().is_some_and(|d| d.pane == pane) {
             self.ai_detail = None;
         }
+        if self.pane_more == Some(pane) {
+            self.pane_more = None;
+        }
         if self.quick_menu == Some(pane) {
             self.quick_menu = None;
         }
@@ -2755,6 +2764,7 @@ impl App {
             || self.palette.is_some()
             || self.danger.is_some()
             || self.quick_menu.is_some()
+            || self.pane_more.is_some()
             || self.welcome.is_some()
             || self.quick_form.is_some()
             || self.server_agent.is_some()

@@ -346,6 +346,11 @@ fn scenes() -> Vec<Scene> {
             sample_groups(app);
             app.sidebar_pinned = true;
         }),
+        ("narrow-pane-more", |app, pane| {
+            let _ = app.command(pane, term_ui::Command::SplitColumns);
+            let _ = app.command(pane, term_ui::Command::SplitColumns);
+            app.pane_more = Some(pane);
+        }),
         ("why", |app, _| {
             app.insight =
                 term_config::diagnose::diagnose("Authentication failed. (web.example.com:22)")

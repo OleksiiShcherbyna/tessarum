@@ -119,6 +119,9 @@ impl App {
             | Msg::AiFollow { .. }
             | Msg::AiFollowGo
             | Msg::QuickClose
+            | Msg::PaneMore { .. }
+            | Msg::PaneMoreClose
+            | Msg::PaneMoreDo { .. }
             | Msg::QuickGroup { .. }
             | Msg::QuickMenu { .. }
             | Msg::QuickQuery { .. }
@@ -896,6 +899,7 @@ impl App {
                         || self.unlock.take().is_some()
                         || self.ai_follow.take().is_some()
                         || self.ai_detail.take().is_some()
+                        || self.pane_more.take().is_some()
                         || self.quick_menu.take().is_some()
                         || self
                             .workspace
@@ -1365,6 +1369,15 @@ impl App {
             }
             Msg::AiFollowGo => return self.follow_up(),
             Msg::QuickClose => self.quick_menu = None,
+            Msg::PaneMore(p) => {
+                self.quick_menu = None;
+                self.pane_more = (self.pane_more != Some(p)).then_some(p);
+            }
+            Msg::PaneMoreClose => self.pane_more = None,
+            Msg::PaneMoreDo(msg) => {
+                self.pane_more = None;
+                return self.update_inner(*msg);
+            }
             Msg::QuickGroup(id) => {
                 let open = self.open_category();
                 self.quick_group = Some(if open == id { String::new() } else { id });
