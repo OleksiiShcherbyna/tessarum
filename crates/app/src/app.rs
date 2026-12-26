@@ -976,6 +976,8 @@ const HINT_MIN_TAB_WIDTH: f32 = 110.0;
 const CONN_WORDS_WIDTH: f32 = 820.0;
 /// Below this width the strip above a connection keeps its name and only the main buttons.
 const CONN_CRAMPED_WIDTH: f32 = 460.0;
+/// From this width a pane's bar has room to say "connected".
+const CONN_STATE_WIDTH: f32 = 900.0;
 /// Height of the macOS title bar, which the window buttons lie in.
 const TITLE_HEIGHT: f32 = 28.0;
 /// Height of one tab in a column of tabs.

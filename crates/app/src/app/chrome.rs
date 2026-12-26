@@ -11,7 +11,6 @@ pub(super) struct SidebarSection {
     pub title: Option<String>,
     /// The group that "Open all" opens.
     pub group: Option<String>,
-    pub editable: bool,
     /// Name, address or program, kind.
     pub entries: Vec<(String, String, String)>,
 }
@@ -243,7 +242,11 @@ impl App {
             layers.push(mcp_dialog(m, window, self.picked));
         }
         if let Some(p) = &self.palette {
-            layers.push(palette_view(p, window));
+            layers.push(palette_view(
+                p,
+                window,
+                self.settings.config.appearance.compact,
+            ));
         }
         if let Some(imported) = &self.welcome {
             let card = crate::welcome::view(
@@ -328,12 +331,9 @@ impl App {
         }
         let mut sections = Vec::new();
         if !favorites.is_empty() {
-            // Those read from elsewhere have nothing of ours to edit.
-            let editable = favorites.iter().all(|e| self.found_under(&e.0).is_none());
             sections.push(SidebarSection {
                 title: Some(crate::i18n::tr("Favorites").to_string()),
                 group: None,
-                editable,
                 entries: favorites,
             });
         }
@@ -343,7 +343,6 @@ impl App {
             sections.push(SidebarSection {
                 title: named.then(|| group.clone()),
                 group: named.then_some(group),
-                editable: true,
                 entries,
             });
         }
@@ -352,7 +351,6 @@ impl App {
                 sections.push(SidebarSection {
                     title: Some(crate::i18n::tr(title).to_string()),
                     group: None,
-                    editable: false,
                     entries,
                 });
             }
@@ -601,7 +599,9 @@ impl App {
                 });
             }
             for e in section.entries {
-                list = list.push(item(e, section.editable));
+                // Those read from elsewhere have nothing of ours to edit.
+                let editable = self.found_under(&e.0).is_none();
+                list = list.push(item(e, editable));
             }
         }
         let header = row![

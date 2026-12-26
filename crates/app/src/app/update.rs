@@ -686,7 +686,7 @@ impl App {
                 self.picker_sel = 0;
             }
             Msg::SidebarToggle => self.sidebar_pinned = !self.sidebar_pinned,
-            Msg::SidebarHover(on) => self.sidebar_hover = on,
+            Msg::SidebarHover(on) => self.sidebar_hover = on || self.sidebar_keys,
             Msg::HotkeyKey(key, mods) => {
                 let id = self.settings_page.as_mut().and_then(|p| p.capturing.take());
                 if let Some(id) = id {
@@ -789,6 +789,7 @@ impl App {
             }
             Msg::NewTabProfile(name) => {
                 self.profile_menu = false;
+                self.close_keyboard_list();
                 self.recent.retain(|r| r != &name);
                 self.recent.insert(0, name.clone());
                 self.recent.truncate(5);

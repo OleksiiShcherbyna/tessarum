@@ -158,8 +158,10 @@ pub(super) fn rename_bar(r: &Rename) -> Element<'_, Msg> {
 }
 
 /// How many palette lines fit in a window this tall.
-pub(super) fn palette_rows(window: Size) -> usize {
-    (((window.height - TAB_BAR - 148.0) / 32.0).max(0.0) as usize).clamp(4, 12)
+pub(super) fn palette_rows(window: Size, compact: bool) -> usize {
+    let row = if compact { 26.0 } else { 32.0 };
+    let most = if compact { 16 } else { 12 };
+    (((window.height - TAB_BAR - 148.0) / row).max(0.0) as usize).clamp(4, most)
 }
 
 /// What stands to the right of a line in the palette: its keys, or what tells it from its
@@ -181,11 +183,11 @@ fn beside<'a>(p: &'a CommandPalette, item: &'a palette::Item) -> &'a str {
     }
 }
 
-pub(super) fn palette_view(p: &CommandPalette, window: Size) -> Element<'_, Msg> {
+pub(super) fn palette_view(p: &CommandPalette, window: Size, compact: bool) -> Element<'_, Msg> {
     let shown = palette::filter(&p.items, &p.query);
     let mut list = Column::new().spacing(1);
     // The list moves along with the highlight.
-    let rows = palette_rows(window);
+    let rows = palette_rows(window, compact);
     let first = (p.selected + 1).saturating_sub(rows);
     for (row_index, i) in shown.iter().enumerate().skip(first).take(rows) {
         let item = &p.items[*i];
@@ -200,7 +202,7 @@ pub(super) fn palette_view(p: &CommandPalette, window: Size) -> Element<'_, Msg>
                 .align_y(iced::Center),
             )
             .width(Fill)
-            .padding([6, 10])
+            .padding([if compact { 3 } else { 6 }, 10])
             .style(move |t: &Theme, status| {
                 let text_color = t.palette().text;
                 button::Style {

@@ -358,7 +358,9 @@ impl App {
                                 .size(13)
                                 .wrapping(iced::widget::text::Wrapping::None),
                         )
-                        .push(wide.then(|| {
+                        // Beside an open panel the word would be cut in half: there the dot
+                        // and, once it is lost, the Reconnect button say it.
+                        .push((wide && (ended || width >= CONN_STATE_WIDTH)).then(|| {
                             text(state)
                                 .size(12)
                                 .color(Color { a: 0.5, ..fg })
@@ -1095,6 +1097,8 @@ impl App {
             let typing = id == tab.active
                 && !overlay
                 && !((self.chat.focused || self.runbooks.focused) && self.chat_dock() > 0.0)
+                // The arrow keys walk the server list, not the shell.
+                && !self.sidebar_keys
                 && !(self.in_player && self.players.contains_key(&id));
             let view = TerminalView {
                 // The pane's background is painted once, over all of it, below: painted again
