@@ -340,7 +340,9 @@ fn scenes() -> Vec<Scene> {
             sample_groups(app);
             app.sidebar_pinned = true;
             app.settings.config.window.server_icons = true;
-            app.rail_open = Some(1);
+            // The fourth button down, pressed: its list stands beside it.
+            app.rail_open = Some(3);
+            app.rail_at = 223.0;
         }),
         ("docked", |app, _| {
             sample_groups(app);
@@ -602,17 +604,46 @@ fn pictures_for_the_readme() {
         "/dev/vda1        80G   61G   16G  80% /",
         "$ ",
     ];
-    let wanted = ["chat", "commands-menu", "sftp-files", "settings"];
-    for (scene, set) in scenes() {
-        if !wanted.contains(&scene) {
-            continue;
-        }
+    let logs = [
+        "$ journalctl -u nginx -n 3",
+        "systemd[1]: Starting nginx...",
+        "nginx[812]: configuration file test is successful",
+        "systemd[1]: Started nginx.",
+        "$ ",
+    ];
+    for (name, scene) in [
+        ("chat", "chat"),
+        ("commands", "commands-menu"),
+        ("files", "sftp-files"),
+        ("server-list", "docked"),
+        ("server-strip", "rail-open"),
+        ("containers", "containers-detail"),
+        ("explain", "why"),
+        ("window", "docked"),
+        ("ai-answer", "ai-answer"),
+    ] {
+        let set = scenes()
+            .into_iter()
+            .find_map(|(n, set)| (n == scene).then_some(set))
+            .expect("the scene");
         let (mut app, pane) = fresh(Size::new(1280.0, 800.0));
         crate::i18n::set(crate::i18n::Lang::En);
         set(&mut app, pane);
+        let split = name == "window";
+        if split {
+            let _ = app.command(pane, term_ui::Command::SplitColumns);
+        }
+        app.tip = None;
         settle(&mut app);
-        write_in(&mut app, pane, &terminal);
-        shoot(&app, &out.join(scene));
+        let panes: Vec<PaneId> = app.panes.keys().copied().collect();
+        for other in panes {
+            write_in(
+                &mut app,
+                other,
+                if other == pane { &terminal } else { &logs },
+            );
+        }
+        shoot(&app, &out.join(name));
     }
     let (mut app, _) = fresh(Size::new(1000.0, 640.0));
     crate::i18n::set(crate::i18n::Lang::En);

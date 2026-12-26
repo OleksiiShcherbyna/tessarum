@@ -135,7 +135,7 @@ const RESIZE_STEP: f32 = 0.04;
 const SIDEBAR_W: f32 = 270.0;
 /// The list kept open with icons only.
 const RAIL_W: f32 = 80.0;
-const UI_FONT: Font = Font::with_name("Source Sans 3");
+pub(crate) const UI_FONT: Font = Font::with_name("Source Sans 3");
 
 /// The program icon for the window and the task bar. A broken picture only means no icon.
 fn window_icon() -> Option<window::Icon> {
@@ -247,7 +247,7 @@ async fn list_cloud(cloud: term_config::Cloud) -> Result<term_config::Imported, 
                 .then(|| term_config::find_program(inside, None))
                 .flatten()
         })
-        .ok_or_else(|| crate::i18n::trf("`{}` is not installed", &[program]))?;
+        .ok_or_else(|| crate::i18n::trf("“{}” is not installed", &[program]))?;
     let mut command = tokio::process::Command::new(&tool);
     command
         .args(args)
@@ -260,7 +260,7 @@ async fn list_cloud(cloud: term_config::Cloud) -> Result<term_config::Imported, 
     command.creation_flags(0x0800_0000);
     let output = tokio::time::timeout(std::time::Duration::from_secs(120), command.output())
         .await
-        .map_err(|_| crate::i18n::trf("`{}` did not answer", &[program]))?
+        .map_err(|_| crate::i18n::trf("“{}” did not answer", &[program]))?
         .map_err(|e| e.to_string())?;
     if !output.status.success() {
         let said = String::from_utf8_lossy(&output.stderr);
@@ -560,6 +560,10 @@ enum Msg {
     BrowseContainers(term_config::browse::Kind),
     /// The category of the strip whose servers are shown, by its place in the list.
     RailOpen(Option<usize>),
+    /// Where the pointer is down the strip, so that its list can stand beside what was pressed.
+    RailPointer(f32),
+    /// One of the places under the strip's categories, pressed: the list beside it goes.
+    RailDo(Box<Msg>),
     /// The three dots of a narrow pane: open its menu, close it, do one of its items.
     PaneMore(PaneId),
     PaneMoreClose,
@@ -993,8 +997,8 @@ const HINT_MIN_TAB_WIDTH: f32 = 110.0;
 const CONN_WORDS_WIDTH: f32 = 820.0;
 /// Below this width the strip above a connection keeps its name and only the main buttons.
 const CONN_CRAMPED_WIDTH: f32 = 460.0;
-/// From this width a pane's bar has room to say "connected".
-const CONN_STATE_WIDTH: f32 = 900.0;
+/// Under this the line holds the name and the three dots only: the rest is behind them.
+const CONN_TINY_WIDTH: f32 = 320.0;
 /// Height of the macOS title bar, which the window buttons lie in.
 const TITLE_HEIGHT: f32 = 28.0;
 /// Height of one tab in a column of tabs.
@@ -1167,6 +1171,9 @@ struct App {
     /// The servers sidebar stays open (otherwise it slides out when the pointer is at the left edge).
     sidebar_pinned: bool,
     rail_open: Option<usize>,
+    /// Where the pointer is down the strip, and where it was when that category was pressed.
+    rail_pointer: f32,
+    rail_at: f32,
     ask_ai: Option<AskAi>,
     /// The last answer to a question, shown in a card until closed.
     ai_answer: Option<crate::answer::Card>,
@@ -1460,6 +1467,8 @@ impl App {
             picker_sel: 0,
             sidebar_pinned: false,
             rail_open: None,
+            rail_pointer: 0.0,
+            rail_at: 0.0,
             ask_ai: None,
             ai_answer: None,
             ai_follow: None,
@@ -2221,7 +2230,7 @@ impl App {
         }
         if let Err(e) = self.spawn_pane(pane, profile, cwd) {
             self.notice = Some(crate::i18n::trf(
-                "Cannot open `{}`: {}",
+                "Cannot open “{}”: {}",
                 &[profile, &e.to_string()],
             ));
             self.workspace.close_pane(pane);
@@ -2237,7 +2246,7 @@ impl App {
         };
         if let Err(e) = self.spawn_pane(pane, &profile, cwd) {
             self.notice = Some(crate::i18n::trf(
-                "Cannot open `{}`: {}",
+                "Cannot open “{}”: {}",
                 &[&profile, &e.to_string()],
             ));
             self.workspace.close_pane(pane);
@@ -2543,7 +2552,7 @@ impl App {
             };
             if let Err(e) = self.spawn_pane(pane, name, None) {
                 self.notice = Some(crate::i18n::trf(
-                    "Cannot open `{}`: {}",
+                    "Cannot open “{}”: {}",
                     &[name, &e.to_string()],
                 ));
                 self.workspace.close_pane(pane);
@@ -3380,7 +3389,7 @@ impl App {
         }
         self.settings.config.profiles.insert(name.clone(), profile);
         self.save_config();
-        self.notice = Some(crate::i18n::trf("Saved as the profile `{}`.", &[&name]));
+        self.notice = Some(crate::i18n::trf("Saved as the profile “{}”.", &[&name]));
     }
 
     fn tab_action(&mut self, i: usize, action: TabAction) -> Task<Msg> {

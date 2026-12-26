@@ -717,7 +717,15 @@ impl App {
                 self.sidebar_sel = None;
                 self.save_config();
             }
-            Msg::RailOpen(n) => self.rail_open = n.filter(|n| self.rail_open != Some(*n)),
+            Msg::RailOpen(n) => {
+                self.rail_open = n.filter(|n| self.rail_open != Some(*n));
+                self.rail_at = self.rail_pointer;
+            }
+            Msg::RailPointer(y) => self.rail_pointer = y,
+            Msg::RailDo(press) => {
+                self.rail_open = None;
+                return self.update_inner(*press);
+            }
             Msg::SidebarIcons => {
                 // From the whole list, folding also keeps it open.
                 let window = &mut self.settings.config.window;

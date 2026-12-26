@@ -728,7 +728,7 @@ fn row_style(fg: Color) -> impl Fn(&Theme, button::Status) -> button::Style {
 /// The question about names that are already on the server.
 fn conflict_box<'a>(conflict: &'a Conflict, fg: Color) -> Element<'a, Msg> {
     let title = match conflict.taken.as_slice() {
-        [one] => crate::i18n::trf("`{}` is already on the server", &[one]),
+        [one] => crate::i18n::trf("“{}” is already on the server", &[one]),
         many => crate::i18n::trf(
             "{} names are already on the server",
             &[&many.len().to_string()],

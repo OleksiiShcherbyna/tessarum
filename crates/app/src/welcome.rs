@@ -92,7 +92,7 @@ pub fn view<'a, M: Clone + 'a>(facts: Facts<'a>, msg: fn(Act) -> M) -> Element<'
         .push(
             row![
                 iced::widget::space().width(Fill),
-                button(text(tr("Start")).size(14))
+                button(text(tr("Begin")).size(14))
                     .padding([7, 18])
                     .style(crate::kit::primary)
                     .on_press(msg(Act::Done)),

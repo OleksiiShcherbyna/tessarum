@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-26)
 
+- The strip's list of servers opens beside the category you press, and pressing another category goes straight to it.
+- Long server names and addresses end in "…" instead of being cut through a letter; in the narrowest panes the name and the three dots stay, and everything else is behind them.
+- Names in questions and messages stand in quotes, not in backquotes.
+- A stopped container offers Start in the right words in Russian and Ukrainian.
 - A pane too narrow for all its buttons shows three dots that open the rest.
 - Row height in three steps (Settings → Application): compact, comfortable, spacious.
 - The server list: categories fold and say how many they hold; Docker, Kubernetes, the assistant, runbooks, changes and settings are under it, and while it is kept open they are not repeated in the top bar. It folds into a strip with a named button for each category, which opens its servers beside it. Whether it is kept open and folded is remembered.

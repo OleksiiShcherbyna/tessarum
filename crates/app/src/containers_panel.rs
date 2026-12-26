@@ -96,7 +96,7 @@ fn run_here(name: &str, args: &[String]) -> Result<String, String> {
     let more = term_config::search_path(path.as_deref(), dirs::home_dir().as_deref());
     let exe = term_config::find_program(name, path.as_deref())
         .or_else(|| term_config::find_program(name, more.as_deref()))
-        .ok_or_else(|| crate::i18n::trf("`{}` is not installed here", &[name]))?;
+        .ok_or_else(|| crate::i18n::trf("“{}” is not installed here", &[name]))?;
     let mut command = std::process::Command::new(exe);
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
@@ -598,7 +598,7 @@ impl App {
             };
             let question = column![
                 text(crate::i18n::trf(
-                    "{} `{}`? Where: {}",
+                    "{} “{}”? Where: {}",
                     &[crate::i18n::tr(label(*action)), &what, &place],
                 ))
                 .size(14),

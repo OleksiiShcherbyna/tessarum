@@ -18,7 +18,7 @@ pub enum Error {
     #[error("no profile kind `{0}`")]
     UnknownKind(String),
     /// A setting is missing or has the wrong type.
-    #[error("{}", crate::i18n::trf("setting `{}`: {}", &[key, reason]))]
+    #[error("{}", crate::i18n::trf("setting “{}”: {}", &[key, reason]))]
     Setting {
         /// The setting.
         key: String,
@@ -26,7 +26,7 @@ pub enum Error {
         reason: String,
     },
     /// Opening the connection failed.
-    #[error("{}", crate::i18n::trf("cannot open `{}`: {}", &[kind, reason]))]
+    #[error("{}", crate::i18n::trf("cannot open “{}”: {}", &[kind, reason]))]
     Open {
         /// The profile kind.
         kind: String,

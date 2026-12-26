@@ -220,7 +220,7 @@ impl App {
         if !local.is_dir() && !local.is_file() {
             if let Some(p) = self.sftp.get_mut(&pane) {
                 p.message = Some(crate::i18n::trf(
-                    "`{}` is neither a file nor a folder",
+                    "“{}” is neither a file nor a folder",
                     &[&local.display().to_string()],
                 ));
             }
@@ -342,7 +342,7 @@ impl App {
                 }
                 if term_sftp::safe_name(&name).is_err() {
                     panel.message = Some(crate::i18n::trf(
-                        "`{}` is not a valid folder name",
+                        "“{}” is not a valid folder name",
                         &[&name],
                     ));
                     return Task::none();
@@ -502,7 +502,7 @@ impl App {
                     return Task::none();
                 }
                 if term_sftp::safe_name(&value).is_err() {
-                    panel.message = Some(crate::i18n::trf("`{}` is not a valid name", &[&value]));
+                    panel.message = Some(crate::i18n::trf("“{}” is not a valid name", &[&value]));
                     return Task::none();
                 }
                 let to = panel.remote(&value);
@@ -517,7 +517,7 @@ impl App {
             sftp_panel::Field::Mode => {
                 let Some(mode) = crate::sftp_edit::parse_mode(&value) else {
                     panel.message = Some(crate::i18n::trf(
-                        "`{}` is not permissions: write three or four digits, like 644",
+                        "“{}” is not permissions: write three or four digits, like 644",
                         &[&value],
                     ));
                     return Task::none();

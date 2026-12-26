@@ -312,6 +312,61 @@ fn line(theme: &Theme) -> container::Style {
     }
 }
 
+/// How wide a line of interface text is when nothing cuts it.
+pub fn text_width(content: &str, size: f32) -> f32 {
+    use iced::advanced::text::{Alignment, LineHeight, Paragraph as _, Shaping, Text, Wrapping};
+    iced::advanced::graphics::text::Paragraph::with_text(Text {
+        content,
+        bounds: iced::Size::INFINITE,
+        size: iced::Pixels(size),
+        line_height: LineHeight::default(),
+        font: crate::app::UI_FONT,
+        align_x: Alignment::Default,
+        align_y: iced::alignment::Vertical::Top,
+        shaping: Shaping::Advanced,
+        wrapping: Wrapping::None,
+    })
+    .min_width()
+}
+
+/// The text, or as much of its beginning as fits with "…" after it: a word cut through the
+/// middle of a letter reads as a fault.
+pub fn elide(content: &str, size: f32, room: f32) -> String {
+    if text_width(content, size) <= room {
+        return content.to_string();
+    }
+    let ends: Vec<usize> = content.char_indices().map(|(at, _)| at).collect();
+    let cut = |n: usize| format!("{}…", content[..ends[n]].trim_end());
+    let (mut fits, mut over) = (0, ends.len());
+    while over - fits > 1 {
+        let n = (fits + over) / 2;
+        if text_width(&cut(n), size) <= room {
+            fits = n;
+        } else {
+            over = n;
+        }
+    }
+    cut(fits)
+}
+
+/// One line that takes the width it is given and is elided to it.
+pub fn fitted<'a, M: 'a>(
+    content: String,
+    size: f32,
+    style: fn(&Theme) -> iced::widget::text::Style,
+) -> Element<'a, M> {
+    iced::widget::responsive(move |room| {
+        iced::widget::text(elide(&content, size, room.width))
+            .size(size)
+            .style(style)
+            .wrapping(iced::widget::text::Wrapping::None)
+            .into()
+    })
+    .width(Fill)
+    .height((size * 1.3).ceil())
+    .into()
+}
+
 /// A thin horizontal line across the width.
 pub fn hline<'a, M: 'a>() -> Element<'a, M> {
     container(iced::widget::Space::new())

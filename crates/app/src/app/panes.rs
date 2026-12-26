@@ -319,6 +319,8 @@ impl App {
         // Narrower still (a pane beside an open panel): which server this is comes before the
         // buttons that are also in the palette or the tab's menu.
         let cramped = width < CONN_CRAMPED_WIDTH;
+        // And narrowest (three panes in a small window): the name, and all the rest in the menu.
+        let tiny = width < CONN_TINY_WIDTH;
         let name = p.label.as_deref().unwrap_or_default();
         let name = if cramped {
             name.split_once('@').map_or(name, |(_, host)| host)
@@ -346,32 +348,36 @@ impl App {
                         ..container::Style::default()
                     }),
             )
-            // The name and the state take what the buttons leave, and are cut there: with the
-            // room given to them first, the buttons of a narrow pane fell off its edge.
-            .push(
-                container(
+            // The name takes what the buttons leave, and is elided to it; the state is said only
+            // where it fits whole, the dot says it otherwise.
+            .push({
+                let name = name.to_string();
+                iced::widget::responsive(move |room| {
+                    let fits = crate::kit::text_width(&name, 13.0)
+                        + 8.0
+                        + crate::kit::text_width(state, 12.0)
+                        <= room.width;
                     Row::new()
                         .spacing(8)
                         .align_y(iced::Center)
                         .push(
-                            text(name.to_string())
+                            text(crate::kit::elide(&name, 13.0, room.width))
                                 .size(13)
                                 .wrapping(iced::widget::text::Wrapping::None),
                         )
-                        // Beside an open panel the word would be cut in half: there the dot
-                        // and, once it is lost, the Reconnect button say it.
-                        .push((wide && (ended || width >= CONN_STATE_WIDTH)).then(|| {
+                        .push((wide && fits).then(|| {
                             text(state)
                                 .size(12)
                                 .color(Color { a: 0.5, ..fg })
                                 .wrapping(iced::widget::text::Wrapping::None)
-                        })),
-                )
+                        }))
+                        .into()
+                })
                 .width(Fill)
-                .clip(true),
-            );
+                .height(18)
+            });
         // Only once there is something to run: an empty menu is a button that does nothing.
-        if !crate::quick::all(&self.settings.config).is_empty() {
+        if !tiny && !crate::quick::all(&self.settings.config).is_empty() {
             let commands = button(
                 Row::new()
                     .push(icon(Icon::Play, 11.0))
@@ -418,7 +424,7 @@ impl App {
                 Some("Open the connection again"),
             ));
         }
-        if self.is_production(id) {
+        if !tiny && self.is_production(id) {
             r = r.push(
                 text(if cramped {
                     "PROD"
@@ -461,7 +467,7 @@ impl App {
                 Some("Look over its state and ask the model what is wrong"),
             ));
         }
-        if p.kind == "ssh" && !p.ended {
+        if p.kind == "ssh" && !p.ended && !tiny {
             let open = self.sftp.contains_key(&id);
             r = r.push(crate::kit::hint(
                 button(
@@ -484,7 +490,7 @@ impl App {
                 Some("Files on the server"),
             ));
         }
-        if p.kind == "ssh" && !p.ended {
+        if p.kind == "ssh" && !p.ended && !tiny {
             let open = self.ports.contains_key(&id);
             r = r.push(crate::kit::hint(
                 button(
@@ -672,7 +678,16 @@ impl App {
             .tabs()
             .iter()
             .any(|t| t.pinned && t.root.panes().contains(&id));
+        // In the narrowest pane the menu holds what the others still show on the line.
+        let tiny = r.w < CONN_TINY_WIDTH;
         let mut items = Vec::new();
+        if tiny && !crate::quick::all(&self.settings.config).is_empty() {
+            items.push((Icon::Play, "Commands", Msg::QuickMenu(id)));
+        }
+        if tiny && p.kind == "ssh" && !p.ended {
+            items.push((Icon::Folder, "SFTP", Msg::SftpToggle(id)));
+            items.push((Icon::Plug, "Ports", Msg::PortsToggle(id)));
+        }
         if p.kind == "ssh" && !p.ended {
             items.push((Icon::Terminal, "Agent", Msg::ServerAgentOpen(id)));
             items.push((Icon::Agent, "Check server", Msg::ServerCheck(id)));

@@ -33,7 +33,7 @@ pub enum Error {
     #[error("{}", trf("cannot start SFTP: {}", &[_0]))]
     Start(String),
     /// A name is not safe to use as a local file name.
-    #[error("{}", trf("`{}` is not a safe file name", &[_0]))]
+    #[error("{}", trf("“{}” is not a safe file name", &[_0]))]
     UnsafeName(String),
 }
 
@@ -591,7 +591,7 @@ impl SftpClient {
         let mut named = Vec::new();
         for path in paths {
             let name = path.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
-                Error::Remote(trf("`{}` has no name", &[&path.display().to_string()]))
+                Error::Remote(trf("“{}” has no name", &[&path.display().to_string()]))
             })?;
             named.push((path.clone(), name.to_string()));
         }

@@ -422,7 +422,7 @@ impl App {
         .spacing(8);
         if asking {
             buttons = buttons.push(
-                button(text(crate::i18n::tr("Start")).size(13))
+                button(text(crate::i18n::tr("Begin")).size(13))
                     .style(crate::kit::primary)
                     .on_press_maybe((!run.task.trim().is_empty()).then(|| send(Msg2::Start))),
             );

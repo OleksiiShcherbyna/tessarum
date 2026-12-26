@@ -180,15 +180,17 @@ impl App {
             && let Some(flyout) = self.rail_flyout(&look)
         {
             // A click anywhere else closes it.
+            let beside = left + RAIL_W;
             layers.push(
-                mouse_area(container(text("")).width(Fill).height(Fill))
-                    .on_press(Msg::RailOpen(None))
-                    .into(),
+                pin(mouse_area(container(text("")).width(Fill).height(Fill))
+                    .on_press(Msg::RailOpen(None)))
+                .x(beside)
+                .into(),
             );
             layers.push(
                 pin(iced::widget::opaque(flyout))
-                    .x(left + 4.0)
-                    .y(top + 8.0)
+                    .x(beside + 4.0)
+                    .y(top + self.rail_flyout_y())
                     .into(),
             );
         }
@@ -540,15 +542,10 @@ impl App {
             },
             |a| a.name.clone(),
         );
-        let line = iced::widget::text::Wrapping::None;
-        let mut words = column![text(shown).size(14).wrapping(line)].spacing(1);
+        let mut words =
+            column![crate::kit::fitted(shown, 14.0, iced::widget::text::default)].spacing(1);
         if !detail.is_empty() && !compact {
-            words = words.push(
-                text(detail)
-                    .size(11)
-                    .style(crate::kit::muted)
-                    .wrapping(line),
-            );
+            words = words.push(crate::kit::fitted(detail, 11.0, crate::kit::muted));
         }
         let words = container(words).width(Fill).clip(true);
         let open = button(
@@ -674,11 +671,10 @@ impl App {
         for (n, section) in self.sidebar_sections().into_iter().enumerate() {
             let glyph = section_icon(&section);
             let name = section_caption(&section);
-            let count = section.entries.len();
             categories = categories.push(rail_tile(
                 fg,
                 glyph,
-                format!("{name} {count}"),
+                name,
                 self.rail_open == Some(n),
                 Msg::RailOpen(Some(n)),
             ));
@@ -698,7 +694,7 @@ impl App {
             Icon::Plus,
             crate::i18n::tr("New").to_string(),
             false,
-            Msg::SidebarNew,
+            Msg::RailDo(Box::new(Msg::SidebarNew)),
         ));
         for (glyph, _, short, press) in self.places() {
             places = places.push(rail_tile(
@@ -706,7 +702,7 @@ impl App {
                 glyph,
                 crate::i18n::tr(short).to_string(),
                 false,
-                press,
+                Msg::RailDo(Box::new(press)),
             ));
         }
         let height = (self.window.height - self.origin().1).max(120.0);
@@ -742,28 +738,51 @@ impl App {
             ..look.chrome
         };
         let edge = look.divider;
-        container(content)
-            .padding([8, 4])
-            .width(RAIL_W)
-            .height(Length::Fixed(height))
-            .style(move |_| container::Style {
-                background: Some(Background::Color(chrome)),
-                border: Border {
-                    color: edge,
-                    width: 1.0,
-                    radius: 0.0.into(),
-                },
-                ..container::Style::default()
-            })
-            .into()
+        mouse_area(
+            container(content)
+                .padding([8, 4])
+                .width(RAIL_W)
+                .height(Length::Fixed(height))
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(chrome)),
+                    border: Border {
+                        color: edge,
+                        width: 1.0,
+                        radius: 0.0.into(),
+                    },
+                    ..container::Style::default()
+                }),
+        )
+        .on_move(|at| Msg::RailPointer(at.y))
+        .into()
+    }
+
+    /// How far down the strip's list stands: its heading level with the button that was pressed,
+    /// and higher only as much as it takes to stay inside the window.
+    fn rail_flyout_y(&self) -> f32 {
+        let room = (self.window.height - self.origin().1 - 8.0).max(120.0);
+        let density = self.settings.config.appearance.density;
+        let rows = self
+            .rail_open
+            .and_then(|n| self.sidebar_sections().into_iter().nth(n))
+            .map_or(0, |s| s.entries.len());
+        // Its padding, its heading and the gap under it, then the rows.
+        let tall = 56.0 + rows as f32 * (density.pick(30.0, 44.0, 54.0) + 1.0);
+        (self.rail_at - RAIL_TILE / 2.0).min(room - tall).max(8.0)
     }
 
     /// The servers of the category pressed in the strip, beside it.
     pub(super) fn rail_flyout(&self, look: &Look) -> Option<Element<'_, Msg>> {
         let section = self.sidebar_sections().into_iter().nth(self.rail_open?)?;
-        let mut head = row![text(section_caption(&section)).size(15).width(Fill)]
-            .align_y(iced::Center)
-            .spacing(8);
+        let mut head = row![
+            text(section_caption(&section)).size(15),
+            text(section.entries.len().to_string())
+                .size(12)
+                .style(crate::kit::muted),
+            iced::widget::space::horizontal(),
+        ]
+        .align_y(iced::Center)
+        .spacing(8);
         if let Some(group) = section.group.clone() {
             head = head.push(
                 button(text(crate::i18n::tr("Open all")).size(11))
@@ -1835,13 +1854,7 @@ const RAIL_TILE: f32 = 46.0;
 /// A button of the strip: the sign, and under it what it is.
 fn rail_tile<'a>(fg: Color, glyph: Icon, name: String, on: bool, press: Msg) -> Element<'a, Msg> {
     // A long name is cut with dots; the whole of it heads the list it opens.
-    let short = if name.chars().count() > 12 {
-        let (words, count) = name.rsplit_once(' ').unwrap_or((&name, ""));
-        let cut: String = words.chars().take(9).collect();
-        format!("{cut}\u{2026} {count}").trim_end().to_string()
-    } else {
-        name
-    };
+    let short = crate::kit::elide(&name, 10.0, RAIL_W - 10.0);
     button(
         column![
             icon(glyph, 15.0).center(),

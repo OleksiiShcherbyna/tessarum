@@ -40,7 +40,7 @@ impl Forward {
     pub fn parse(text: &str) -> Result<Forward, String> {
         let bad = |why: &str| {
             trf(
-                "`{}`: {} (use [bind:]listen:host:port, e.g. 8080:localhost:80)",
+                "“{}”: {} (use [bind:]listen:host:port, e.g. 8080:localhost:80)",
                 &[text, why],
             )
         };
@@ -48,7 +48,7 @@ impl Forward {
             s.parse::<u16>()
                 .ok()
                 .filter(|p| *p > 0)
-                .ok_or_else(|| bad(&trf("`{}` is not a port between 1 and 65535", &[s])))
+                .ok_or_else(|| bad(&trf("“{}” is not a port between 1 and 65535", &[s])))
         };
         // The host may be an IPv6 address in brackets, which contains colons.
         let mut parts: Vec<String> = Vec::new();

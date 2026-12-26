@@ -341,7 +341,7 @@ impl Runbooks {
             body = body.push(
                 column![
                     text(crate::i18n::trf(
-                        "Delete the file `{}`? This cannot be undone.",
+                        "Delete the file “{}”? This cannot be undone.",
                         &[&title_of(path)]
                     ))
                     .size(12),

@@ -62,7 +62,7 @@ impl App {
                     && let Err(e) = self.spawn_pane(pane, &profile, None)
                 {
                     self.notice = Some(crate::i18n::trf(
-                        "Cannot reconnect `{}`: {}",
+                        "Cannot reconnect “{}”: {}",
                         &[&profile, &e.to_string()],
                     ));
                 }
