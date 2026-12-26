@@ -1776,12 +1776,9 @@ pub fn view<'a>(
     // The config file page gives its height to the editor. In a narrow window the buttons under
     // it take most of that, so there the page scrolls and the editor has a height of its own.
     let body: Element<'a, Msg> = if state.section == Section::ConfigFile && !narrow() {
-        // In the middle of what the list of pages leaves.
-        container(content.height(Fill)).center_x(Fill).into()
+        content.height(Fill).into()
     } else {
-        crate::tokens::vscroll(container(content).center_x(Fill))
-            .width(Fill)
-            .into()
+        crate::tokens::vscroll(content).width(Fill).into()
     };
     container(row![
         sidebar,
