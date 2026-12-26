@@ -29,7 +29,7 @@
         "background_image": "",
         "blur": false,
         "bold_weight": "bold",
-        "compact": false,
+        "density": "comfortable",
         "font_family": "",
         "font_size": 14.0,
         "font_weight": "normal",
@@ -271,6 +271,7 @@
         "native_titlebar": false,
         "quake_hotkey": null,
         "restore_session": null,
+        "server_icons": false,
         "status_bar": false,
         "tab_position": "top",
         "tab_width": "fill"
@@ -394,10 +395,10 @@
           "type": "string",
           "default": "bold"
         },
-        "compact": {
-          "description": "Lower rows in the server list, the file panel and the command palette.",
-          "type": "boolean",
-          "default": false
+        "density": {
+          "description": "How much room the rows of lists take.",
+          "$ref": "#/$defs/Density",
+          "default": "comfortable"
         },
         "font_family": {
           "description": "Font family; empty means the system monospace font.",
@@ -485,6 +486,27 @@
         }
       },
       "additionalProperties": false
+    },
+    "Density": {
+      "description": "How tall the rows of the server list, the file panel and the command palette are.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "comfortable"
+          ]
+        },
+        {
+          "description": "One line to a row.",
+          "type": "string",
+          "const": "compact"
+        },
+        {
+          "description": "More air, for a large screen or a less steady pointer.",
+          "type": "string",
+          "const": "spacious"
+        }
+      ]
     },
     "Features": {
       "description": "Extra features. Every one is off by default but the AI chat, which sends nothing until you\nwrite in it.",
@@ -1181,6 +1203,11 @@
             "null"
           ],
           "default": null
+        },
+        "server_icons": {
+          "description": "The kept-open server list shows icons only.",
+          "type": "boolean",
+          "default": false
         },
         "status_bar": {
           "description": "A thin strip at the bottom with the profile, the connection and the grid size.",

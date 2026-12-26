@@ -172,8 +172,8 @@ pub struct Appearance {
     pub min_contrast: f32,
     /// Turn off animations.
     pub reduced_motion: bool,
-    /// Lower rows in the server list, the file panel and the command palette.
-    pub compact: bool,
+    /// How much room the rows of lists take.
+    pub density: Density,
     /// Draw ligatures such as `=>` and `!=`.
     pub ligatures: bool,
     /// Interface language: `auto` (the system's), `en`, `ru` or `uk`.
@@ -200,7 +200,7 @@ impl Default for Appearance {
             scheme: "dark".into(),
             scheme_light: None,
             theme_mode: "system".into(),
-            compact: false,
+            density: Density::default(),
             font_family: String::new(),
             font_size: 14.0,
             min_contrast: 1.0,
@@ -295,6 +295,33 @@ impl Default for Terminal {
     }
 }
 
+/// How tall the rows of the server list, the file panel and the command palette are.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema, Default,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Density {
+    /// One line to a row.
+    Compact,
+    #[default]
+    Comfortable,
+    /// More air, for a large screen or a less steady pointer.
+    Spacious,
+}
+
+impl Density {
+    pub const ALL: [Density; 3] = [Density::Compact, Density::Comfortable, Density::Spacious];
+
+    /// The value for this density out of one for each.
+    pub fn pick<T>(self, compact: T, comfortable: T, spacious: T) -> T {
+        match self {
+            Density::Compact => compact,
+            Density::Comfortable => comfortable,
+            Density::Spacious => spacious,
+        }
+    }
+}
+
 /// Where the tab strip goes.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema, Default,
@@ -326,6 +353,8 @@ pub struct Window {
     pub check_updates: Option<bool>,
     /// A thin strip at the bottom with the profile, the connection and the grid size.
     pub status_bar: bool,
+    /// The kept-open server list shows icons only.
+    pub server_icons: bool,
     /// Width of tabs on a horizontal strip: `fill` (share the strip), `fixed` or `dynamic` (fit
     /// the title).
     pub tab_width: String,
@@ -349,6 +378,7 @@ impl Default for Window {
             restore_session: None,
             check_updates: None,
             status_bar: false,
+            server_icons: false,
             tab_width: "fill".into(),
             hide_tab_numbers: false,
             hide_tab_close: false,

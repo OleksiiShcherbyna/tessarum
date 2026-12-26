@@ -693,6 +693,14 @@ impl App {
                 self.picker_sel = 0;
             }
             Msg::SidebarToggle => self.sidebar_pinned = !self.sidebar_pinned,
+            Msg::BrowseContainers => return self.open_browser(),
+            Msg::SidebarIcons => {
+                let icons = !self.settings.config.window.server_icons;
+                self.settings.config.window.server_icons = icons;
+                self.save_config();
+                // The terminals get the room, or give it back.
+                self.save();
+            }
             Msg::SidebarHover(on) => self.sidebar_hover = on || self.sidebar_keys,
             Msg::HotkeyKey(key, mods) => {
                 let id = self.settings_page.as_mut().and_then(|p| p.capturing.take());
@@ -710,7 +718,7 @@ impl App {
                 }
             }
             Msg::SidebarPointer(p) => {
-                if !self.sidebar_keys && (p.x > SIDEBAR_W || p.y < TAB_BAR) {
+                if !self.sidebar_keys && (p.x > self.sidebar_width() || p.y < TAB_BAR) {
                     self.sidebar_hover = false;
                 }
             }

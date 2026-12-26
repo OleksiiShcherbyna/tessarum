@@ -29,9 +29,9 @@ pub use agents::{
     find_program, launch_line, provider, search_path, vault_entry as ai_vault_entry,
 };
 pub use config::{
-    Appearance, CONFIG_VERSION, Config, Features, HighlightRule, Issue, PluginRights, Profile,
-    QuickCategory, QuickCommand, TabPosition, Terminal, VaultSettings, Window, json_schema,
-    parse_hex_color, persist_blocks_command, persist_command, persist_session_name,
+    Appearance, CONFIG_VERSION, Config, Density, Features, HighlightRule, Issue, PluginRights,
+    Profile, QuickCategory, QuickCommand, TabPosition, Terminal, VaultSettings, Window,
+    json_schema, parse_hex_color, persist_blocks_command, persist_command, persist_session_name,
 };
 pub use error::{Error, Result};
 pub use import::{Imported, from_yaml as import_yaml};

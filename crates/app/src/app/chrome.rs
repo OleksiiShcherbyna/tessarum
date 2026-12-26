@@ -59,7 +59,7 @@ impl App {
         };
         // Pinning gives the panes their new width at once and only slides them there: a size
         // that changed with every frame would have the programs in them redraw all the way.
-        let shift = SIDEBAR_W * self.anim.get(AnimKey::Dock);
+        let shift = self.sidebar_width() * self.anim.get(AnimKey::Dock);
         let panes: Element<'_, Msg> = if self.sidebar_pinned || shift > 0.0 {
             let ground = look.bg;
             let filled = move |_: &Theme| container::Style {
@@ -159,7 +159,7 @@ impl App {
                 pin(mouse_area(iced::widget::opaque(self.sidebar_view(&look)))
                     .on_enter(Msg::SidebarHover(true))
                     .on_exit(Msg::SidebarHover(false)))
-                .x(left - self.dock() - SIDEBAR_W * (1.0 - t))
+                .x(left - self.dock() - self.sidebar_width() * (1.0 - t))
                 .y(top)
                 .into(),
             );
@@ -245,7 +245,7 @@ impl App {
             layers.push(palette_view(
                 p,
                 window,
-                self.settings.config.appearance.compact,
+                self.settings.config.appearance.density,
             ));
         }
         if let Some(imported) = &self.welcome {
@@ -361,9 +361,117 @@ impl App {
         sections
     }
 
+    /// The kept-open list as icons: each server by its first letters, the name on hover, and
+    /// below them the other places of the window.
+    fn rail_view(&self, look: &Look) -> Element<'_, Msg> {
+        let fg = if luma(look.bg) > 0.5 {
+            Color::BLACK
+        } else {
+            Color::WHITE
+        };
+        let square = move |content: Element<'static, Msg>, press: Msg| {
+            button(container(content).center_x(Fill).center_y(Fill))
+                .width(36)
+                .height(32)
+                .padding(0)
+                .style(flat(fg))
+                .on_press(press)
+        };
+        let glyph = |g: Icon| -> Element<'static, Msg> { icon(g, 13.0).center().into() };
+        let mut list = Column::new().spacing(2).align_x(iced::Center);
+        for (name, _, _) in self.sidebar_sections().into_iter().flat_map(|s| s.entries) {
+            let shown = name
+                .strip_suffix(term_config::SSH_CONFIG_SUFFIX)
+                .unwrap_or(&name);
+            let letters: String = shown.chars().take(2).collect();
+            let production = self
+                .settings
+                .config
+                .profiles
+                .get(&name)
+                .is_some_and(|p| p.production == Some(true));
+            // Production is marked by a sign as well as by its colour.
+            let mark: Element<'static, Msg> = if production {
+                text(format!("!{letters}"))
+                    .size(12)
+                    .style(crate::kit::danger_text)
+                    .into()
+            } else {
+                text(letters).size(12).into()
+            };
+            let tip = shown.to_string();
+            list = list.push(iced::widget::tooltip(
+                square(mark, Msg::NewTabProfile(name)),
+                container(text(tip).size(12))
+                    .padding([4, 8])
+                    .style(crate::tokens::raised),
+                iced::widget::tooltip::Position::Right,
+            ));
+        }
+        let mut places = column![crate::kit::hint(
+            square(glyph(Icon::Plus), Msg::SidebarNew),
+            "New connection",
+            None
+        )]
+        .spacing(2);
+        places = places.push(crate::kit::hint(
+            square(glyph(Icon::Server), Msg::BrowseContainers),
+            "Containers and pods: Docker, Kubernetes",
+            None,
+        ));
+        if self.settings.config.features.chat {
+            places = places.push(crate::kit::hint(
+                square(glyph(Icon::Chat), Msg::ToggleChat),
+                "Ask the assistant",
+                None,
+            ));
+        }
+        places = places.push(crate::kit::hint(
+            square(glyph(Icon::Gear), Msg::OpenSettings),
+            "Settings",
+            None,
+        ));
+        let chrome = Color {
+            a: 1.0,
+            ..look.chrome
+        };
+        let edge = look.divider;
+        container(
+            column![
+                crate::kit::hint(
+                    square(glyph(Icon::Sidebar), Msg::SidebarIcons),
+                    "Show the names",
+                    None
+                ),
+                crate::tokens::vscroll(list).height(Fill),
+                places,
+            ]
+            .spacing(8)
+            .align_x(iced::Center),
+        )
+        .padding([8, 6])
+        .width(RAIL_W)
+        .height(Length::Fixed(
+            (self.window.height - self.origin().1).max(120.0),
+        ))
+        .style(move |_| container::Style {
+            background: Some(Background::Color(chrome)),
+            border: Border {
+                color: edge,
+                width: 1.0,
+                radius: 0.0.into(),
+            },
+            ..container::Style::default()
+        })
+        .into()
+    }
+
     /// The servers sidebar: your profiles by group, with a filter. Names and groups are the ones
     /// you gave in the profile editor.
     pub(super) fn sidebar_view(&self, look: &Look) -> Element<'_, Msg> {
+        if self.rail() {
+            return self.rail_view(look);
+        }
         let fg = if luma(look.bg) > 0.5 {
             Color::BLACK
         } else {
@@ -378,7 +486,8 @@ impl App {
                 .nth(n)
                 .map(|e| e.0.clone())
         });
-        let compact = self.settings.config.appearance.compact;
+        let density = self.settings.config.appearance.density;
+        let compact = density == term_config::Density::Compact;
         let heading = |t: String| -> Element<'_, Msg> {
             container(text(t.to_uppercase()).size(11).style(crate::kit::muted))
                 .padding(iced::Padding::ZERO.top(12).bottom(2).left(12))
@@ -455,7 +564,7 @@ impl App {
                 .center_y(Fill),
             )
             .width(Fill)
-            .height(if compact { 30 } else { 44 })
+            .height(density.pick(30, 44, 54))
             .padding(iced::Padding::ZERO.left(14).right(10))
             .style(move |_: &Theme, status| {
                 let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
@@ -609,6 +718,16 @@ impl App {
         }
         let header = row![
             text(crate::i18n::tr("Servers")).size(15).width(Fill),
+            self.sidebar_pinned.then(|| crate::kit::hint(
+                button(icon(Icon::Sidebar, 12.0).center())
+                    .width(26)
+                    .height(26)
+                    .padding(0)
+                    .style(flat(fg))
+                    .on_press(Msg::SidebarIcons),
+                "Icons only",
+                None
+            )),
             crate::kit::hint(
                 button(icon(Icon::Plus, 12.0).center())
                     .width(26)
@@ -727,9 +846,14 @@ impl App {
             None => (String::new(), String::new()),
         };
         let bar = row![
-            container(text(left).size(12).color(soft).wrapping(text::Wrapping::None))
-                .width(Fill)
-                .clip(true),
+            container(
+                text(left)
+                    .size(12)
+                    .color(soft)
+                    .wrapping(text::Wrapping::None)
+            )
+            .width(Fill)
+            .clip(true),
             text(right).size(12).color(soft),
         ]
         .spacing(12);

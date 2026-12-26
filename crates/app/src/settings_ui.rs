@@ -5,7 +5,7 @@
 
 use iced::widget::{Column, column, container, row, text, text_editor};
 use iced::{Background, Border, Color, Element, Fill, Font, Length, Theme};
-use term_config::{Config, TabPosition};
+use term_config::{Config, Density, TabPosition};
 use term_ui::Command;
 use zeroize::Zeroizing;
 
@@ -119,7 +119,7 @@ pub enum Msg {
     Contrast(f32),
     Ligatures(bool),
     ReducedMotion(bool),
-    Compact(bool),
+    Density(DensityChoice),
     TabPosition(String),
     Scrollback(usize),
     CopyOnSelect(bool),
@@ -567,7 +567,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         }
         Msg::Ligatures(v) => config.appearance.ligatures = *v,
         Msg::ReducedMotion(v) => config.appearance.reduced_motion = *v,
-        Msg::Compact(v) => config.appearance.compact = *v,
+        Msg::Density(v) => config.appearance.density = v.0,
         Msg::TabPosition(p) => {
             config.window.tab_position = match p.as_str() {
                 "bottom" => TabPosition::Bottom,
@@ -640,6 +640,26 @@ fn position_name(p: TabPosition) -> &'static str {
     }
 }
 
+/// A density as the list of the setting shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DensityChoice(Density);
+
+const DENSITIES: [DensityChoice; 3] = [
+    DensityChoice(Density::Compact),
+    DensityChoice(Density::Comfortable),
+    DensityChoice(Density::Spacious),
+];
+
+impl std::fmt::Display for DensityChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(crate::i18n::tr(self.0.pick(
+            "Compact",
+            "Comfortable",
+            "Spacious",
+        )))
+    }
+}
+
 fn muted(fg: Color) -> Color {
     Color { a: 0.6, ..fg }
 }
@@ -670,8 +690,8 @@ pub const INDEX: &[(Section, &str, &str)] = &[
     ),
     (
         Section::Application,
-        "Compact lists",
-        "density compact rows",
+        "Row height",
+        "density compact spacious rows",
     ),
     (Section::Appearance, "Color scheme", "theme colors scheme"),
     (
@@ -2105,9 +2125,14 @@ fn page_application<'a>(config: &'a Config, fg: Color, extras: &Extras) -> Eleme
                 ),
                 setting(
                     fg,
-                    "Compact lists",
-                    "Lower rows in the server list, the file panel and the command palette.",
-                    toggler(a.compact).on_toggle(Msg::Compact),
+                    "Row height",
+                    "Of the server list, the file panel and the command palette.",
+                    pick_list(
+                        DENSITIES,
+                        Some(DensityChoice(a.density)),
+                        Msg::Density,
+                    )
+                    .text_size(13),
                 ),
                 text(crate::i18n::tr(
                     "Settings live in config.toml (Config file); the encrypted vault, known hosts and plugins sit next to it."

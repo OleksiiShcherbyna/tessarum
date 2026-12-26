@@ -1048,7 +1048,7 @@ impl App {
                                 fg,
                                 look.chrome,
                                 (r.w, h),
-                                self.settings.config.appearance.compact,
+                                self.settings.config.appearance.density,
                             )
                             .map(move |m| Msg::Sftp(id, m)),
                         )

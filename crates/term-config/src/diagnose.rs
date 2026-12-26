@@ -253,8 +253,8 @@ mod tests {
 
     #[test]
     fn a_known_error_is_read_with_its_address() {
-        let d = diagnose("$ ssh web\nAuthentication failed. (web.example.com:2222)\n")
-            .expect("known");
+        let d =
+            diagnose("$ ssh web\nAuthentication failed. (web.example.com:2222)\n").expect("known");
         assert_eq!(d.what, "The server did not accept the sign-in");
         assert_eq!(d.line, "Authentication failed. (web.example.com:2222)");
         assert!(

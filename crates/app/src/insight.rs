@@ -71,8 +71,7 @@ impl App {
         match found {
             Some(d) => self.insight = Some(Insight::Why(d)),
             None => {
-                self.notice =
-                    Some(crate::i18n::tr("No known error is on the screen.").to_string());
+                self.notice = Some(crate::i18n::tr("No known error is on the screen.").to_string());
             }
         }
     }
@@ -140,7 +139,10 @@ impl App {
         names.extend(config.profiles.values().filter_map(|p| p.host.clone()));
         names.extend(config.profiles.values().filter_map(|p| p.user.clone()));
         for (name, p) in &self.settings.ssh_hosts {
-            names.push(name.trim_end_matches(term_config::SSH_CONFIG_SUFFIX).to_string());
+            names.push(
+                name.trim_end_matches(term_config::SSH_CONFIG_SUFFIX)
+                    .to_string(),
+            );
             names.extend(p.host.clone());
             names.extend(p.user.clone());
         }
@@ -250,7 +252,10 @@ impl App {
                 }
                 ("What went wrong", all.into())
             }
-            Insight::Report { text: report, saved } => {
+            Insight::Report {
+                text: report,
+                saved,
+            } => {
                 let mut all = column![
                     text(tr(
                         "This is the whole report. Nothing is sent anywhere: read it, then copy or save it."
@@ -325,7 +330,13 @@ mod tests {
             Some("/Users/ann"),
             &["web-prod".to_string()],
         );
-        for secret in ["web-prod", "10.1.2.3", "ann@db.local", "/Users/ann", "hunter2222"] {
+        for secret in [
+            "web-prod",
+            "10.1.2.3",
+            "ann@db.local",
+            "/Users/ann",
+            "hunter2222",
+        ] {
             assert!(!out.contains(secret), "{secret} left in: {out}");
         }
         assert!(out.contains("~/.ssh/id"));

@@ -331,11 +331,14 @@ fn scenes() -> Vec<Scene> {
             app.fake_browser(rows, false);
             app.fake_detail(term_config::browse::View::Overview, "");
         }),
+        ("rail", |app, _| {
+            app.sidebar_pinned = true;
+            app.settings.config.window.server_icons = true;
+        }),
         ("why", |app, _| {
-            app.insight = term_config::diagnose::diagnose(
-                "Authentication failed. (web.example.com:22)",
-            )
-            .map(insight::Insight::Why);
+            app.insight =
+                term_config::diagnose::diagnose("Authentication failed. (web.example.com:22)")
+                    .map(insight::Insight::Why);
         }),
         ("report", |app, _| {
             app.open_report();
@@ -452,6 +455,7 @@ fn pictures_of_every_page() {
     for (name, size) in [
         ("wide", Size::new(1280.0, 800.0)),
         ("small", Size::new(640.0, 420.0)),
+        ("ultrawide", Size::new(2560.0, 1080.0)),
     ] {
         for (scene, set) in scenes() {
             let (mut app, pane) = fresh(size);

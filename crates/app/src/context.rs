@@ -18,7 +18,10 @@ pub(super) struct Context {
 
 /// The branch checked out at `dir` or above it; a short commit when none is.
 fn branch(dir: &Path) -> Option<String> {
-    let dot = dir.ancestors().map(|d| d.join(".git")).find(|p| p.exists())?;
+    let dot = dir
+        .ancestors()
+        .map(|d| d.join(".git"))
+        .find(|p| p.exists())?;
     let git = if dot.is_dir() {
         dot
     } else {

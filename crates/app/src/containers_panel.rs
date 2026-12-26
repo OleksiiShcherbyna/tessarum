@@ -346,7 +346,9 @@ impl App {
             Msg3::Open(item, view) => return self.browser_read(item, view),
             Msg3::Shut => b.open = None,
             Msg3::Read(turn, result) => {
-                if turn == b.turn && let Some(open) = b.open.as_mut() {
+                if turn == b.turn
+                    && let Some(open) = b.open.as_mut()
+                {
                     open.2 = Some(result);
                 }
             }
@@ -624,8 +626,8 @@ impl App {
                 .style(crate::kit::muted)
                 .into(),
             Some(Err(why)) => {
-                let mut said = column![text(why.clone()).size(13).style(crate::kit::danger_text)]
-                    .spacing(8);
+                let mut said =
+                    column![text(why.clone()).size(13).style(crate::kit::danger_text)].spacing(8);
                 if term_config::diagnose::diagnose(why).is_some() {
                     said = said.push(chip(
                         crate::i18n::tr("Why?").into(),
@@ -680,7 +682,9 @@ impl App {
             }
         };
         let body = match &b.open {
-            Some((item, view, read)) => self.browser_detail(b.kind, item, *view, read.as_ref(), room),
+            Some((item, view, read)) => {
+                self.browser_detail(b.kind, item, *view, read.as_ref(), room)
+            }
             None => body,
         };
         all = all.push(body);
@@ -831,7 +835,10 @@ impl App {
                 ("Name", item.name.clone()),
                 ("Namespace", item.space.clone()),
                 ("State", item.state.clone()),
-                ("Health", item.health().map(tr).unwrap_or_default().to_string()),
+                (
+                    "Health",
+                    item.health().map(tr).unwrap_or_default().to_string(),
+                ),
                 (if kube { "Ready" } else { "Image" }, item.detail.clone()),
                 (if kube { "Restarts" } else { "Status" }, item.note.clone()),
                 (if kube { "Age" } else { "Ports" }, item.extra.clone()),
@@ -849,15 +856,15 @@ impl App {
             }
             list.into()
         } else {
-            let (said, style): (String, fn(&iced::Theme) -> iced::widget::text::Style) =
-                match read {
-                    None => (tr("Looking...").to_string(), crate::kit::muted),
-                    Some(Ok(t)) if t.trim().is_empty() => {
-                        (tr("Nothing here").to_string(), crate::kit::muted)
-                    }
-                    Some(Ok(t)) => (t.clone(), text::default),
-                    Some(Err(why)) => (why.clone(), crate::kit::danger_text),
-                };
+            let (said, style): (String, fn(&iced::Theme) -> iced::widget::text::Style) = match read
+            {
+                None => (tr("Looking...").to_string(), crate::kit::muted),
+                Some(Ok(t)) if t.trim().is_empty() => {
+                    (tr("Nothing here").to_string(), crate::kit::muted)
+                }
+                Some(Ok(t)) => (t.clone(), text::default),
+                Some(Err(why)) => (why.clone(), crate::kit::danger_text),
+            };
             container(
                 crate::tokens::vscroll(text(said).size(12).font(self.font).style(style))
                     .height(Length::Shrink),

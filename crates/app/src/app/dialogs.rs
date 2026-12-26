@@ -2,6 +2,7 @@
 
 use super::*;
 use iced::widget::column;
+use term_config::Density;
 
 /// A box just under the top of the window that takes its own presses.
 pub(super) fn top_box<'a>(content: impl Into<Element<'a, Msg>>, width: f32) -> Element<'a, Msg> {
@@ -158,9 +159,9 @@ pub(super) fn rename_bar(r: &Rename) -> Element<'_, Msg> {
 }
 
 /// How many palette lines fit in a window this tall.
-pub(super) fn palette_rows(window: Size, compact: bool) -> usize {
-    let row = if compact { 26.0 } else { 32.0 };
-    let most = if compact { 16 } else { 12 };
+pub(super) fn palette_rows(window: Size, density: Density) -> usize {
+    let row = density.pick(26.0, 32.0, 40.0);
+    let most = density.pick(16, 12, 10);
     (((window.height - TAB_BAR - 148.0) / row).max(0.0) as usize).clamp(4, most)
 }
 
@@ -183,11 +184,11 @@ fn beside<'a>(p: &'a CommandPalette, item: &'a palette::Item) -> &'a str {
     }
 }
 
-pub(super) fn palette_view(p: &CommandPalette, window: Size, compact: bool) -> Element<'_, Msg> {
+pub(super) fn palette_view(p: &CommandPalette, window: Size, density: Density) -> Element<'_, Msg> {
     let shown = palette::filter(&p.items, &p.query);
     let mut list = Column::new().spacing(1);
     // The list moves along with the highlight.
-    let rows = palette_rows(window, compact);
+    let rows = palette_rows(window, density);
     let first = (p.selected + 1).saturating_sub(rows);
     for (row_index, i) in shown.iter().enumerate().skip(first).take(rows) {
         let item = &p.items[*i];
@@ -202,7 +203,7 @@ pub(super) fn palette_view(p: &CommandPalette, window: Size, compact: bool) -> E
                 .align_y(iced::Center),
             )
             .width(Fill)
-            .padding([if compact { 3 } else { 6 }, 10])
+            .padding([density.pick(3, 6, 10), 10])
             .style(move |t: &Theme, status| {
                 let text_color = t.palette().text;
                 button::Style {

@@ -635,7 +635,7 @@ fn action<'a>(i: Icon, label: &'static str, words: bool, fg: Color, msg: Msg) ->
 const TWO_SIDES: f32 = 760.0;
 
 /// This computer's side: its path and its files, each with a button that sends it.
-fn local_side<'a>(local: &'a Local, fg: Color, compact: bool) -> Element<'a, Msg> {
+fn local_side<'a>(local: &'a Local, fg: Color, density: term_config::Density) -> Element<'a, Msg> {
     let shown = local.path.to_string_lossy().replace('\\', "/");
     let path = row![
         small_button(Icon::ArrowUp, fg, Msg::LocalUp),
@@ -679,7 +679,7 @@ fn local_side<'a>(local: &'a Local, fg: Color, compact: bool) -> Element<'a, Msg
         .align_y(iced::Center);
         let mut open = button(label)
             .width(Fill)
-            .padding([if compact { 2 } else { 6 }, 8])
+            .padding([density.pick(2, 6, 10), 8])
             .style(row_style(fg));
         if e.is_dir {
             open = open.on_press(Msg::LocalOpen(e.name.clone()));
@@ -783,7 +783,7 @@ pub fn view<'a>(
     fg: Color,
     chrome: Color,
     (width, height): (f32, f32),
-    compact: bool,
+    density: term_config::Density,
 ) -> Element<'a, Msg> {
     let two = panel.show_local && width >= TWO_SIDES;
     let room = width;
@@ -903,7 +903,7 @@ pub fn view<'a>(
                 .align_y(iced::Center);
                 let open = button(label)
                     .width(Fill)
-                    .padding([if compact { 2 } else { 6 }, 8])
+                    .padding([density.pick(2, 6, 10), 8])
                     .style(row_style(fg))
                     .on_press(if e.is_dir {
                         Msg::Open(name.clone())
@@ -1037,7 +1037,7 @@ pub fn view<'a>(
     let server = column![path, body].spacing(8).width(Fill).height(Fill);
     let sides: Element<'a, Msg> = if two {
         row![
-            container(local_side(&panel.local, fg, compact)).width(Fill),
+            container(local_side(&panel.local, fg, density)).width(Fill),
             crate::kit::vline(),
             server,
         ]

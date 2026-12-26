@@ -133,6 +133,8 @@ fn strip_lead() -> f32 {
 /// How far one key press moves a divider, as a share of its split.
 const RESIZE_STEP: f32 = 0.04;
 const SIDEBAR_W: f32 = 270.0;
+/// The list kept open with icons only.
+const RAIL_W: f32 = 52.0;
 const UI_FONT: Font = Font::with_name("Source Sans 3");
 
 /// The program icon for the window and the task bar. A broken picture only means no icon.
@@ -553,6 +555,9 @@ enum Msg {
     PickerSubmit,
     PickerMove(i32),
     SidebarToggle,
+    /// Between the whole list and its icons.
+    SidebarIcons,
+    BrowseContainers,
     SidebarHover(bool),
     /// A key press while a shortcut is being recorded on the Hotkeys page.
     HotkeyKey(keyboard::Key, keyboard::Modifiers),
@@ -1749,7 +1754,20 @@ impl App {
     }
 
     fn dock(&self) -> f32 {
-        if self.sidebar_pinned { SIDEBAR_W } else { 0.0 }
+        if self.sidebar_pinned {
+            self.sidebar_width()
+        } else {
+            0.0
+        }
+    }
+
+    /// Icons only when the list is kept open that way; over the terminal it is always whole.
+    fn rail(&self) -> bool {
+        self.sidebar_pinned && self.settings.config.window.server_icons && !self.sidebar_keys
+    }
+
+    fn sidebar_width(&self) -> f32 {
+        if self.rail() { RAIL_W } else { SIDEBAR_W }
     }
 
     fn grid_hint(&self) -> (u16, u16) {
