@@ -3,6 +3,8 @@
 //! (with `TESSARUM_PGO=1`, a faster one, guided by a profile of a training run);
 //! `cargo xtask throughput` measures how fast the terminal it runs in takes big output;
 //! `cargo xtask install-mac` pulls the latest source, builds, and replaces /Applications/Tessarum.app.
+//! `cargo xtask install-mac-dev` builds what is checked out and installs it beside that one, as
+//! "Tessarum Dev.app" with a settings folder of its own.
 
 mod deb;
 mod frame;
@@ -30,6 +32,7 @@ fn main() {
     {
         ["mac"] => mac(),
         ["install-mac"] => install_mac(),
+        ["install-mac-dev"] => install_mac_dev(),
         ["deb"] => deb::command(),
         ["gui-check", app, out] => gui_check::command(app, out),
         ["packages", version] => packages::command(version),
@@ -39,7 +42,7 @@ fn main() {
         ["release-manifest", dir, tag] => root()
             .and_then(|r| version(&r))
             .and_then(|v| release::manifest(dir, tag, &v)),
-        _ => Err("usage: cargo xtask mac | install-mac | deb | packages <version> | frame <in> <out> | gui-check <program> <folder> | throughput | update-key <file> | release-manifest <dir> <tag>".into()),
+        _ => Err("usage: cargo xtask mac | install-mac | install-mac-dev | deb | packages <version> | frame <in> <out> | gui-check <program> <folder> | throughput | update-key <file> | release-manifest <dir> <tag>".into()),
     };
     if let Err(e) = result {
         eprintln!("error: {e}");
@@ -83,26 +86,54 @@ fn version(root: &Path) -> Result<String> {
 }
 
 #[cfg(unix)]
-fn plist(version: &str) -> String {
+fn plist(version: &str, flavor: &Flavor) -> String {
+    let Flavor { name, id, exe, .. } = flavor;
+    // The dev app keeps its settings apart, so trying it out cannot spoil the everyday ones.
+    let environment = flavor.home.as_ref().map_or_else(String::new, |home| {
+        let home = home.to_string_lossy();
+        let home = home.replace('&', "&amp;").replace('<', "&lt;");
+        format!(
+            "  <key>LSEnvironment</key><dict><key>TESSARUM_HOME</key><string>{home}</string></dict>\n"
+        )
+    });
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Tessarum</string>
-  <key>CFBundleIdentifier</key><string>io.github.tessarum.app</string>
-  <key>CFBundleExecutable</key><string>tessarum</string>
+  <key>CFBundleName</key><string>{name}</string>
+  <key>CFBundleIdentifier</key><string>{id}</string>
+  <key>CFBundleExecutable</key><string>{exe}</string>
   <key>CFBundleIconFile</key><string>Tessarum</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>{version}</string>
   <key>CFBundleVersion</key><string>{version}</string>
-</dict>
+{environment}</dict>
 </plist>
 "#
     )
 }
+
+/// What one installed copy of the app is told apart by.
+#[cfg(unix)]
+struct Flavor {
+    name: &'static str,
+    id: &'static str,
+    /// Its own name, so that replacing one copy does not stop the other.
+    exe: &'static str,
+    /// The settings folder, when it is not the usual one.
+    home: Option<PathBuf>,
+}
+
+#[cfg(unix)]
+const RELEASE: Flavor = Flavor {
+    name: "Tessarum",
+    id: "io.github.tessarum.app",
+    exe: "tessarum",
+    home: None,
+};
 
 #[cfg(not(unix))]
 fn mac() -> Result<()> {
@@ -112,6 +143,13 @@ fn mac() -> Result<()> {
 /// Tessarum.app and its disk image, built on a Mac.
 #[cfg(unix)]
 fn mac() -> Result<()> {
+    let app = bundle(&RELEASE)?;
+    disk_image(&app)
+}
+
+/// Builds the app and puts it into `dist/<name>.app`, signed.
+#[cfg(unix)]
+fn bundle(flavor: &Flavor) -> Result<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     if !cfg!(target_os = "macos") {
         return Err("Run this on a Mac.".into());
@@ -149,11 +187,11 @@ fn mac() -> Result<()> {
         target
     };
 
-    let app = root.join("dist/Tessarum.app");
+    let app = root.join(format!("dist/{}.app", flavor.name));
     let _ = fs::remove_dir_all(&app);
     fs::create_dir_all(app.join("Contents/MacOS"))?;
     fs::create_dir_all(app.join("Contents/Resources"))?;
-    let exe = app.join("Contents/MacOS/tessarum");
+    let exe = app.join("Contents/MacOS").join(flavor.exe);
     let built = match &triple {
         Some(triple) => target.join(triple),
         None => target,
@@ -203,7 +241,7 @@ fn mac() -> Result<()> {
     } else {
         println!("No packaging/macos/icon/icon-1024.png yet: building without an icon.");
     }
-    fs::write(app.join("Contents/Info.plist"), plist(&version))?;
+    fs::write(app.join("Contents/Info.plist"), plist(&version, flavor))?;
     // Apple Silicon runs only signed code; an ad-hoc signature is enough for your own Mac.
     // With a Developer ID in TESSARUM_SIGN_IDENTITY it is signed the way Apple notarizes.
     let identity = std::env::var("TESSARUM_SIGN_IDENTITY")
@@ -226,7 +264,17 @@ fn mac() -> Result<()> {
         None => vec!["--force", "--deep", "--sign", "-", &app_path],
     };
     run(&root, "codesign", &sign)?;
+    Ok(app)
+}
 
+/// The .dmg of a built app.
+#[cfg(unix)]
+fn disk_image(app: &Path) -> Result<()> {
+    let root = root()?;
+    let version = version(&root)?;
+    let triple = std::env::var("TESSARUM_TARGET")
+        .ok()
+        .filter(|t| !t.is_empty());
     let wanted = triple.as_deref().and_then(|t| t.split('-').next());
     let arch = if wanted.unwrap_or(std::env::consts::ARCH) == "aarch64" {
         "arm64"
@@ -286,5 +334,42 @@ fn install_mac() -> Result<()> {
 
 #[cfg(not(unix))]
 fn install_mac() -> Result<()> {
+    Err("Run this on a Mac.".into())
+}
+
+/// Builds what is checked out and installs it as "Tessarum Dev", beside the usual app. Nothing is
+/// pulled: the branch may exist only on this Mac.
+#[cfg(unix)]
+fn install_mac_dev() -> Result<()> {
+    let root = root()?;
+    let support = PathBuf::from(std::env::var_os("HOME").ok_or("HOME is not set")?)
+        .join("Library/Application Support");
+    let home = support.join("tessarum-dev");
+    let flavor = Flavor {
+        name: "Tessarum Dev",
+        id: "io.github.tessarum.app.dev",
+        exe: "tessarum-dev",
+        home: Some(home.clone()),
+    };
+    let app = bundle(&flavor)?;
+    // The first time, start from a copy of the everyday settings; later ones are its own.
+    let usual = support.join("tessarum");
+    if !home.exists() && usual.exists() {
+        run(
+            &root,
+            "cp",
+            &["-Rp", &usual.to_string_lossy(), &home.to_string_lossy()],
+        )?;
+    }
+    let _ = Command::new("pkill").args(["-x", flavor.exe]).output();
+    let installed = format!("/Applications/{}.app", flavor.name);
+    let _ = fs::remove_dir_all(&installed);
+    run(&root, "cp", &["-R", &app.to_string_lossy(), &installed])?;
+    println!("Installed {installed}, settings in {}", home.display());
+    run(&root, "open", &["-n", &installed])
+}
+
+#[cfg(not(unix))]
+fn install_mac_dev() -> Result<()> {
     Err("Run this on a Mac.".into())
 }
