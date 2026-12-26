@@ -19,7 +19,11 @@ impl App {
         // title and the buttons go together, or they would be seen jumping.
         let resized = matches!(msg, Msg::Resized(_) | Msg::Autosave | Msg::TitleGrip(_));
         let title = self.title.clone();
+        let front = self.workspace.active_pane();
         let mut task = self.update_inner(msg);
+        if front != self.workspace.active_pane() && self.settings.config.window.status_bar {
+            self.refresh_context();
+        }
         self.tell_focus();
         if self
             .walked
@@ -580,6 +584,9 @@ impl App {
             }
             Msg::Containers(found) => self.settings.set_containers(found),
             Msg::Browser(m) => return self.on_browser(m),
+            Msg::Insight(m) => return self.on_insight(m),
+            Msg::ContextTick => self.refresh_context(),
+            Msg::ExplainPane(pane) => self.explain_pane(pane),
             Msg::Noop => {}
             Msg::Dismiss => {
                 self.profile_menu = false;
@@ -842,6 +849,7 @@ impl App {
                         || std::mem::take(&mut self.chat.focused)
                         || self.server_agent.take().is_some()
                         || self.browser.take().is_some()
+                        || self.insight.take().is_some()
                         || self.group_run.take().is_some()
                         || self.quick_form.take().is_some()
                         || self.everywhere.take().is_some()

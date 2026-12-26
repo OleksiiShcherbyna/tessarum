@@ -147,6 +147,10 @@ impl App {
         if self.sizes_waiting() {
             subs.push(iced::time::every(sizes::SIZE_TICK).map(|_| Msg::ApplySizes));
         }
+        // A `cd` or a `git switch` sends no word of its own: look now and then.
+        if self.settings.config.window.status_bar {
+            subs.push(iced::time::every(Duration::from_secs(3)).map(|_| Msg::ContextTick));
+        }
         // A running file transfer moves its bar and speed by itself.
         if !self.transfers.is_empty() || self.sftp.values().any(|p| p.transfer.is_some()) {
             subs.push(iced::time::every(Duration::from_millis(400)).map(|_| Msg::Tick));

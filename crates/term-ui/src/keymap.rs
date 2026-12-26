@@ -108,6 +108,10 @@ pub enum Command {
     SyncGet,
     /// The window of containers and pods.
     Browse,
+    /// Say what the last error on the screen means.
+    Explain,
+    /// The report about this copy, with nothing private in it.
+    Report,
     /// Look again for running containers and pods.
     Containers,
 }
@@ -329,6 +333,8 @@ impl Command {
             Command::SyncGet => "Sync: get settings from the folder",
             Command::Containers => "Find containers and pods",
             Command::Browse => "Containers and pods: Docker, Kubernetes",
+            Command::Explain => "Explain the last error",
+            Command::Report => "Diagnostics report",
             Command::NewWindow => "New window",
         }
     }
@@ -390,6 +396,8 @@ impl Command {
             ("sync.send", Command::SyncSend),
             ("sync.get", Command::SyncGet),
             ("containers.browse", Command::Browse),
+            ("diagnose", Command::Explain),
+            ("report", Command::Report),
             ("containers", Command::Containers),
             ("window.new", Command::NewWindow),
         ];

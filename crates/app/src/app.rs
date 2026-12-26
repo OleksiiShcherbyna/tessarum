@@ -476,6 +476,10 @@ enum Msg {
     ServerAgentOpen(PaneId),
     ServerAgent(server_agent::Msg2),
     Browser(containers_panel::Msg3),
+    Insight(insight::Msg4),
+    /// The pane in front may have moved to another folder or branch.
+    ContextTick,
+    ExplainPane(PaneId),
     ServerChecked(PaneId, Result<String, String>),
     /// The readings of the servers of a tab, to be compared; shown with that pane.
     ServersCompared(PaneId, Result<String, String>),
@@ -1244,6 +1248,9 @@ struct App {
     server_agent: Option<server_agent::Run>,
     /// The window of containers and pods.
     browser: Option<containers_panel::Browser>,
+    insight: Option<insight::Insight>,
+    /// Where the pane in front is, for the status bar.
+    context: context::Context,
     group_run: Option<group_run::GroupRun>,
     /// Counts the runs, so that an answer to a closed box is not taken by the next one.
     group_ticket: u64,
@@ -1497,6 +1504,8 @@ impl App {
             quick_form: None,
             server_agent: None,
             browser: None,
+            insight: None,
+            context: context::Context::default(),
             group_run: None,
             group_ticket: 0,
             away: false,
@@ -2725,6 +2734,7 @@ impl App {
             || self.quick_form.is_some()
             || self.server_agent.is_some()
             || self.browser.is_some()
+            || self.insight.is_some()
             || self.group_run.is_some()
             || self.everywhere.is_some()
             || self.library.is_some()
@@ -4107,6 +4117,8 @@ impl App {
             Command::Record => self.toggle_recording(pane),
             Command::Containers => return find_containers(),
             Command::Browse => return self.open_browser(),
+            Command::Explain => self.explain_screen(),
+            Command::Report => self.open_report(),
             Command::NewWindow => {
                 let cwd = self.active_cwd();
                 open_window(None, cwd.as_deref());
@@ -4567,6 +4579,10 @@ mod find_all;
 
 #[path = "containers_panel.rs"]
 mod containers_panel;
+#[path = "context.rs"]
+mod context;
+#[path = "insight.rs"]
+mod insight;
 
 #[path = "server_agent.rs"]
 mod server_agent;

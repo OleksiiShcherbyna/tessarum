@@ -56,6 +56,7 @@ pub(super) enum Msg3 {
     Confirm,
     Keep,
     Done(u64, Result<String, String>),
+    Explain(String),
 }
 
 /// How the programs are reached: found here once, or the connection.
@@ -273,6 +274,12 @@ impl App {
                 }
             }
             Msg3::Keep => b.ask = None,
+            Msg3::Explain(why) => {
+                if let Some(d) = term_config::diagnose::diagnose(&why) {
+                    self.browser = None;
+                    self.insight = Some(insight::Insight::Why(d));
+                }
+            }
             Msg3::Confirm => {
                 if let Some((action, item)) = b.ask.take() {
                     return self.browser_do(action, item);
@@ -469,10 +476,18 @@ impl App {
                 .size(13)
                 .style(crate::kit::muted)
                 .into(),
-            Some(Err(why)) => text(why.clone())
-                .size(13)
-                .style(crate::kit::danger_text)
-                .into(),
+            Some(Err(why)) => {
+                let mut said = column![text(why.clone()).size(13).style(crate::kit::danger_text)]
+                    .spacing(8);
+                if term_config::diagnose::diagnose(why).is_some() {
+                    said = said.push(chip(
+                        crate::i18n::tr("Why?").into(),
+                        false,
+                        Msg3::Explain(why.clone()),
+                    ));
+                }
+                said.into()
+            }
             Some(Ok(rows)) => {
                 let needle = b.filter.to_lowercase();
                 let mut list = Column::new()

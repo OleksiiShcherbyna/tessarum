@@ -276,6 +276,9 @@ impl App {
         if let Some(b) = &self.browser {
             layers.push(self.browser_box(b));
         }
+        if let Some(open) = &self.insight {
+            layers.push(self.insight_box(open));
+        }
         if let Some(run) = &self.server_agent {
             layers.push(self.server_agent_box(run));
         }
@@ -712,12 +715,21 @@ impl App {
                         r.disk
                     );
                 }
+                let place = self.context.line();
+                if !place.is_empty() {
+                    left = format!("{left}   {place}");
+                }
+                if self.is_production(self.workspace.active_pane().unwrap_or_default()) {
+                    left = format!("PRODUCTION   {left}");
+                }
                 (left, right)
             }
             None => (String::new(), String::new()),
         };
         let bar = row![
-            text(left).size(12).color(soft).width(Fill),
+            container(text(left).size(12).color(soft).wrapping(text::Wrapping::None))
+                .width(Fill)
+                .clip(true),
             text(right).size(12).color(soft),
         ]
         .spacing(12);

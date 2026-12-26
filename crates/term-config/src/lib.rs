@@ -8,6 +8,7 @@ mod agents;
 pub mod browse;
 mod config;
 pub mod containers;
+pub mod diagnose;
 mod error;
 mod import;
 mod import_ansible;

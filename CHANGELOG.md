@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Explain the last error** (command palette, or **Why?** on a closed connection): what a known SSH, DNS, Docker, Kubernetes or port error means, its likely causes, and commands that only look. Nothing is run for you.
+- The status bar says where the pane in front is: the folder, the Git branch, the Kubernetes context and namespace and the Docker context of this computer, and PRODUCTION for such a server.
+- **Diagnostics report** (command palette): version, system and what is switched on, with no names, addresses or secrets; shown to you before you copy or save it.
 - Three more looks, picked as colour schemes: **graphite**, **cloud** (light) and **slate**.
 - In the light look, red, yellow and green words and marks are now dark enough to read.
 - The chosen tab has a line in the accent colour. Production servers say PROD in the server list.

@@ -392,6 +392,16 @@ impl App {
                 )
             });
         }
+        if p.ended && self.explainable(id) {
+            r = r.push(crate::kit::hint(
+                button(word("Why?"))
+                    .padding([3, 8])
+                    .style(flat(fg))
+                    .on_press(Msg::ExplainPane(id)),
+                "Why?",
+                Some("What the error means and how to make sure"),
+            ));
+        }
         if p.ended {
             r = r.push(crate::kit::hint(
                 button(
