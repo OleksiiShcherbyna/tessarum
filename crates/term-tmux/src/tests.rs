@@ -345,6 +345,25 @@ fn without_tmux_screen_still_keeps_the_session() {
     first.type_line("echo kept-$((3+3))");
     first.wait("kept-6");
     drop(first);
+    // The hangup takes screen a moment on a busy machine: coming back before it has let go
+    // of the old terminal draws nothing.
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        let listed = std::process::Command::new("/usr/bin/screen")
+            .env("HOME", home.path())
+            .arg("-ls")
+            .output()
+            .expect("screen");
+        let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
+        if listed
+            .lines()
+            .any(|l| l.contains(&name) && l.contains("(Detached)"))
+        {
+            break;
+        }
+        assert!(Instant::now() < end, "never detached: {listed}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
     let again = Window::open(&line, home.path(), "/bin/zsh", "/usr/bin:/bin");
     again.wait("kept-6");
     let _ = std::process::Command::new("/usr/bin/screen")
