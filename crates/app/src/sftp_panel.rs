@@ -230,6 +230,12 @@ impl Panel {
 /// The card that drops down over the top of the pane while a transfer runs, and after it for a
 /// moment: what is moving, how far it is, and a thin bar: soft green, red when it failed.
 pub fn toast<'a, M: 'a>(card: &Card<'a>, fg: Color) -> Element<'a, M> {
+    // The card is drawn over the pane, so its colours go by the pane's text.
+    let look = if crate::tokens::luminance(fg) < 0.5 {
+        crate::tokens::DAYLIGHT
+    } else {
+        crate::tokens::MIDNIGHT
+    };
     let (label, detail, shown, fraction, colour) = match card {
         Card::Running(t) => {
             let pct = percent(&t.progress);
@@ -254,7 +260,7 @@ pub fn toast<'a, M: 'a>(card: &Card<'a>, fg: Color) -> Element<'a, M> {
                 detail,
                 format!("{pct}%"),
                 pct as f32,
-                crate::tokens::SOFT_GREEN,
+                look.success,
             )
         }
         Card::Ended(o) if o.ok => (
@@ -262,14 +268,14 @@ pub fn toast<'a, M: 'a>(card: &Card<'a>, fg: Color) -> Element<'a, M> {
             String::new(),
             crate::i18n::tr("Done").to_string(),
             100.0,
-            crate::tokens::SOFT_GREEN,
+            look.success,
         ),
         Card::Ended(o) => (
             o.label.clone(),
             o.text.clone(),
             crate::i18n::tr("Failed").to_string(),
             100.0,
-            crate::tokens::DANGER,
+            look.danger,
         ),
     };
     let mut col = Column::new().spacing(8).push(
@@ -501,7 +507,7 @@ pub fn view<'a>(
             .into(),
         Status::Failed(why) => text(crate::i18n::trf("Cannot open files: {}", &[why]))
             .size(13)
-            .color(crate::tokens::DANGER)
+            .style(crate::kit::danger_text)
             .into(),
         Status::Ready => {
             let needle = panel.filter.to_lowercase();

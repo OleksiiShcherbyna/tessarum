@@ -103,13 +103,95 @@ pub const DAYLIGHT: Tokens = Tokens {
     focus_ring: hex(0x2a64d0),
 };
 
-/// A soft pastel green for progress and success: gentle on both dark and light looks.
-pub const SOFT_GREEN: Color = hex(0x8fd5a6);
+/// Deep graphite with a restrained cool accent.
+pub const GRAPHITE: Tokens = Tokens {
+    surface_0: hex(0x17181b),
+    surface_1: hex(0x1d1f23),
+    surface_2: hex(0x24262b),
+    surface_3: hex(0x2c2f35),
+    surface_4: hex(0x363a41),
+    border_subtle: hexa(0xffffff, 0.06),
+    border_default: hex(0x33363d),
+    border_strong: hex(0x494e57),
+    text_primary: hex(0xe4e6ea),
+    text_secondary: hex(0xabb0ba),
+    text_muted: hex(0x8b919c),
+    text_disabled: hex(0x5c616b),
+    text_on_accent: hex(0x10141a),
+    accent: hex(0x7aa7d9),
+    accent_hover: hex(0x93bae5),
+    accent_pressed: hex(0x5e8cbf),
+    accent_subtle: hexa(0x7aa7d9, 0.16),
+    success: hex(0x4cbb86),
+    warning: hex(0xdfab48),
+    danger: hex(0xee6a74),
+    info: hex(0x5ab2d4),
+    selection: hexa(0x7aa7d9, 0.3),
+    focus_ring: hex(0x93bae5),
+};
 
-/// Status colours that read on any background: confirmations, cautions and failures.
-pub const OK: Color = MIDNIGHT.success;
-pub const WARNING: Color = MIDNIGHT.warning;
-pub const DANGER: Color = MIDNIGHT.danger;
+/// Warm off-white with a muted olive accent.
+pub const CLOUD: Tokens = Tokens {
+    surface_0: hex(0xfaf8f4),
+    surface_1: hex(0xf2efe8),
+    surface_2: hex(0xffffff),
+    surface_3: hex(0xebe7de),
+    surface_4: hex(0xdfdacf),
+    border_subtle: hexa(0x000000, 0.06),
+    border_default: hex(0xded9cd),
+    border_strong: hex(0xbcb5a5),
+    text_primary: hex(0x26241f),
+    text_secondary: hex(0x524e45),
+    text_muted: hex(0x666157),
+    text_disabled: hex(0x9e988b),
+    text_on_accent: hex(0xffffff),
+    accent: hex(0x52682a),
+    accent_hover: hex(0x627b33),
+    accent_pressed: hex(0x40521f),
+    accent_subtle: hexa(0x52682a, 0.12),
+    success: hex(0x17754b),
+    warning: hex(0x835a00),
+    danger: hex(0xbb2f40),
+    info: hex(0x176b8c),
+    selection: hexa(0x52682a, 0.22),
+    focus_ring: hex(0x52682a),
+};
+
+/// Slate with a muted teal accent, for operations work.
+pub const SLATE: Tokens = Tokens {
+    surface_0: hex(0x1b2228),
+    surface_1: hex(0x212a31),
+    surface_2: hex(0x28333b),
+    surface_3: hex(0x313d47),
+    surface_4: hex(0x3c4a55),
+    border_subtle: hexa(0xffffff, 0.06),
+    border_default: hex(0x36444f),
+    border_strong: hex(0x4d5e6b),
+    text_primary: hex(0xdfe6ea),
+    text_secondary: hex(0xa9b8c1),
+    text_muted: hex(0x8fa1ac),
+    text_disabled: hex(0x5d6d77),
+    text_on_accent: hex(0x0c1a18),
+    accent: hex(0x5fbfae),
+    accent_hover: hex(0x7bd0c1),
+    accent_pressed: hex(0x479c8d),
+    accent_subtle: hexa(0x5fbfae, 0.16),
+    success: hex(0x74c281),
+    warning: hex(0xe0b04a),
+    danger: hex(0xf2747d),
+    info: hex(0x6cb6d9),
+    selection: hexa(0x5fbfae, 0.3),
+    focus_ring: hex(0x7bd0c1),
+};
+
+/// Every look that ships with the app, by the name of its colour scheme.
+pub const BUILTIN: [(&str, Tokens); 5] = [
+    ("dark", MIDNIGHT),
+    ("light", DAYLIGHT),
+    ("graphite", GRAPHITE),
+    ("cloud", CLOUD),
+    ("slate", SLATE),
+];
 
 /// The surface and the line of everything that floats over the window, the same as the server
 /// list: darker than the terminal, inside a thin edge.
@@ -260,14 +342,14 @@ impl Tokens {
     /// The theme that goes with a terminal background: the built-in light or dark one when the
     /// background is theirs, otherwise one made from the scheme in use.
     pub fn for_background(bg: Color) -> Tokens {
+        if let Some((_, own)) = BUILTIN.iter().find(|(_, t)| t.matches(bg)) {
+            return *own;
+        }
         let builtin = if luminance(bg) > 0.5 {
             DAYLIGHT
         } else {
             MIDNIGHT
         };
-        if builtin.matches(bg) {
-            return builtin;
-        }
         let known = SCHEME.lock().ok().and_then(|s| *s);
         match known {
             Some((b, fg, accent)) if close(b, bg) => Tokens::derive(bg, fg, accent),
@@ -275,7 +357,7 @@ impl Tokens {
         }
     }
 
-    /// Whether `bg` is one of the two built-in surfaces, so the chrome may use the tokens.
+    /// Whether `bg` is this look's own surface, so the chrome may use the tokens.
     pub fn matches(&self, bg: Color) -> bool {
         close(self.surface_0, bg)
     }
@@ -326,7 +408,7 @@ mod tests {
 
     #[test]
     fn text_and_accent_pass_wcag_aa_on_every_surface_in_both_themes() {
-        for (name, t) in [("midnight", MIDNIGHT), ("daylight", DAYLIGHT)] {
+        for (name, t) in BUILTIN {
             for (sname, s) in [
                 ("surface_0", t.surface_0),
                 ("surface_1", t.surface_1),
@@ -351,7 +433,11 @@ mod tests {
                 ("info", t.info),
             ] {
                 // Small text in the light look; marks and large text in the dark one.
-                let least = if name == "daylight" { 4.5 } else { 3.0 };
+                let least = if luminance(t.surface_0) > 0.5 {
+                    4.5
+                } else {
+                    3.0
+                };
                 for s in [t.surface_0, t.surface_1, t.surface_2] {
                     let r = contrast(c, s);
                     assert!(r >= least, "{name}: {n} is {r:.2}:1");
@@ -372,9 +458,20 @@ mod tests {
         ]
         .map(luminance);
         assert!(l.windows(2).all(|w| w[0] < w[1]));
-        for t in [MIDNIGHT, DAYLIGHT] {
+        for (_, t) in BUILTIN {
             assert!(contrast(t.border_default, t.surface_0) > 1.2);
             assert!(contrast(over(t.selection, t.surface_0), t.text_primary) >= 4.5);
+        }
+    }
+
+    #[test]
+    fn every_built_in_look_has_the_colour_scheme_it_is_named_after() {
+        let schemes = term_config::builtin_schemes();
+        for (name, t) in BUILTIN {
+            let s = schemes.iter().find(|s| s.name == name).expect(name);
+            let bg = Color::from_rgb8(s.background.r, s.background.g, s.background.b);
+            assert!(t.matches(bg), "{name}");
+            assert!(Tokens::for_background(bg).accent == t.accent, "{name}");
         }
     }
 

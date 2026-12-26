@@ -291,17 +291,13 @@ pub fn view<'a>(
         .push(description)
         .push(text(crate::i18n::tr(hint)).size(12).color(muted(fg)));
     if let Some(e) = &panel.error {
-        form = form.push(text(e.as_str()).size(12).color(crate::tokens::DANGER));
+        form = form.push(text(e.as_str()).size(12).style(crate::kit::danger_text));
     }
     form = form.push(actions);
 
     let mut list = Column::new().spacing(6);
     for (i, s) in forwards.iter().enumerate() {
-        let dot = if s.error.is_none() {
-            crate::tokens::OK
-        } else {
-            crate::tokens::DANGER
-        };
+        let ok = s.error.is_none();
         let mut label = Column::new()
             .spacing(1)
             .push(text(s.forward.to_string()).size(13));
@@ -313,15 +309,19 @@ pub fn view<'a>(
             );
         }
         if let Some(e) = &s.error {
-            label = label.push(text(e.clone()).size(11).color(crate::tokens::DANGER));
+            label = label.push(text(e.clone()).size(11).style(crate::kit::danger_text));
         }
         list = list.push(
             row![
                 container(text(""))
                     .width(8)
                     .height(8)
-                    .style(move |_| container::Style {
-                        background: Some(Background::Color(dot)),
+                    .style(move |t: &Theme| container::Style {
+                        background: Some(Background::Color(if ok {
+                            kit::tk(t).success
+                        } else {
+                            kit::tk(t).danger
+                        })),
                         border: Border {
                             radius: 4.0.into(),
                             ..Border::default()

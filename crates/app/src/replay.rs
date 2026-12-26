@@ -395,7 +395,7 @@ pub fn bar<'a>(pane: u64, player: &'a Player, width: f32, fg: Color) -> Element<
         if player.missing {
             input = input.style(|theme: &Theme, status| {
                 let mut style = text_input::default(theme, status);
-                style.border.color = crate::tokens::DANGER;
+                style.border.color = crate::kit::tk(theme).danger;
                 style
             });
         }

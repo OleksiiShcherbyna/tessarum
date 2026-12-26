@@ -7,12 +7,13 @@ use iced::widget::column;
 /// a full dim bar when it is only busy, red for failure, amber for a warning.
 pub(super) fn progress_bar(report: term_core::ProgressReport, bg: Color) -> Element<'static, Msg> {
     use term_core::ProgressReport as P;
-    let accent = crate::tokens::Tokens::for_background(bg).accent;
+    let look = crate::tokens::Tokens::for_background(bg);
+    let accent = look.accent;
     let (fraction, color) = match report {
         P::Percent(p) => (f32::from(p) / 100.0, accent),
         P::Busy => (1.0, Color { a: 0.5, ..accent }),
-        P::Error(p) => (f32::from(p.max(10)) / 100.0, crate::tokens::DANGER),
-        P::Warning(p) => (f32::from(p.max(10)) / 100.0, crate::tokens::WARNING),
+        P::Error(p) => (f32::from(p.max(10)) / 100.0, look.danger),
+        P::Warning(p) => (f32::from(p.max(10)) / 100.0, look.warning),
         P::Off => (0.0, Color::TRANSPARENT),
     };
     let done = (fraction * 1000.0).round() as u16;
@@ -310,11 +311,8 @@ impl App {
             .on_exit(Msg::OverPlayer(false))
             .into();
         }
-        let (dot, state) = if p.ended {
-            (crate::tokens::DANGER, crate::i18n::tr("disconnected"))
-        } else {
-            (crate::tokens::OK, crate::i18n::tr("connected"))
-        };
+        let ended = p.ended;
+        let state = crate::i18n::tr(if ended { "disconnected" } else { "connected" });
         // In a narrow pane the buttons keep their pictures and drop the words.
         let wide = width >= CONN_WORDS_WIDTH;
         let word = move |t: &'static str| wide.then(|| text(crate::i18n::tr(t)).size(12));
@@ -335,8 +333,12 @@ impl App {
                 container(text(""))
                     .width(8)
                     .height(8)
-                    .style(move |_| container::Style {
-                        background: Some(Background::Color(dot)),
+                    .style(move |t: &Theme| container::Style {
+                        background: Some(Background::Color(if ended {
+                            crate::kit::tk(t).danger
+                        } else {
+                            crate::kit::tk(t).success
+                        })),
                         border: Border {
                             radius: 4.0.into(),
                             ..Border::default()
@@ -412,7 +414,7 @@ impl App {
                     crate::i18n::tr("PRODUCTION")
                 })
                 .size(11)
-                .color(crate::tokens::DANGER),
+                .style(crate::kit::danger_text),
             );
         }
         if p.kind == "ssh" && !p.ended && !cramped {
@@ -519,8 +521,8 @@ impl App {
             container(text(""))
                 .width(Fill)
                 .height(2)
-                .style(|_: &Theme| container::Style {
-                    background: Some(Background::Color(crate::tokens::DANGER)),
+                .style(|t: &Theme| container::Style {
+                    background: Some(Background::Color(crate::kit::tk(t).danger)),
                     ..container::Style::default()
                 })
         });
@@ -920,17 +922,16 @@ impl App {
                 floating.push(
                     pin(container(
                         row![
-                            container(text(""))
-                                .width(8)
-                                .height(8)
-                                .style(|_| container::Style {
-                                    background: Some(Background::Color(crate::tokens::DANGER)),
+                            container(text("")).width(8).height(8).style(|t: &Theme| {
+                                container::Style {
+                                    background: Some(Background::Color(crate::kit::tk(t).danger)),
                                     border: Border {
                                         radius: 4.0.into(),
                                         ..Border::default()
                                     },
                                     ..container::Style::default()
-                                }),
+                                }
+                            }),
                             text(crate::i18n::tr("Recording")).size(12),
                             button(text(crate::i18n::tr("Stop")).size(12))
                                 .padding([3, 10])
@@ -977,7 +978,7 @@ impl App {
                     row![
                         button(
                             row![
-                                icon(Icon::Bug, 11.0).color(crate::tokens::DANGER),
+                                icon(Icon::Bug, 11.0).style(crate::kit::danger_text),
                                 text(crate::i18n::trf(
                                     "Code {}: what went wrong?",
                                     &[&code.to_string()]

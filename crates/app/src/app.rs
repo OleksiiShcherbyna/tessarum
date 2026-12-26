@@ -1590,9 +1590,9 @@ impl App {
                 background: Color { a: 1.0, ..look.bg },
                 text: fg,
                 primary: crate::tokens::Tokens::for_background(look.bg).accent,
-                success: crate::tokens::OK,
-                warning: crate::tokens::WARNING,
-                danger: crate::tokens::DANGER,
+                success: crate::tokens::Tokens::for_background(look.bg).success,
+                warning: crate::tokens::Tokens::for_background(look.bg).warning,
+                danger: crate::tokens::Tokens::for_background(look.bg).danger,
             },
         )
     }

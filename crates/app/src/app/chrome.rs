@@ -367,7 +367,7 @@ impl App {
                     row![
                         icon(glyph, 13.0).style(move |t: &Theme| iced::widget::text::Style {
                             color: Some(if production {
-                                crate::tokens::DANGER
+                                crate::kit::tk(t).danger
                             } else if current {
                                 accent
                             } else {

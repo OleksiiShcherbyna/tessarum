@@ -192,7 +192,7 @@ impl App {
                     &[&names.len().to_string()],
                 ))
                 .size(12)
-                .color(crate::tokens::DANGER),
+                .style(crate::kit::danger_text),
             );
         }
         if run.running.is_some() {

@@ -59,6 +59,39 @@ pub fn builtin_schemes() -> Vec<Scheme> {
             ],
         ),
         scheme(
+            "graphite",
+            0xe4e6ea,
+            0x17181b,
+            0x7aa7d9,
+            0x2f4258,
+            [
+                0x2c2f35, 0xef6b73, 0x7fd18b, 0xe5c07b, 0x61afef, 0xc678dd, 0x56b6c2, 0xc5d0dc,
+                0x5c616b, 0xff8a92, 0x9be3a5, 0xf2d49a, 0x82c0ff, 0xd9a0ee, 0x7ad4e0, 0xf1f5f9,
+            ],
+        ),
+        scheme(
+            "cloud",
+            0x26241f,
+            0xfaf8f4,
+            0x52682a,
+            0xe0e6cd,
+            [
+                0x2b2b2b, 0xc82829, 0x4d7a0b, 0x8a6d00, 0x3b6ea5, 0x8959a8, 0x2a7f7f, 0xdadada,
+                0x6b6b6b, 0xe03c3c, 0x5f9511, 0xa17f00, 0x4a85c4, 0xa06fc0, 0x3a9a9a, 0xffffff,
+            ],
+        ),
+        scheme(
+            "slate",
+            0xdfe6ea,
+            0x1b2228,
+            0x5fbfae,
+            0x2a4d4a,
+            [
+                0x313d47, 0xef6b73, 0x7fd18b, 0xe5c07b, 0x61afef, 0xc678dd, 0x56b6c2, 0xc5d0dc,
+                0x5d6d77, 0xff8a92, 0x9be3a5, 0xf2d49a, 0x82c0ff, 0xd9a0ee, 0x7ad4e0, 0xf1f5f9,
+            ],
+        ),
+        scheme(
             "gruvbox-dark",
             0xebdbb2,
             0x282828,

@@ -1267,7 +1267,7 @@ fn quick_page<'a>(state: &'a State, config: &'a Config, fg: Color) -> Element<'a
     // Adding comes first: under a long list it would be out of sight.
     let mut categories = Column::new().spacing(8).push(add_category).push(list);
     if let Some(e) = &state.qc_cat_error {
-        categories = categories.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
+        categories = categories.push(text(e.as_str()).size(13).style(crate::kit::danger_text));
     }
     let gone = crate::quick::removed(config);
     if !gone.is_empty() {
@@ -1330,7 +1330,7 @@ fn quick_page<'a>(state: &'a State, config: &'a Config, fg: Color) -> Element<'a
         ))
         .push(buttons.wrap());
     if let Some(e) = &state.qc_error {
-        form = form.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
+        form = form.push(text(e.as_str()).size(13).style(crate::kit::danger_text));
     }
     column![
         setting(
@@ -1767,7 +1767,7 @@ pub fn view<'a>(
                 &[&problems.join("; ")],
             ))
             .size(12)
-            .color(crate::tokens::WARNING),
+            .style(crate::kit::warning_text),
         );
     }
     let content = content
@@ -1947,7 +1947,7 @@ fn profile_editor<'a>(
         ));
     }
     if let Some(e) = &form.error {
-        col = col.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
+        col = col.push(text(e.as_str()).size(13).style(crate::kit::danger_text));
     }
     let mut buttons = row![
         button(text(crate::i18n::tr("Save")).size(14))
@@ -2695,7 +2695,7 @@ fn page_highlight<'a>(state: &'a State, config: &'a Config, fg: Color) -> Elemen
         .align_y(iced::Center),
     ));
     if let Some(e) = &state.hl_error {
-        form = form.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
+        form = form.push(text(e.as_str()).size(13).style(crate::kit::danger_text));
     }
     column![
                 setting(
@@ -2754,7 +2754,7 @@ fn page_workspaces<'a>(state: &'a State, fg: Color, extras: &Extras) -> Element<
             .on_press(Msg::WsSave),
     ));
     if let Some(e) = &state.ws_error {
-        form = form.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
+        form = form.push(text(e.as_str()).size(13).style(crate::kit::danger_text));
     }
     column![
                 setting(
@@ -2991,7 +2991,7 @@ fn page_agents<'a>(
         }
     }
     if let Some(e) = &state.vault.error {
-        col = col.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
+        col = col.push(text(e.as_str()).size(13).style(crate::kit::danger_text));
     }
     col.into()
 }
@@ -3594,10 +3594,10 @@ fn page_vault<'a>(
     }
     col = col.push(container(body).padding(18).width(Fill).style(kit::card));
     if let Some(i) = &f.info {
-        col = col.push(text(i.as_str()).size(13).color(crate::tokens::OK));
+        col = col.push(text(i.as_str()).size(13).style(crate::kit::success_text));
     }
     if let Some(e) = &f.error {
-        col = col.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
+        col = col.push(text(e.as_str()).size(13).style(crate::kit::danger_text));
     }
     col.into()
 }
@@ -3623,7 +3623,7 @@ fn page_config_file<'a>(state: &'a State, fg: Color) -> Element<'a, Msg> {
             .height(editor),
     );
     if let Some(e) = &state.raw_error {
-        col = col.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
+        col = col.push(text(e.as_str()).size(13).style(crate::kit::danger_text));
     }
     let buttons = row![
         button(

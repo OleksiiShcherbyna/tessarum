@@ -39,6 +39,27 @@ pub fn muted(theme: &Theme) -> iced::widget::text::Style {
     }
 }
 
+/// Words about a failure or a danger.
+pub fn danger_text(theme: &Theme) -> iced::widget::text::Style {
+    iced::widget::text::Style {
+        color: Some(tk(theme).danger),
+    }
+}
+
+/// Words of caution.
+pub fn warning_text(theme: &Theme) -> iced::widget::text::Style {
+    iced::widget::text::Style {
+        color: Some(tk(theme).warning),
+    }
+}
+
+/// Words saying that something worked.
+pub fn success_text(theme: &Theme) -> iced::widget::text::Style {
+    iced::widget::text::Style {
+        color: Some(tk(theme).success),
+    }
+}
+
 fn fade(c: Color, a: f32) -> Color {
     Color { a, ..c }
 }

@@ -346,7 +346,7 @@ impl App {
                             "This command deletes, stops or restarts something. Read it twice.",
                         ))
                         .size(12)
-                        .color(crate::tokens::DANGER),
+                        .style(crate::kit::danger_text),
                     );
                 }
                 body = body.push(
@@ -367,7 +367,7 @@ impl App {
             }
             State::Done(say) => body = body.push(text(say.clone()).size(13)),
             State::Failed(why) => {
-                body = body.push(text(why.clone()).size(13).color(crate::tokens::DANGER));
+                body = body.push(text(why.clone()).size(13).style(crate::kit::danger_text));
             }
         }
         let asking = matches!(run.state, State::Asking);

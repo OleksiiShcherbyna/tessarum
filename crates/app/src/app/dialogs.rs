@@ -284,7 +284,7 @@ pub(super) fn unlock_dialog(u: &Unlock) -> Element<'_, Msg> {
     ]
     .spacing(12);
     if let Some(e) = &u.error {
-        col = col.push(text(e.as_str()).size(13).color(crate::tokens::DANGER));
+        col = col.push(text(e.as_str()).size(13).style(crate::kit::danger_text));
     }
     col = col.push(
         row![
