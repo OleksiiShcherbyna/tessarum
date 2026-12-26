@@ -399,12 +399,9 @@ impl App {
             }
             P::Download(name) => {
                 // Into the folder shown beside, when there is one; else into Downloads.
-                let beside = Some(panel.local.path.clone())
-                    .filter(|p| panel.show_local && p.is_dir());
-                let Some(dir) = beside
-                    .or_else(dirs::download_dir)
-                    .or_else(dirs::home_dir)
-                else {
+                let beside =
+                    Some(panel.local.path.clone()).filter(|p| panel.show_local && p.is_dir());
+                let Some(dir) = beside.or_else(dirs::download_dir).or_else(dirs::home_dir) else {
                     panel.message = Some(crate::i18n::tr("No Downloads folder found").into());
                     return Task::none();
                 };

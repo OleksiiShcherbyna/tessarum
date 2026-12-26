@@ -5,6 +5,7 @@
 //! refused when they are readable or writable by anyone else.
 
 mod agents;
+pub mod browse;
 mod config;
 pub mod containers;
 mod error;

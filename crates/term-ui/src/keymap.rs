@@ -106,6 +106,8 @@ pub enum Command {
     SyncSend,
     /// Bring the settings from the sync folder.
     SyncGet,
+    /// The window of containers and pods.
+    Browse,
     /// Look again for running containers and pods.
     Containers,
 }
@@ -326,6 +328,7 @@ impl Command {
             Command::SyncSend => "Sync: send settings to the folder",
             Command::SyncGet => "Sync: get settings from the folder",
             Command::Containers => "Find containers and pods",
+            Command::Browse => "Containers and pods: Docker, Kubernetes",
             Command::NewWindow => "New window",
         }
     }
@@ -386,6 +389,7 @@ impl Command {
             ("record", Command::Record),
             ("sync.send", Command::SyncSend),
             ("sync.get", Command::SyncGet),
+            ("containers.browse", Command::Browse),
             ("containers", Command::Containers),
             ("window.new", Command::NewWindow),
         ];

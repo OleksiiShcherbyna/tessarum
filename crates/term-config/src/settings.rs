@@ -99,6 +99,8 @@ pub struct Settings {
     shell_profiles: BTreeMap<String, Profile>,
     /// Running containers and pods (`docker: web`), by name; filled in the background.
     container_profiles: BTreeMap<String, Profile>,
+    /// Made while running for one action, such as the logs of a container: not listed.
+    session_profiles: BTreeMap<String, Profile>,
 }
 
 impl Default for Settings {
@@ -112,6 +114,7 @@ impl Default for Settings {
             agent_profiles: BTreeMap::new(),
             shell_profiles: BTreeMap::new(),
             container_profiles: BTreeMap::new(),
+            session_profiles: BTreeMap::new(),
         }
     }
 }
@@ -126,11 +129,17 @@ impl Settings {
             .or_else(|| self.agent_profiles.get(name))
             .or_else(|| self.shell_profiles.get(name))
             .or_else(|| self.container_profiles.get(name))
+            .or_else(|| self.session_profiles.get(name))
     }
 
     /// Replaces the list of running containers and pods.
     pub fn set_containers(&mut self, found: BTreeMap<String, Profile>) {
         self.container_profiles = found;
+    }
+
+    /// A profile that can be opened by name but is in no list and no file.
+    pub fn add_session_profile(&mut self, name: String, profile: Profile) {
+        self.session_profiles.insert(name, profile);
     }
 
     /// Looks for the shells installed on this machine.
@@ -312,6 +321,9 @@ pub fn load(paths: &Paths, previous: Option<&Settings>) -> Loaded {
         system_light: previous.is_some_and(|p| p.system_light),
         container_profiles: previous
             .map(|p| p.container_profiles.clone())
+            .unwrap_or_default(),
+        session_profiles: previous
+            .map(|p| p.session_profiles.clone())
             .unwrap_or_default(),
         ..Settings::default()
     };

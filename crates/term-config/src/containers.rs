@@ -18,7 +18,7 @@ const MAX: usize = 40;
 const SHELL: &str = "[ -x /bin/bash ] && exec /bin/bash || exec /bin/sh";
 
 /// A name that is safe to pass on: letters, digits and `_ . -` only.
-fn clean(name: &str) -> bool {
+pub(crate) fn clean(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 253
         && name

@@ -1038,7 +1038,7 @@ impl App {
                                 (r.w, h),
                                 self.settings.config.appearance.compact,
                             )
-                                .map(move |m| Msg::Sftp(id, m)),
+                            .map(move |m| Msg::Sftp(id, m)),
                         )
                         .width(r.w),
                     ))

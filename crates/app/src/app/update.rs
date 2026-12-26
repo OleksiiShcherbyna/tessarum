@@ -579,6 +579,7 @@ impl App {
                 }
             }
             Msg::Containers(found) => self.settings.set_containers(found),
+            Msg::Browser(m) => return self.on_browser(m),
             Msg::Noop => {}
             Msg::Dismiss => {
                 self.profile_menu = false;
@@ -712,7 +713,11 @@ impl App {
                 self.sidebar_sel = self.sidebar_keys.then_some(0);
             }
             Msg::SidebarMove(d) => {
-                let n: usize = self.sidebar_sections().iter().map(|s| s.entries.len()).sum();
+                let n: usize = self
+                    .sidebar_sections()
+                    .iter()
+                    .map(|s| s.entries.len())
+                    .sum();
                 if n > 0 {
                     let at = self.sidebar_sel.map_or(0, |i| i as i32 + d);
                     self.sidebar_sel = Some(at.rem_euclid(n as i32) as usize);
@@ -835,6 +840,7 @@ impl App {
                     let closed = self.close_keyboard_list()
                         || std::mem::take(&mut self.chat.focused)
                         || self.server_agent.take().is_some()
+                        || self.browser.take().is_some()
                         || self.group_run.take().is_some()
                         || self.quick_form.take().is_some()
                         || self.everywhere.take().is_some()

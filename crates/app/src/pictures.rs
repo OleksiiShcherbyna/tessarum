@@ -309,6 +309,20 @@ fn scenes() -> Vec<Scene> {
             panel.local = sample_local(&item);
             app.sftp.insert(pane, panel);
         }),
+        ("containers", |app, _| {
+            let rows = term_config::browse::parse(
+                term_config::browse::Kind::Docker,
+                "web\tnginx:1.27\trunning\tUp 2 hours\ndb\tpostgres:17\trunning\tUp 2 hours (healthy)\nworker\tapp:latest\texited\tExited (1) 3 minutes ago\n",
+            );
+            app.fake_browser(rows, false);
+        }),
+        ("containers-ask", |app, _| {
+            let rows = term_config::browse::parse(
+                term_config::browse::Kind::Docker,
+                "web\tnginx:1.27\trunning\tUp 2 hours\n",
+            );
+            app.fake_browser(rows, true);
+        }),
         ("sftp-conflict", |app, pane| {
             let mut panel = sftp_panel::Panel::connecting();
             panel.status = sftp_panel::Status::Ready;
