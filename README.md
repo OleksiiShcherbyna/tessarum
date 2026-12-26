@@ -23,13 +23,15 @@
 </p>
 
 <p align="center">
-  <img src="assets/readme/window.png" width="920" alt="Tessarum: the server list, two panes side by side, and tabs that show what the AI assistants are doing">
+  <img src="assets/readme/window.png" width="920" alt="Tessarum: the server list with categories beside two panes on a production server">
 </p>
 
 <p align="center">
   <a href="#stuck-ask-right-there">AI help</a> ·
   <a href="#agents-that-tell-you-when-they-need-you">Agents</a> ·
   <a href="#your-servers">Servers</a> ·
+  <a href="#containers-and-pods">Containers</a> ·
+  <a href="#when-something-breaks">Errors</a> ·
   <a href="#find-it-run-it">Search and commands</a> ·
   <a href="#a-complete-terminal">Terminal</a> ·
   <a href="#fast">Speed</a> ·
@@ -99,7 +101,7 @@ Claude Code, Codex, Gemini CLI and others open in a tab with one click. A ring m
 <td width="50%" valign="top">
 
 **One list, one click**<br>
-Groups, jump hosts, hosts from `~/.ssh/config`, the files it includes too. A server can run a line of its own once you are in, such as `cd /var/www`.
+Your categories, favorites, jump hosts, hosts from `~/.ssh/config`, the files it includes too. A server can run a line of its own once you are in, such as `cd /var/www`.
 
 </td>
 <td width="50%" valign="top">
@@ -127,7 +129,7 @@ A marked server is red, with a red line along its pane, and a command that delet
 <td valign="top">
 
 **Files and ports**<br>
-Browse files and move them with a click. Edit a file on the server in your own editor, rename it, change its permissions. Transfers queue up and show speed and time left. Forward a port in a small window.
+This computer and the server side by side; you are asked before a file is written over. Edit a file on the server in your own editor, rename it, change its permissions. Transfers queue up and show speed and time left. Forward a port in a small window.
 
 </td>
 <td valign="top">
@@ -153,6 +155,16 @@ SSH certificates for you and for servers. A YubiKey or another FIDO2 key signs i
 </tr>
 </table>
 
+**The list your way.** Keep it open beside the terminal, fold categories, or fold the whole list into a narrow strip with a named button for each category. `Cmd+Shift+E` (`Ctrl+Shift+S`) walks it from the keyboard. Docker, Kubernetes, the chat, runbooks and settings sit under it.
+
+<p align="center">
+  <img src="assets/readme/server-list.png" width="920" alt="The server list kept open: categories, favorites, production marks, and the tools under it">
+</p>
+
+<p align="center">
+  <img src="assets/readme/server-strip.png" width="920" alt="The list folded into a strip, one category opened beside its button">
+</p>
+
 <p align="center">
   <img src="assets/readme/ports-window.png" width="460" alt="Adding a port forwarding">
 </p>
@@ -170,6 +182,31 @@ A program on the server can open its window on your screen. Turn it on in the SS
 <p align="center">
   <img src="assets/readme/files.png" width="920" alt="The file panel: edit, rename and set permissions on the server">
 </p>
+
+## Containers and pods
+
+Press **Docker** or **Kubernetes** under the server list. From a tab on a server you see that server's; otherwise this computer's.
+
+- State, image, published ports and health; for pods, readiness, restarts and age.
+- Choose the cluster and the namespace. Your kubeconfig is not changed.
+- A name opens its overview, log, events and `inspect` or YAML, with secrets blanked. Nothing is changed by looking.
+- A shell or a followed log opens in a new tab. Stop, restart and delete name their target and ask first.
+
+It uses the `docker` and `kubectl` that are already there.
+
+<p align="center">
+  <img src="assets/readme/containers.png" width="920" alt="A container looked at: state, health, image and ports">
+</p>
+
+## When something breaks
+
+**Explain the last error** (command palette, or **Why?** on a closed connection) reads the error on the screen: SSH sign-in, a changed server key, DNS, a timeout, a port taken, the Docker daemon, a cluster that refuses you, a crashing pod. You get the likely causes and commands that only look. No model is needed, and nothing is run for you.
+
+<p align="center">
+  <img src="assets/readme/explain.png" width="920" alt="What a failed sign-in means, and how to make sure">
+</p>
+
+The status bar (Settings, Window) says where you are: folder, Git branch, Kubernetes context and Docker context of this computer, and **PRODUCTION** for such a server. **Diagnostics report** collects what helps with an issue, without names, addresses or secrets, and shows all of it before you copy or save it.
 
 ## Find it, run it
 
@@ -235,6 +272,8 @@ A program on the server can open its window on your screen. Turn it on in the SS
 | Next and previous tab | `Ctrl+Tab`, `Ctrl+Shift+Tab` | `Ctrl+Tab`, `Ctrl+Shift+Tab` |
 | Previous and next prompt | `Cmd+Up`, `Cmd+Down` | `Ctrl+Shift+Up`, `Ctrl+Shift+Down` |
 | Find | `Cmd+F` | `Ctrl+Shift+F` |
+| Server list | `Cmd+Shift+E` | `Ctrl+Shift+S` |
+| Move a pane divider | `Cmd+Ctrl`+arrows | `Alt+Shift`+arrows |
 | Type in all panes | `Cmd+Shift+I` | `Ctrl+Shift+I` |
 | Move the cursor to the mouse | `Option`-click | `Alt`-click |
 
@@ -256,7 +295,7 @@ One native program written in Rust. It keeps up with floods of output:
 
 ## Make it yours
 
-42 colour schemes, light and dark that follow your system, tabs on any side, your own shortcuts. In English, Russian and Ukrainian.
+45 colour schemes, light and dark that follow your system, tabs on any side, your own shortcuts. In English, Russian and Ukrainian.
 
 <p align="center">
   <img src="assets/readme/color-schemes.png" width="820" alt="Colour schemes">
@@ -329,7 +368,7 @@ On an M4 the emulator on its own took output about 5 to 35% faster this way. In 
 ---
 
 <p align="center">
-  Tessarum is young (version 0.3), so you may meet rough edges.<br>
+  Tessarum is young, so you may meet rough edges.<br>
   <a href="https://github.com/OleksiiShcherbyna/tessarum/issues">Tell us</a> ·
   <a href="CHANGELOG.md">What changed</a> ·
   <a href="https://github.com/OleksiiShcherbyna/tessarum/releases">All downloads</a>
