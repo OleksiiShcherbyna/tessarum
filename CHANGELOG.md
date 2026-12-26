@@ -19,7 +19,6 @@
 - SFTP shows this computer beside the server, and asks before an upload writes over a name that is there.
 - Connections can be marked as favorites, kept at the top of the server list.
 - From the keyboard: open the server list (Cmd+Shift+E, or Ctrl+Shift+S) and walk it with the arrows; move the divider of a pane (Cmd+Ctrl+arrows, or Alt+Shift+arrows).
-- "Compact lists" in the settings lowers the rows of the server list, the file panel and the command palette.
 - The settings pages are aligned to the left again.
 - The grey of comments and suggestions can be read in every colour scheme, also in a see-through window.
 - In an answer of the AI, each command of a block has its own Copy and Type at prompt.
