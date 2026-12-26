@@ -1031,7 +1031,13 @@ impl App {
                 floating.push(
                     pin(iced::widget::opaque(
                         container(
-                            sftp_panel::view(panel, fg, look.chrome, (r.w, h))
+                            sftp_panel::view(
+                                panel,
+                                fg,
+                                look.chrome,
+                                (r.w, h),
+                                self.settings.config.appearance.compact,
+                            )
                                 .map(move |m| Msg::Sftp(id, m)),
                         )
                         .width(r.w),

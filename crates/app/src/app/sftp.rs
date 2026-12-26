@@ -52,7 +52,11 @@ impl App {
             return Task::none();
         };
         let transport = p.session.transport();
-        self.sftp.insert(pane, sftp_panel::Panel::connecting());
+        let mut panel = sftp_panel::Panel::connecting();
+        if let Some(home) = dirs::download_dir().or_else(dirs::home_dir) {
+            panel.local = sftp_panel::Local::read(home);
+        }
+        self.sftp.insert(pane, panel);
         Task::perform(
             async move {
                 tokio::task::spawn_blocking(move || -> Result<_, String> {
@@ -157,59 +161,84 @@ impl App {
         )
     }
 
+    /// Sends files and folders to the folder shown, asking first when a name is taken.
+    pub(super) fn sftp_send(&mut self, pane: PaneId, paths: Vec<PathBuf>) -> Task<Msg> {
+        let Some(panel) = self.sftp.get_mut(&pane) else {
+            return Task::none();
+        };
+        let taken: Vec<String> = paths
+            .iter()
+            .filter_map(|p| p.file_name().and_then(|n| n.to_str()))
+            .filter(|n| panel.entries.iter().any(|e| e.name == *n))
+            .map(str::to_string)
+            .collect();
+        if taken.is_empty() {
+            return self.sftp_send_as(pane, paths, sftp_panel::Resolution::Replace);
+        }
+        panel.conflict = Some(sftp_panel::Conflict { paths, taken });
+        Task::none()
+    }
+
+    pub(super) fn sftp_send_as(
+        &mut self,
+        pane: PaneId,
+        paths: Vec<PathBuf>,
+        how: sftp_panel::Resolution,
+    ) -> Task<Msg> {
+        let Some(panel) = self.sftp.get(&pane) else {
+            return Task::none();
+        };
+        let there: Vec<String> = panel.entries.iter().map(|e| e.name.clone()).collect();
+        let items = sftp_panel::resolved(&paths, &there, how);
+        if items.is_empty() {
+            return Task::none();
+        }
+        let remote = panel.path.clone();
+        let label = match items.as_slice() {
+            [(_, name)] => crate::i18n::trf("Uploading {}", &[name]),
+            many => crate::i18n::trf("Uploading {} items", &[&many.len().to_string()]),
+        };
+        self.sftp_job(pane, label, move |client, progress| {
+            client
+                .upload_named(&items, &remote, &progress)
+                .map(|n| {
+                    let what = match items.as_slice() {
+                        [(_, name)] => name.clone(),
+                        many => crate::i18n::trf("{} items", &[&many.len().to_string()]),
+                    };
+                    crate::i18n::trf("Uploaded {} ({})", &[&what, &term_sftp::human_size(n)])
+                })
+                .map_err(|e| e.to_string())
+        })
+    }
+
+    /// A file or folder dropped on the window goes to the panel of the focused pane.
     pub(super) fn sftp_upload(&mut self, local: PathBuf) -> Task<Msg> {
         let Some(pane) = self.workspace.active_pane() else {
             return Task::none();
         };
-        let Some(panel) = self.sftp.get(&pane) else {
-            return Task::none();
-        };
-        let Some(name) = local
-            .file_name()
-            .and_then(|n| n.to_str())
-            .map(str::to_string)
-        else {
-            return Task::none();
-        };
-        let remote = panel.remote(&name);
-        if local.is_dir() {
-            return self.sftp_job(
-                pane,
-                crate::i18n::trf("Uploading {}", &[&name]),
-                move |client, progress| {
-                    client
-                        .upload_tree(&local, &remote, &progress)
-                        .map(|n| {
-                            crate::i18n::trf(
-                                "Uploaded {} ({})",
-                                &[&name, &term_sftp::human_size(n)],
-                            )
-                        })
-                        .map_err(|e| e.to_string())
-                },
-            );
-        }
-        if !local.is_file() {
+        if !local.is_dir() && !local.is_file() {
             if let Some(p) = self.sftp.get_mut(&pane) {
                 p.message = Some(crate::i18n::trf(
                     "`{}` is neither a file nor a folder",
-                    &[&name],
+                    &[&local.display().to_string()],
                 ));
             }
             return Task::none();
         }
-        self.sftp_job(
-            pane,
-            crate::i18n::trf("Uploading {}", &[&name]),
-            move |client, progress| {
-                client
-                    .upload(&local, &remote, &progress)
-                    .map(|n| {
-                        crate::i18n::trf("Uploaded {} ({})", &[&name, &term_sftp::human_size(n)])
-                    })
-                    .map_err(|e| e.to_string())
-            },
-        )
+        // Several may be dropped at once, one message each: one question for all of them.
+        if let Some(conflict) = self.sftp.get_mut(&pane).and_then(|p| p.conflict.as_mut()) {
+            conflict.paths.push(local.clone());
+            if let Some(panel) = self.sftp.get_mut(&pane)
+                && let Some(name) = local.file_name().and_then(|n| n.to_str())
+                && panel.entries.iter().any(|e| e.name == name)
+                && let Some(conflict) = panel.conflict.as_mut()
+            {
+                conflict.taken.push(name.to_string());
+            }
+            return Task::none();
+        }
+        self.sftp_send(pane, vec![local])
     }
 
     pub(super) fn on_sftp(&mut self, pane: PaneId, m: sftp_panel::Msg) -> Task<Msg> {
@@ -274,6 +303,28 @@ impl App {
             P::ChangeCancel => panel.change = None,
             P::ChangeSubmit => return self.sftp_change(pane),
             P::DropQueue => panel.queue.clear(),
+            P::LocalToggle => panel.show_local = !panel.show_local,
+            P::LocalOpen(name) => {
+                let path = panel.local.path.join(name);
+                panel.local = sftp_panel::Local::read(path);
+            }
+            P::LocalUp => {
+                if let Some(up) = panel.local.path.parent() {
+                    panel.local = sftp_panel::Local::read(up.to_path_buf());
+                }
+            }
+            P::LocalGo(path) => panel.local = sftp_panel::Local::read(PathBuf::from(path)),
+            P::Send(name) => {
+                let path = panel.local.path.join(name);
+                return self.sftp_send(pane, vec![path]);
+            }
+            P::Resolve(how) => {
+                if let Some(conflict) = panel.conflict.take()
+                    && how != sftp_panel::Resolution::Cancel
+                {
+                    return self.sftp_send_as(pane, conflict.paths, how);
+                }
+            }
             P::NewFolderInput(t) => panel.new_folder = t,
             P::NewFolderToggle => panel.new_folder_open = !panel.new_folder_open,
             P::FilterToggle => {
@@ -347,7 +398,13 @@ impl App {
                 );
             }
             P::Download(name) => {
-                let Some(dir) = dirs::download_dir().or_else(dirs::home_dir) else {
+                // Into the folder shown beside, when there is one; else into Downloads.
+                let beside = Some(panel.local.path.clone())
+                    .filter(|p| panel.show_local && p.is_dir());
+                let Some(dir) = beside
+                    .or_else(dirs::download_dir)
+                    .or_else(dirs::home_dir)
+                else {
                     panel.message = Some(crate::i18n::tr("No Downloads folder found").into());
                     return Task::none();
                 };
@@ -406,6 +463,10 @@ impl App {
         };
         let ok = result.is_ok();
         let text = result.unwrap_or_else(|why| why);
+        // A download may have landed in the folder shown beside.
+        if !panel.local.path.as_os_str().is_empty() {
+            panel.local = sftp_panel::Local::read(panel.local.path.clone());
+        }
         panel.message = Some(text.clone());
         panel.outcome = Some(sftp_panel::Outcome {
             label,

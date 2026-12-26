@@ -841,6 +841,11 @@ impl App {
                         || self.library.take().is_some()
                         || self.pending_close.take().is_some()
                         || self.pending_paste.take().is_some()
+                        || self
+                            .workspace
+                            .active_pane()
+                            .and_then(|p| self.sftp.get_mut(&p))
+                            .is_some_and(|p| p.conflict.take().is_some())
                         || self.unlock.take().is_some()
                         || self.ai_follow.take().is_some()
                         || self.ai_detail.take().is_some()
@@ -1487,31 +1492,10 @@ impl App {
                     },
                 );
             }
-            Msg::SftpUploadPicked(pane, paths) => {
-                if paths.is_empty() {
-                    return Task::none();
-                }
-                let Some(panel) = self.sftp.get(&pane) else {
-                    return Task::none();
-                };
-                let remote = panel.path.clone();
-                let label = match paths.as_slice() {
-                    [one] => crate::i18n::trf(
-                        "Uploading {}",
-                        &[&one
-                            .file_name()
-                            .map(|n| n.to_string_lossy())
-                            .unwrap_or_default()],
-                    ),
-                    many => crate::i18n::trf("Uploading {} items", &[&many.len().to_string()]),
-                };
-                return self.sftp_job(pane, label, move |client, progress| {
-                    client
-                        .upload_paths(&paths, &remote, &progress)
-                        .map(|n| crate::i18n::trf("Uploaded ({})", &[&term_sftp::human_size(n)]))
-                        .map_err(|e| e.to_string())
-                });
+            Msg::SftpUploadPicked(pane, paths) if !paths.is_empty() => {
+                return self.sftp_send(pane, paths);
             }
+            Msg::SftpUploadPicked(..) => {}
             _ => {}
         }
         Task::none()

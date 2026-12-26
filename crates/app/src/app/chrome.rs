@@ -533,6 +533,9 @@ impl App {
                     "Edit",
                     None,
                 ));
+            } else {
+                // The place of the pencil, so that the stars make one column.
+                r = r.push(container(text("")).width(26));
             }
             r.into()
         };

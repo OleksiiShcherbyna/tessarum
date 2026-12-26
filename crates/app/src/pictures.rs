@@ -306,6 +306,17 @@ fn scenes() -> Vec<Scene> {
                 field: sftp_panel::Field::Mode,
                 value: "644".into(),
             });
+            panel.local = sample_local(&item);
+            app.sftp.insert(pane, panel);
+        }),
+        ("sftp-conflict", |app, pane| {
+            let mut panel = sftp_panel::Panel::connecting();
+            panel.status = sftp_panel::Status::Ready;
+            panel.path = "/etc/nginx".into();
+            panel.conflict = Some(sftp_panel::Conflict {
+                paths: vec!["/Users/me/nginx.conf".into()],
+                taken: vec!["nginx.conf".into()],
+            });
             app.sftp.insert(pane, panel);
         }),
         ("runbook", |app, _| {
@@ -537,4 +548,13 @@ fn pictures_for_the_readme() {
     }
     settle(&mut app);
     shoot(&app, &out.join("color-schemes"));
+}
+
+/// Files of "this computer" for the picture, so that no real folder is shown.
+fn sample_local(item: &dyn Fn(&str, bool) -> term_sftp::Entry) -> sftp_panel::Local {
+    sftp_panel::Local {
+        path: "/Users/me/site".into(),
+        entries: vec![item("dist", true), item("nginx.conf", false)],
+        error: None,
+    }
 }

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use crate::press::button;
-use iced::widget::{Column, Row, container, row, text, text_input};
+use iced::widget::{Column, Row, column, container, row, text, text_input};
 use iced::{Background, Border, Color, Element, Fill, Length, Theme};
 use term_sftp::{Entry, Progress, SftpClient, human_size};
 
@@ -51,6 +51,15 @@ pub enum Msg {
     ChangeCancel,
     /// Forget the transfers that have not started.
     DropQueue,
+    /// Show the files of this computer beside those of the server, or hide them.
+    LocalToggle,
+    LocalOpen(String),
+    LocalUp,
+    LocalGo(String),
+    /// Send a file or folder of this computer to the folder shown of the server.
+    Send(String),
+    /// What to do with names that are already on the server.
+    Resolve(Resolution),
 }
 
 /// What the box under an item changes.
@@ -65,6 +74,99 @@ pub struct Change {
     pub name: String,
     pub field: Field,
     pub value: String,
+}
+
+/// The answer to "that name is already there".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Resolution {
+    Replace,
+    KeepBoth,
+    Skip,
+    Cancel,
+}
+
+/// An upload waiting for that answer.
+pub struct Conflict {
+    pub paths: Vec<PathBuf>,
+    /// The names that are taken.
+    pub taken: Vec<String>,
+}
+
+/// The files of this computer shown beside those of the server.
+pub struct Local {
+    pub path: PathBuf,
+    pub entries: Vec<Entry>,
+    pub error: Option<String>,
+}
+
+/// Most entries of a local folder that are listed.
+const MOST_LOCAL: usize = 2000;
+
+impl Local {
+    /// Reads `path`: folders first, then by name.
+    pub fn read(path: PathBuf) -> Self {
+        let mut entries = Vec::new();
+        let error = match std::fs::read_dir(&path) {
+            Ok(found) => {
+                for item in found.flatten().take(MOST_LOCAL) {
+                    let name = item.file_name().to_string_lossy().into_owned();
+                    let Ok(kind) = item.file_type() else { continue };
+                    let meta = item.metadata().ok();
+                    entries.push(Entry {
+                        name,
+                        is_dir: kind.is_dir(),
+                        is_symlink: kind.is_symlink(),
+                        size: meta.as_ref().map_or(0, std::fs::Metadata::len),
+                        modified: None,
+                        mode: None,
+                    });
+                }
+                None
+            }
+            Err(e) => Some(e.to_string()),
+        };
+        entries.sort_by_key(|e| (!e.is_dir, e.name.to_lowercase()));
+        Self {
+            path,
+            entries,
+            error,
+        }
+    }
+}
+
+/// How the paths of an upload go to the server, given the answer and the names already there:
+/// each with the name it gets. Skipped ones are left out.
+pub fn resolved(paths: &[PathBuf], there: &[String], how: Resolution) -> Vec<(PathBuf, String)> {
+    let mut used: Vec<String> = there.to_vec();
+    let mut out = Vec::new();
+    for path in paths {
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let mut name = name.to_string();
+        if used.contains(&name) {
+            match how {
+                Resolution::Replace => {}
+                Resolution::KeepBoth => name = free_name(&name, &used),
+                Resolution::Skip | Resolution::Cancel => continue,
+            }
+        }
+        used.push(name.clone());
+        out.push((path.clone(), name));
+    }
+    out
+}
+
+/// `name (1).ext`, `name (2).ext`... the first not in `used`.
+fn free_name(name: &str, used: &[String]) -> String {
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 => (&name[..i], &name[i..]),
+        _ => (name, ""),
+    };
+    (1..)
+        .map(|n| format!("{stem} ({n}){ext}"))
+        .find(|n| !used.contains(n))
+        .unwrap_or_else(|| name.to_string())
 }
 
 /// Where the panel is in its life.
@@ -170,6 +272,10 @@ pub struct Panel {
     pub change: Option<Change>,
     /// Files open in an editor.
     pub editing: Vec<crate::sftp_edit::Edited>,
+    pub local: Local,
+    /// Show this computer's files too, where there is room.
+    pub show_local: bool,
+    pub conflict: Option<Conflict>,
 }
 
 impl Panel {
@@ -190,6 +296,13 @@ impl Panel {
             new_folder_open: false,
             change: None,
             editing: Vec::new(),
+            local: Local {
+                path: PathBuf::new(),
+                entries: Vec::new(),
+                error: None,
+            },
+            show_local: true,
+            conflict: None,
         }
     }
 
@@ -379,7 +492,7 @@ fn crumbs(path: &str) -> Vec<(String, String)> {
 }
 
 /// The path of the panel, each folder of it a button.
-fn breadcrumbs<'a>(path: &str, fg: Color) -> Element<'a, Msg> {
+fn breadcrumbs<'a>(path: &str, fg: Color, go: fn(String) -> Msg) -> Element<'a, Msg> {
     let parts = crumbs(path);
     let last = parts.len().saturating_sub(1);
     // A deep path keeps its end, which says where you are.
@@ -411,7 +524,7 @@ fn breadcrumbs<'a>(path: &str, fg: Color) -> Element<'a, Msg> {
                 },
                 ..button::Style::default()
             })
-            .on_press(Msg::Go(full)),
+            .on_press(go(full)),
         );
     }
     line.into()
@@ -518,15 +631,166 @@ fn action<'a>(i: Icon, label: &'static str, words: bool, fg: Color, msg: Msg) ->
     .into()
 }
 
+/// Narrower than this the panel shows the server only.
+const TWO_SIDES: f32 = 760.0;
+
+/// This computer's side: its path and its files, each with a button that sends it.
+fn local_side<'a>(local: &'a Local, fg: Color, compact: bool) -> Element<'a, Msg> {
+    let shown = local.path.to_string_lossy().replace('\\', "/");
+    let path = row![
+        small_button(Icon::ArrowUp, fg, Msg::LocalUp),
+        text(crate::i18n::tr("This computer"))
+            .size(12)
+            .color(muted(fg)),
+        container(breadcrumbs(&shown, fg, Msg::LocalGo))
+            .width(Fill)
+            .clip(true),
+    ]
+    .spacing(6)
+    .align_y(iced::Center);
+    let mut list = Column::new().spacing(1);
+    for e in &local.entries {
+        let kind = if e.is_dir {
+            Icon::Folder
+        } else if e.is_symlink {
+            Icon::Link
+        } else {
+            Icon::File
+        };
+        let label = row![
+            icon(kind, 14.0).color(muted(fg)).width(22),
+            container(
+                text(e.name.as_str())
+                    .size(14)
+                    .wrapping(iced::widget::text::Wrapping::None),
+            )
+            .width(Fill)
+            .clip(true),
+            text(if e.is_dir {
+                String::new()
+            } else {
+                human_size(e.size)
+            })
+            .size(12)
+            .color(muted(fg))
+            .width(70),
+        ]
+        .spacing(8)
+        .align_y(iced::Center);
+        let mut open = button(label)
+            .width(Fill)
+            .padding([if compact { 2 } else { 6 }, 8])
+            .style(row_style(fg));
+        if e.is_dir {
+            open = open.on_press(Msg::LocalOpen(e.name.clone()));
+        }
+        let mut line = Row::new().align_y(iced::Center).push(open);
+        // Links are not sent, so they get no button.
+        line = line.push(if e.is_symlink {
+            container(text("")).width(26).into()
+        } else {
+            hinted(
+                Icon::ArrowRight,
+                "Send to the server",
+                fg,
+                Msg::Send(e.name.clone()),
+            )
+        });
+        list = list.push(line);
+    }
+    if let Some(why) = &local.error {
+        list = list.push(text(why.as_str()).size(12).style(crate::kit::danger_text));
+    } else if local.entries.is_empty() {
+        list = list.push(
+            text(crate::i18n::tr("Empty folder"))
+                .size(12)
+                .color(muted(fg)),
+        );
+    }
+    column![path, crate::tokens::vscroll(list).height(Fill)]
+        .spacing(8)
+        .into()
+}
+
+fn row_style(fg: Color) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| button::Style {
+        background: matches!(status, button::Status::Hovered)
+            .then(|| Background::Color(Color { a: 0.08, ..fg })),
+        text_color: fg,
+        border: Border {
+            radius: 4.0.into(),
+            ..Border::default()
+        },
+        ..button::Style::default()
+    }
+}
+
+/// The question about names that are already on the server.
+fn conflict_box<'a>(conflict: &'a Conflict, fg: Color) -> Element<'a, Msg> {
+    let title = match conflict.taken.as_slice() {
+        [one] => crate::i18n::trf("`{}` is already on the server", &[one]),
+        many => crate::i18n::trf(
+            "{} names are already on the server",
+            &[&many.len().to_string()],
+        ),
+    };
+    let mut names = conflict.taken.iter().take(4).cloned().collect::<Vec<_>>();
+    if conflict.taken.len() > names.len() {
+        names.push("\u{2026}".to_string());
+    }
+    let choice = |label: &'static str, how: Resolution| {
+        button(text(crate::i18n::tr(label)).size(12))
+            .padding([5, 10])
+            .style(match how {
+                Resolution::Replace => crate::kit::danger,
+                Resolution::KeepBoth => crate::kit::primary,
+                _ => crate::kit::secondary,
+            })
+            .on_press(Msg::Resolve(how))
+    };
+    let mut col = Column::new().spacing(8).push(text(title).size(14));
+    if conflict.taken.len() > 1 {
+        col = col.push(text(names.join(", ")).size(12).color(muted(fg)));
+    }
+    col = col
+        .push(
+            text(crate::i18n::tr(
+                "Replace writes over what is on the server. A folder is merged and its files replaced.",
+            ))
+            .size(12)
+            .color(muted(fg)),
+        )
+        .push(
+            row![
+                choice("Cancel", Resolution::Cancel),
+                choice("Skip", Resolution::Skip),
+                choice("Replace", Resolution::Replace),
+                choice("Keep both", Resolution::KeepBoth),
+            ]
+            .spacing(8)
+            .wrap(),
+        );
+    container(col)
+        .padding(12)
+        .width(Fill)
+        .style(crate::tokens::raised)
+        .into()
+}
+
 /// Draws the panel as a dock along the bottom of the pane.
 pub fn view<'a>(
     panel: &'a Panel,
     fg: Color,
     chrome: Color,
     (width, height): (f32, f32),
+    compact: bool,
 ) -> Element<'a, Msg> {
+    let two = panel.show_local && width >= TWO_SIDES;
+    let room = width;
+    // Each side gets half.
+    let width = if two { width / 2.0 } else { width };
     // A narrow panel drops the words from its buttons, then the less needed columns.
-    let words = width >= 720.0;
+    let words = room >= 720.0;
     let (show_date, show_mode) = (width >= 520.0, width >= 640.0);
     // Narrower still, the buttons of a file go under its name, which they would leave no room.
     let under = width < 420.0;
@@ -538,13 +802,27 @@ pub fn view<'a>(
             ..iced::Font::DEFAULT
         }),
         container(text("")).width(Fill),
+    ]
+    .push((room >= TWO_SIDES).then(|| {
+        action(
+            Icon::Window,
+            if panel.show_local {
+                "Hide this computer"
+            } else {
+                "Show this computer"
+            },
+            fg,
+            Msg::LocalToggle,
+        )
+    }))
+    .extend([
         action(Icon::Refresh, "Refresh", fg, Msg::Refresh),
         action(Icon::File, "Upload files", fg, Msg::PickFiles),
         action(Icon::Folder, "Upload folder", fg, Msg::PickFolder),
         action(Icon::Filter, "Filter", fg, Msg::FilterToggle),
         action(Icon::Plus, "Create directory", fg, Msg::NewFolderToggle),
         small_button(Icon::Close, fg, Msg::Close),
-    ]
+    ])
     .spacing(6)
     .align_y(iced::Center);
     let path = row![
@@ -553,7 +831,7 @@ pub fn view<'a>(
         text(crate::i18n::tr("On the server"))
             .size(12)
             .color(muted(fg)),
-        container(breadcrumbs(&panel.path, fg))
+        container(breadcrumbs(&panel.path, fg, Msg::Go))
             .width(Fill)
             .clip(true),
     ]
@@ -625,17 +903,8 @@ pub fn view<'a>(
                 .align_y(iced::Center);
                 let open = button(label)
                     .width(Fill)
-                    .padding([6, 8])
-                    .style(move |_: &Theme, status| button::Style {
-                        background: matches!(status, button::Status::Hovered)
-                            .then(|| Background::Color(Color { a: 0.08, ..fg })),
-                        text_color: fg,
-                        border: Border {
-                            radius: 4.0.into(),
-                            ..Border::default()
-                        },
-                        ..button::Style::default()
-                    })
+                    .padding([if compact { 2 } else { 6 }, 8])
+                    .style(row_style(fg))
                     .on_press(if e.is_dir {
                         Msg::Open(name.clone())
                     } else {
@@ -762,7 +1031,23 @@ pub fn view<'a>(
             .align_y(iced::Center),
         );
     }
-    col = col.push(path).push(body).push(status_line);
+    if let Some(conflict) = &panel.conflict {
+        col = col.push(conflict_box(conflict, fg));
+    }
+    let server = column![path, body].spacing(8).width(Fill).height(Fill);
+    let sides: Element<'a, Msg> = if two {
+        row![
+            container(local_side(&panel.local, fg, compact)).width(Fill),
+            crate::kit::vline(),
+            server,
+        ]
+        .spacing(10)
+        .height(Fill)
+        .into()
+    } else {
+        server.into()
+    };
+    col = col.push(sides).push(status_line);
 
     container(col)
         .padding([10, 16])
@@ -797,6 +1082,21 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_taken_name_is_replaced_kept_beside_or_skipped() {
+        let paths = [PathBuf::from("/x/a.txt"), PathBuf::from("/x/b")];
+        let there = ["a.txt".to_string(), "a (1).txt".to_string()];
+        let names = |how| {
+            resolved(&paths, &there, how)
+                .into_iter()
+                .map(|p| p.1)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(Resolution::Replace), ["a.txt", "b"]);
+        assert_eq!(names(Resolution::KeepBoth), ["a (2).txt", "b"]);
+        assert_eq!(names(Resolution::Skip), ["b"]);
+    }
 
     #[test]
     fn the_speed_is_of_the_last_seconds() {

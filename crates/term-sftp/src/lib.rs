@@ -588,12 +588,26 @@ impl SftpClient {
         remote_dir: &str,
         progress: &Progress,
     ) -> Result<u64> {
-        let mut folders = Vec::new();
-        let mut files = Vec::new();
+        let mut named = Vec::new();
         for path in paths {
             let name = path.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
                 Error::Remote(trf("`{}` has no name", &[&path.display().to_string()]))
             })?;
+            named.push((path.clone(), name.to_string()));
+        }
+        self.upload_named(&named, remote_dir, progress)
+    }
+
+    /// As [`Self::upload_paths`], each under the name given beside it.
+    pub fn upload_named(
+        &self,
+        items: &[(PathBuf, String)],
+        remote_dir: &str,
+        progress: &Progress,
+    ) -> Result<u64> {
+        let mut folders = Vec::new();
+        let mut files = Vec::new();
+        for (path, name) in items {
             let target = join(remote_dir, safe_name(name)?);
             if path.is_dir() {
                 folders.push(target.clone());
