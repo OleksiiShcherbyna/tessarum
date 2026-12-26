@@ -23,6 +23,8 @@ pub const MIN_HEIGHT: f32 = 220.0;
 pub enum Msg {
     Open(String),
     Up,
+    /// Show this folder: a part of the path was clicked.
+    Go(String),
     Refresh,
     Download(String),
     /// A click on a file's name: ask where to save it.
@@ -360,6 +362,61 @@ fn hinted<'a>(i: Icon, label: &'static str, fg: Color, msg: Msg) -> Element<'a, 
     .into()
 }
 
+/// Each folder of a path with the path that leads to it, from the root down. A path that is not
+/// absolute stays in one piece.
+fn crumbs(path: &str) -> Vec<(String, String)> {
+    let Some(rest) = path.strip_prefix('/') else {
+        return vec![(path.to_string(), path.to_string())];
+    };
+    let mut out = vec![("/".to_string(), "/".to_string())];
+    let mut so_far = String::new();
+    for name in rest.split('/').filter(|n| !n.is_empty()) {
+        so_far.push('/');
+        so_far.push_str(name);
+        out.push((name.to_string(), so_far.clone()));
+    }
+    out
+}
+
+/// The path of the panel, each folder of it a button.
+fn breadcrumbs<'a>(path: &str, fg: Color) -> Element<'a, Msg> {
+    let parts = crumbs(path);
+    let last = parts.len().saturating_sub(1);
+    // A deep path keeps its end, which says where you are.
+    let skip = parts.len().saturating_sub(5);
+    let mut line = Row::new().align_y(iced::Center);
+    if skip > 0 {
+        line = line.push(text("\u{2026} ").size(12).color(muted(fg)));
+    }
+    for (i, (name, full)) in parts.into_iter().enumerate().skip(skip) {
+        // The root is its own slash.
+        if i > 1 {
+            line = line.push(text("/").size(12).color(muted(fg)));
+        }
+        let here = i == last;
+        line = line.push(
+            button(
+                text(name)
+                    .size(12)
+                    .wrapping(iced::widget::text::Wrapping::None),
+            )
+            .padding([2, 4])
+            .style(move |_: &Theme, status| button::Style {
+                background: matches!(status, button::Status::Hovered)
+                    .then(|| Background::Color(Color { a: 0.12, ..fg })),
+                text_color: if here { fg } else { muted(fg) },
+                border: Border {
+                    radius: 4.0.into(),
+                    ..Border::default()
+                },
+                ..button::Style::default()
+            })
+            .on_press(Msg::Go(full)),
+        );
+    }
+    line.into()
+}
+
 /// The box under an item: its new name, or its new permissions as `644`.
 fn change_box<'a>(change: &'a Change, fg: Color) -> Element<'a, Msg> {
     let title = match change.field {
@@ -374,6 +431,7 @@ fn change_box<'a>(change: &'a Change, fg: Color) -> Element<'a, Msg> {
             .on_input(Msg::ChangeInput)
             .on_submit(Msg::ChangeSubmit)
             .padding([4, 8])
+            .style(crate::kit::input)
             .width(Fill),
         small_button(Icon::Check, fg, Msg::ChangeSubmit),
         small_button(Icon::Close, fg, Msg::ChangeCancel),
@@ -491,11 +549,13 @@ pub fn view<'a>(
     .align_y(iced::Center);
     let path = row![
         small_button(Icon::ArrowUp, fg, Msg::Up),
-        text(panel.path.as_str())
+        // Whose files these are: the panel shows the far side only.
+        text(crate::i18n::tr("On the server"))
             .size(12)
-            .color(muted(fg))
+            .color(muted(fg)),
+        container(breadcrumbs(&panel.path, fg))
             .width(Fill)
-            .wrapping(iced::widget::text::Wrapping::None),
+            .clip(true),
     ]
     .spacing(6)
     .align_y(iced::Center);
@@ -682,7 +742,8 @@ pub fn view<'a>(
             text_input(crate::i18n::tr("Filter"), &panel.filter)
                 .size(13)
                 .on_input(Msg::FilterInput)
-                .padding([5, 8]),
+                .padding([5, 8])
+                .style(crate::kit::input),
         );
     }
     if panel.new_folder_open {
@@ -693,6 +754,7 @@ pub fn view<'a>(
                     .on_input(Msg::NewFolderInput)
                     .on_submit(Msg::NewFolder)
                     .padding([5, 8])
+                    .style(crate::kit::input)
                     .width(Fill),
                 small_button(Icon::Plus, fg, Msg::NewFolder),
             ]
@@ -723,6 +785,17 @@ pub fn view<'a>(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_folder_of_a_path_can_be_gone_to() {
+        let full: Vec<String> = super::crumbs("/etc/nginx")
+            .into_iter()
+            .map(|c| c.1)
+            .collect();
+        assert_eq!(full, ["/", "/etc", "/etc/nginx"]);
+        assert_eq!(super::crumbs("/").len(), 1);
+        assert_eq!(super::crumbs("."), [(".".to_string(), ".".to_string())]);
+    }
+
     use super::*;
 
     #[test]

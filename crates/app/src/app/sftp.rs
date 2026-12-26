@@ -225,6 +225,7 @@ impl App {
                 let path = panel.remote(&name);
                 return self.sftp_list(pane, path);
             }
+            P::Go(path) => return self.sftp_list(pane, path),
             P::Up => {
                 let path = term_sftp::parent(&panel.path);
                 return self.sftp_list(pane, path);
