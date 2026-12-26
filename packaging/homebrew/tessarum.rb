@@ -1,6 +1,6 @@
 cask "tessarum" do
-  version "0.5.0"
-  sha256 "4fa30e558cfc4660cb6f8b711a08eefef63b486914494accca9620b84d437d1d"
+  version "0.6.0"
+  sha256 "be925923d749fcf2564a949f1a225bcf955d8beaa73f288ab5e398b914b584cc"
 
   url "https://github.com/OleksiiShcherbyna/tessarum/releases/download/v#{version}/Tessarum-#{version}-macos-arm64.dmg"
   name "Tessarum"
