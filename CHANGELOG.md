@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Three more looks, picked as colour schemes: **graphite**, **cloud** (light) and **slate**.
+- In the light look, red, yellow and green words and marks are now dark enough to read.
+- The chosen tab has a line in the accent colour. Production servers say PROD in the server list.
+- Command palette: what you ran last is listed first, the keys it takes are written under it, and it can switch between the light and dark look.
+- Dialogs have their buttons at the right.
+- SFTP: the path says it is the server's, and each folder in it can be clicked.
+- With no saved servers, the server list offers to add or import one.
 - The grey of comments and suggestions can be read in every colour scheme, also in a see-through window.
 - In an answer of the AI, each command of a block has its own Copy and Type at prompt.
 - "Paste new lines as spaces" leaves the lines alone when a comment in one would swallow the commands after it.
