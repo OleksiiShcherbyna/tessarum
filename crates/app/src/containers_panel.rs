@@ -47,6 +47,9 @@ pub(super) struct Browser {
     pub space: Option<String>,
     /// The item looked at, what of it, and the text read.
     pub open: Option<Opened>,
+    /// The containers and the ports of the pod looked at, and the container chosen.
+    inside: (Vec<String>, Vec<u16>),
+    container: Option<String>,
     pub filter: String,
     /// The action waiting for its second press.
     pub ask: Option<(Action, Item)>,
@@ -80,6 +83,9 @@ pub(super) enum Msg3 {
     Space(Option<String>),
     Open(Item, View),
     Shut,
+    /// What the pod looked at has in it, by its namespace and name.
+    Inside(String, String, (Vec<String>, Vec<u16>)),
+    Container(String),
     Read(u64, Result<String, String>),
     Act(Action, Item),
     Confirm,
@@ -203,6 +209,8 @@ impl App {
             chosen: None,
             space: None,
             open: None,
+            inside: Default::default(),
+            container: None,
             filter: String::new(),
             ask: None,
             said: None,
@@ -225,6 +233,8 @@ impl App {
             chosen: None,
             space: None,
             open: None,
+            inside: Default::default(),
+            container: None,
             filter: String::new(),
             ask: ask.flatten(),
             said: None,
@@ -303,6 +313,11 @@ impl App {
             return Task::none();
         };
         let (turn, kind, place) = (b.turn, b.kind, b.place.clone());
+        let args = if matches!(view, View::Logs | View::Previous) {
+            browse::in_container(args, b.container.as_deref())
+        } else {
+            args
+        };
         let args = browse::in_context(kind, b.chosen.as_deref(), args);
         let runner = self.runner(&place);
         Task::perform(
@@ -314,6 +329,24 @@ impl App {
             }),
             move |r| Msg::Browser(Msg3::Read(turn, r)),
         )
+    }
+
+    /// Asks which containers and ports a pod has; nothing for anything else.
+    fn browser_inside(&mut self, item: &Item) -> Task<Msg> {
+        let Some(b) = self.browser.as_ref() else {
+            return Task::none();
+        };
+        let Some(args) = browse::inside_args(item).filter(|_| b.kind == Kind::Kubernetes) else {
+            return Task::none();
+        };
+        let (kind, place) = (b.kind, b.place.clone());
+        let args = browse::in_context(kind, b.chosen.as_deref(), args);
+        let runner = self.runner(&place);
+        let (space, name) = (item.space.clone(), item.name.clone());
+        Task::perform(blocking(move || runner?.run(kind, &args)), move |said| {
+            let inside = browse::inside(&said.unwrap_or_default());
+            Msg::Browser(Msg3::Inside(space, name, inside))
+        })
     }
 
     pub(super) fn on_browser(&mut self, m: Msg3) -> Task<Msg> {
@@ -356,7 +389,32 @@ impl App {
                 return self.browser_list();
             }
             Msg3::Space(space) => b.space = space,
-            Msg3::Open(item, view) => return self.browser_read(item, view),
+            Msg3::Open(item, view) => {
+                let new = b
+                    .open
+                    .as_ref()
+                    .is_none_or(|(o, ..)| (&o.space, &o.name) != (&item.space, &item.name));
+                if !new {
+                    return self.browser_read(item, view);
+                }
+                (b.inside, b.container) = (Default::default(), None);
+                let inside = self.browser_inside(&item);
+                return Task::batch([self.browser_read(item, view), inside]);
+            }
+            Msg3::Inside(space, name, inside) => {
+                if b.open
+                    .as_ref()
+                    .is_some_and(|(o, ..)| o.space == space && o.name == name)
+                {
+                    b.inside = inside;
+                }
+            }
+            Msg3::Container(name) => {
+                b.container = Some(name);
+                if let Some((item, view, _)) = b.open.clone() {
+                    return self.browser_read(item, view);
+                }
+            }
             Msg3::Shut => b.open = None,
             Msg3::Read(turn, result) => {
                 if turn == b.turn
@@ -443,6 +501,13 @@ impl App {
         let Some(args) = browse::action_args(b.kind, action, item) else {
             return Task::none();
         };
+        // The container chosen is of the pod looked at, not of another row.
+        let looked = b.open.as_ref().is_some_and(|(o, ..)| o.name == item.name);
+        let args = if matches!(action, Action::Shell | Action::Logs) && looked {
+            browse::in_container(args, b.container.as_deref())
+        } else {
+            args
+        };
         let args = browse::in_context(b.kind, b.chosen.as_deref(), args);
         let kind = b.kind;
         let what = format!("{}: {}", crate::i18n::tr(label(action)), item.name);
@@ -466,6 +531,11 @@ impl App {
                     return Task::none();
                 };
                 profile.after_connect = Some(browse::command_line(kind, &args));
+                // The server listens only to itself: the port is brought on from there.
+                if let Action::Forward(port) = action {
+                    let port = browse::local_port(port);
+                    profile.forwards = vec![format!("{port}:localhost:{port}")];
+                }
                 // A session kept on the server types its line only when it is first made.
                 (profile.persist, profile.tmux) = (None, None);
                 (format!("{what} @ {server}"), profile)
@@ -744,9 +814,7 @@ impl App {
             }
         };
         let body = match &b.open {
-            Some((item, view, read)) => {
-                self.browser_detail(b.kind, item, *view, read.as_ref(), room)
-            }
+            Some((item, view, read)) => self.browser_detail(b, item, *view, read.as_ref(), room),
             None => body,
         };
         all = all.push(body);
@@ -866,7 +934,7 @@ impl App {
     /// One item, looked at: what the list knows, its log, its events, its description.
     fn browser_detail<'a>(
         &self,
-        kind: Kind,
+        b: &'a Browser,
         item: &'a Item,
         view: View,
         read: Option<&'a Result<String, String>>,
@@ -874,6 +942,7 @@ impl App {
     ) -> Element<'a, Msg> {
         let tr = crate::i18n::tr;
         let send = Msg::Browser;
+        let kind = b.kind;
         let mut tabs = Row::new().spacing(4).push(
             button(text(tr("Back")).size(12))
                 .padding([3, 8])
@@ -891,9 +960,16 @@ impl App {
                 (View::Events, "Events"),
                 (View::Source, "YAML"),
             ],
-            Kind::Kubernetes | Kind::Deployments => &[
+            Kind::Deployments => &[
                 (View::Overview, "Overview"),
                 (View::Logs, "Logs"),
+                (View::Events, "Events"),
+                (View::Source, "YAML"),
+            ],
+            Kind::Kubernetes => &[
+                (View::Overview, "Overview"),
+                (View::Logs, "Logs"),
+                (View::Previous, "Previous run"),
                 (View::Events, "Events"),
                 (View::Source, "YAML"),
             ],
@@ -966,7 +1042,67 @@ impl App {
             .style(crate::kit::card)
             .into()
         };
-        column![tabs.wrap(), body].spacing(8).into()
+        let small = |label: String, on: bool, m: Msg3| {
+            button(text(label).size(12))
+                .padding([3, 8])
+                .style(if on {
+                    crate::kit::primary
+                } else {
+                    crate::kit::secondary
+                })
+                .on_press(send(m))
+        };
+        let mut all = column![tabs.wrap()].spacing(8);
+        // With several containers, the log and the shell are of the one chosen.
+        if b.inside.0.len() > 1 {
+            let chosen = b.container.as_ref().or(b.inside.0.first());
+            let mut line = Row::new()
+                .spacing(4)
+                .align_y(iced::Center)
+                .push(text(tr("Container")).size(12).style(crate::kit::muted));
+            for name in &b.inside.0 {
+                line = line.push(small(
+                    name.clone(),
+                    chosen == Some(name),
+                    Msg3::Container(name.clone()),
+                ));
+            }
+            all = all.push(line.wrap());
+        }
+        let ports = match kind {
+            Kind::Services => browse::service_ports(&item.note),
+            _ => b.inside.1.clone(),
+        };
+        let mut does = Row::new().spacing(4);
+        let shell: &[Action] = match kind {
+            Kind::Kubernetes => &[Action::Shell, Action::Logs],
+            Kind::Docker if item.running() => &[Action::Shell, Action::Logs],
+            _ => &[],
+        };
+        for action in shell {
+            let name = if *action == Action::Logs {
+                "Follow the log"
+            } else {
+                "Shell"
+            };
+            does = does.push(small(
+                tr(name).to_string(),
+                false,
+                Msg3::Act(*action, item.clone()),
+            ));
+        }
+        for port in ports.into_iter().take(6) {
+            let label = crate::i18n::trf(
+                "Forward port {}",
+                &[&format!("{port} → {}", browse::local_port(port))],
+            );
+            does = does.push(small(
+                label,
+                false,
+                Msg3::Act(Action::Forward(port), item.clone()),
+            ));
+        }
+        all.push(does.wrap()).push(body).into()
     }
 }
 
@@ -981,6 +1117,7 @@ fn label(action: Action) -> &'static str {
         Action::Delete => "Delete",
         Action::ScaleUp => "+1 replica",
         Action::ScaleDown => "−1 replica",
+        Action::Forward(_) => "Port",
     }
 }
 

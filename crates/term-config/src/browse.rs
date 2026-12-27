@@ -80,6 +80,8 @@ pub enum Action {
     ScaleUp,
     /// One replica less.
     ScaleDown,
+    /// Brings this port of a pod or a service to the computer.
+    Forward(u16),
 }
 
 impl Action {
@@ -93,7 +95,10 @@ impl Action {
 
     /// It is watched in a terminal; the rest are done and reported.
     pub fn in_terminal(self) -> bool {
-        matches!(self, Action::Shell | Action::Logs | Action::Describe)
+        matches!(
+            self,
+            Action::Shell | Action::Logs | Action::Describe | Action::Forward(_)
+        )
     }
 }
 
@@ -153,7 +158,15 @@ pub fn action_args(kind: Kind, action: Action, item: &Item) -> Option<Vec<String
         _ => 0,
     };
     let replicas = format!("--replicas={replicas}");
+    let pair = match action {
+        Action::Forward(port) => format!("{}:{port}", local_port(port)),
+        _ => String::new(),
+    };
+    let target = format!("{}/{name}", kind.resource());
     let args: Vec<&str> = match (kind, action) {
+        (Kind::Kubernetes | Kind::Services, Action::Forward(_)) => {
+            vec!["port-forward", "-n", space, &target, &pair]
+        }
         (Kind::Docker, Action::Shell) => vec!["exec", "-it", name, "sh", "-c", SHELL],
         (Kind::Docker, Action::Logs) => vec!["logs", "--tail", "200", "-f", name],
         (Kind::Docker, Action::Describe) => vec!["inspect", name],
@@ -182,6 +195,70 @@ pub fn action_args(kind: Kind, action: Action, item: &Item) -> Option<Vec<String
     Some(args.into_iter().map(str::to_string).collect())
 }
 
+/// The port of this computer a forwarded one is reached on: the low ones need no rights this
+/// way.
+pub fn local_port(port: u16) -> u16 {
+    if port < 1024 { 8000 + port } else { port }
+}
+
+/// The arguments that say which containers a pod has and which ports they open.
+pub fn inside_args(item: &Item) -> Option<Vec<String>> {
+    let (name, space) = (item.name.as_str(), item.space.as_str());
+    (crate::containers::clean(name) && crate::containers::clean(space)).then(|| {
+        [
+            "get",
+            "pod",
+            "-n",
+            space,
+            name,
+            "-o",
+            "jsonpath={.spec.containers[*].name}{\"\\n\"}{.spec.containers[*].ports[*].containerPort}",
+            "--request-timeout=8s",
+        ]
+        .map(str::to_string)
+        .to_vec()
+    })
+}
+
+/// The containers and the ports in what `inside_args` printed.
+pub fn inside(output: &str) -> (Vec<String>, Vec<u16>) {
+    let mut lines = output.lines();
+    let names = lines
+        .next()
+        .unwrap_or_default()
+        .split_whitespace()
+        .filter(|n| crate::containers::clean(n))
+        .map(str::to_string)
+        .collect();
+    let ports = lines
+        .next()
+        .unwrap_or_default()
+        .split_whitespace()
+        .filter_map(|p| p.parse().ok())
+        .collect();
+    (names, ports)
+}
+
+/// The ports a service listens on, from its `80:31000/TCP,443/TCP`.
+pub fn service_ports(note: &str) -> Vec<u16> {
+    note.split(" →")
+        .next()
+        .unwrap_or_default()
+        .split(',')
+        .filter(|p| p.ends_with("/TCP"))
+        .filter_map(|p| p.split([':', '/']).next()?.parse().ok())
+        .collect()
+}
+
+/// `args` aimed at one container of a pod.
+pub fn in_container(mut args: Vec<String>, container: Option<&str>) -> Vec<String> {
+    if let Some(c) = container.filter(|c| crate::containers::clean(c)) {
+        let at = args.iter().position(|a| a == "--").unwrap_or(args.len());
+        args.splice(at..at, ["-c".to_string(), c.to_string()]);
+    }
+    args
+}
+
 /// The program and its arguments as one line for a shell, quoted where needed.
 pub fn command_line(kind: Kind, args: &[String]) -> String {
     let mut line = program(kind).to_string();
@@ -206,7 +283,9 @@ pub fn command_line(kind: Kind, args: &[String]) -> String {
 pub enum View {
     Overview,
     Logs,
-    /// Of a pod only.
+    /// The log of the run before this one, of a pod that was restarted.
+    Previous,
+    /// Of what is in a cluster.
     Events,
     /// `docker inspect`, or the pod as YAML.
     Source,
@@ -222,8 +301,14 @@ pub fn view_args(kind: Kind, view: View, item: &Item) -> Option<Vec<String>> {
     let of_this = format!("involvedObject.name={name}");
     let deployment = format!("deployment/{name}");
     let args: Vec<&str> = match (kind, view) {
-        (_, View::Overview) | (Kind::Docker, View::Events) | (Kind::Services, View::Logs) => {
+        (_, View::Overview)
+        | (Kind::Docker, View::Events)
+        | (Kind::Services, View::Logs)
+        | (Kind::Docker | Kind::Deployments | Kind::Services, View::Previous) => {
             return None;
+        }
+        (Kind::Kubernetes, View::Previous) => {
+            vec!["logs", "--previous", "--tail=200", "-n", space, name]
         }
         (Kind::Docker, View::Logs) => vec!["logs", "--tail", "200", name],
         (Kind::Docker, View::Source) => vec!["inspect", name],
@@ -423,6 +508,30 @@ mod tests {
         assert!(action_args(Kind::Services, Action::Delete, &s[0]).is_none());
         let yaml = view_args(Kind::Services, View::Source, &s[0]).expect("args");
         assert_eq!(yaml[1], "service");
+    }
+
+    #[test]
+    fn a_pod_of_several_containers_and_its_ports() {
+        let pod = parse(Kind::Kubernetes, "a  web  2/2  Running  0  1d").remove(0);
+        assert!(inside_args(&pod).is_some());
+        assert_eq!(
+            inside("app sidecar\n80 9090\n"),
+            (
+                vec!["app".to_string(), "sidecar".to_string()],
+                vec![80, 9090]
+            )
+        );
+        let shell = action_args(Kind::Kubernetes, Action::Shell, &pod).expect("args");
+        let aimed = in_container(shell, Some("sidecar")).join(" ");
+        assert!(aimed.contains("web -c sidecar -- sh"), "{aimed}");
+        let before = view_args(Kind::Kubernetes, View::Previous, &pod).expect("args");
+        assert_eq!(before[1], "--previous");
+        assert_eq!(
+            service_ports("80:30868/TCP,53/UDP,443/TCP → 1.2.3.4"),
+            [80, 443]
+        );
+        let forward = action_args(Kind::Kubernetes, Action::Forward(80), &pod).expect("args");
+        assert_eq!(forward.join(" "), "port-forward -n a pod/web 8080:80");
     }
 
     #[test]

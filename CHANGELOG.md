@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A pod with several containers lets you choose whose log and shell you open; the log of its previous run can be read; a port of a pod or a service can be forwarded to this computer.
 - In the server list and beside the strip, the star and the pencil lie inside the server's card, clear of its frame.
 - macOS: a screen reader is now told the words of the rest of the window too: settings, panels, dialogs, button labels and the last answer of the chat. It reads them; it cannot press them.
 - A one-line command in an answer of the chat can be run from there, after you have read it and said yes. What it prints goes back to the chat, with secrets hidden, and the answer goes on from it. The terminal must be at an empty prompt with marked commands.
