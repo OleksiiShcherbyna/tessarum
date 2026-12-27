@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The containers window is wider and reads its list again every ten seconds.
 - One button adds in Settings, Profiles. The welcome card shows the colour schemes in their colours. The pane bar is shorter: Ports and Pin are in its menu. The command palette lists servers before window actions.
 - The chat keeps earlier conversations. Where a server does not mark its commands, the chat offers to switch that on in its profile.
 - A pod with several containers lets you choose whose log and shell you open; the log of its previous run can be read; a port of a pod or a service can be forwarded to this computer.

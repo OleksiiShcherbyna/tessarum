@@ -77,6 +77,8 @@ pub(super) enum Msg3 {
     /// From "not installed here" to the form of a new server.
     AddServer,
     Refresh,
+    /// Time to read the list again by itself.
+    Tick,
     Filter(String),
     Listed(u64, Result<Listing, String>),
     Context(String),
@@ -263,14 +265,28 @@ impl App {
         }
     }
 
+    /// Whether the list is on screen with nothing that a new reading would disturb.
+    pub(super) fn browser_watching(&self) -> bool {
+        self.browser
+            .as_ref()
+            .is_some_and(|b| matches!(b.rows, Some(Ok(_))) && b.open.is_none() && b.ask.is_none())
+    }
+
     /// Reads the list again.
     fn browser_list(&mut self) -> Task<Msg> {
+        if let Some(b) = self.browser.as_mut() {
+            b.rows = None;
+            b.ask = None;
+        }
+        self.browser_fetch()
+    }
+
+    /// Asks for the list; what is on screen stays until it comes.
+    fn browser_fetch(&mut self) -> Task<Msg> {
         let Some(b) = self.browser.as_mut() else {
             return Task::none();
         };
         b.turn += 1;
-        b.rows = None;
-        b.ask = None;
         let (turn, kind, place) = (b.turn, b.kind, b.place.clone());
         let chosen = b.chosen.clone();
         let runner = self.runner(&place);
@@ -428,6 +444,11 @@ impl App {
                     return self.browser_read(item, view);
                 }
                 return self.browser_list();
+            }
+            Msg3::Tick => {
+                if self.browser_watching() {
+                    return self.browser_fetch();
+                }
             }
             Msg3::Filter(f) => b.filter = f,
             Msg3::Listed(turn, result) => {
@@ -827,7 +848,7 @@ impl App {
         );
         let panel = container(all)
             .padding(16)
-            .max_width(760)
+            .max_width(960)
             .max_height((self.window.height - 40.0).max(160.0))
             .style(crate::tokens::raised);
         container(iced::widget::opaque(panel))

@@ -174,6 +174,13 @@ impl App {
             let every = Duration::from_secs(if cfg!(windows) { 10 } else { 4 });
             subs.push(iced::time::every(every).map(|_| Msg::PollAgents));
         }
+        // A list of containers left open keeps up by itself.
+        if self.browser_watching() {
+            subs.push(
+                iced::time::every(Duration::from_secs(10))
+                    .map(|_| Msg::Browser(containers_panel::Msg3::Tick)),
+            );
+        }
         if self.settings.config.features.server_load {
             subs.push(iced::time::every(Duration::from_secs(5)).map(|_| Msg::PollLoad));
         }
