@@ -69,6 +69,8 @@ pub(super) enum Msg3 {
     Close,
     Kind(Kind),
     Place(bool),
+    /// From "not installed here" to the form of a new server.
+    AddServer,
     Refresh,
     Filter(String),
     Listed(u64, Result<Listing, String>),
@@ -317,6 +319,10 @@ impl App {
             return Task::none();
         };
         match m {
+            Msg3::AddServer => {
+                self.browser = None;
+                return Task::done(Msg::SidebarNew);
+            }
             Msg3::Close => self.browser = None,
             Msg3::Kind(kind) => {
                 b.kind = kind;
@@ -643,6 +649,25 @@ impl App {
                         false,
                         Msg3::Explain(why.clone()),
                     ));
+                }
+                // A server reached by a command typed in a local tab looks like that server,
+                // but this window still sees the computer the tab runs on.
+                let missing =
+                    crate::i18n::trf("“{}” is not installed here", &[browse::program(b.kind)]);
+                if matches!(b.place, Place::Here) && *why == missing {
+                    said = said
+                        .push(
+                            text(crate::i18n::tr(
+                                "In a tab where you typed ssh or multipass shell, this still looks at this computer. Add that server to the list and come here from its own tab.",
+                            ))
+                            .size(12)
+                            .style(crate::kit::muted),
+                        )
+                        .push(chip(
+                            crate::i18n::tr("Add a server").into(),
+                            false,
+                            Msg3::AddServer,
+                        ));
                 }
                 said.into()
             }

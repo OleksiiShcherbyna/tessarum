@@ -316,6 +316,16 @@ fn scenes() -> Vec<Scene> {
             );
             app.fake_browser(rows, false);
         }),
+        ("containers-missing", |app, _| {
+            app.fake_browser(Vec::new(), false);
+            if let Some(b) = app.browser.as_mut() {
+                b.kind = term_config::browse::Kind::Kubernetes;
+                b.rows = Some(Err(crate::i18n::trf(
+                    "“{}” is not installed here",
+                    &["kubectl"],
+                )));
+            }
+        }),
         ("containers-ask", |app, _| {
             let rows = term_config::browse::parse(
                 term_config::browse::Kind::Docker,
@@ -576,6 +586,26 @@ fn the_strip_answers_presses() {
     click(&mut app, "Docker");
     assert_eq!(app.rail_open, None, "the list goes when a place is opened");
     assert!(app.browser.is_some(), "and the place opens");
+}
+
+/// Where `kubectl` is not, the window says why one may be looking at the wrong computer, and
+/// leads to adding the server.
+#[test]
+fn a_missing_program_leads_to_adding_the_server() {
+    let (mut app, _) = fresh(Size::new(1280.0, 800.0));
+    crate::i18n::set(crate::i18n::Lang::En);
+    app.fake_browser(Vec::new(), false);
+    if let Some(b) = app.browser.as_mut() {
+        b.rows = Some(Err(crate::i18n::trf(
+            "“{}” is not installed here",
+            &["docker"],
+        )));
+    }
+    settle(&mut app);
+    click(&mut app, "Add a server");
+    assert!(app.browser.is_none());
+    let _ = app.update(Msg::SidebarNew);
+    assert!(app.settings_page.is_some(), "the form of a new server");
 }
 
 /// The three dots of the narrowest pane lead to what the line has no room for.

@@ -1965,6 +1965,12 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("created", "создан", "створений"),
     ("dead", "не работает", "не працює"),
     ("Health", "Здоровье", "Здоров’я"),
+    (
+        "In a tab where you typed ssh or multipass shell, this still looks at this computer. Add that server to the list and come here from its own tab.",
+        "Во вкладке, где вы набрали ssh или multipass shell, это окно всё равно смотрит на этот компьютер. Добавьте тот сервер в список и откройте окно из его вкладки.",
+        "У вкладці, де ви набрали ssh або multipass shell, це вікно все одно дивиться на цей комп’ютер. Додайте той сервер до списку та відкрийте вікно з його вкладки.",
+    ),
+    ("Add a server", "Добавить сервер", "Додати сервер"),
     ("Nothing matches", "Ничего не найдено", "Нічого не знайдено"),
     ("Type a command", "Введите команду", "Введіть команду"),
     (
