@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The containers window shows the deployments and services of a cluster. A deployment can be restarted and given one replica more or less, after a question; a service can be described and read as YAML.
 - A long command in the commands menu and a long address in the list of profiles end in "…".
 - Where `docker` or `kubectl` is not on this computer, the containers window says why one may be looking at the wrong one, and leads to adding the server.
 - The containers window says a container's state and health in Russian and Ukrainian.

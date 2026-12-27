@@ -1,20 +1,39 @@
 //! What Docker and Kubernetes have, read from the lines their programs print, and the arguments
 //! of what can be done with each. The same arguments serve this computer and a server.
 
-/// Which of the two is looked at.
+/// What is looked at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Docker,
+    /// The pods of a cluster.
     Kubernetes,
+    Deployments,
+    Services,
 }
 
-/// One container or pod.
+impl Kind {
+    /// It is of a cluster, asked through `kubectl`.
+    pub fn cluster(self) -> bool {
+        self != Kind::Docker
+    }
+
+    /// What `kubectl` calls one of them.
+    fn resource(self) -> &'static str {
+        match self {
+            Kind::Deployments => "deployment",
+            Kind::Services => "service",
+            Kind::Docker | Kind::Kubernetes => "pod",
+        }
+    }
+}
+
+/// One container, pod, deployment or service.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
     /// Namespace of a pod; empty for a container.
     pub space: String,
     pub name: String,
-    /// The image of a container; `1/1` containers ready of a pod.
+    /// The image of a container; `1/1` ready of a pod or a deployment; the address of a service.
     pub detail: String,
     /// `running`, `exited`, `Pending`...
     pub state: String,
@@ -36,6 +55,11 @@ impl Item {
         .find_map(|(sign, word)| self.note.contains(sign).then_some(*word))
     }
 
+    /// How many copies a deployment is asked to run.
+    pub fn replicas(&self) -> Option<u32> {
+        self.detail.split_once('/')?.1.parse().ok()
+    }
+
     /// Whether it is at work.
     pub fn running(&self) -> bool {
         self.state.eq_ignore_ascii_case("running")
@@ -52,12 +76,19 @@ pub enum Action {
     Stop,
     Restart,
     Delete,
+    /// One replica more of a deployment.
+    ScaleUp,
+    /// One replica less.
+    ScaleDown,
 }
 
 impl Action {
     /// It takes something away for a while or for good, so it is asked about first.
     pub fn destructive(self) -> bool {
-        matches!(self, Action::Stop | Action::Restart | Action::Delete)
+        matches!(
+            self,
+            Action::Stop | Action::Restart | Action::Delete | Action::ScaleUp | Action::ScaleDown
+        )
     }
 
     /// It is watched in a terminal; the rest are done and reported.
@@ -72,7 +103,7 @@ const SHELL: &str = "[ -x /bin/bash ] && exec /bin/bash || exec /bin/sh";
 pub fn program(kind: Kind) -> &'static str {
     match kind {
         Kind::Docker => "docker",
-        Kind::Kubernetes => "kubectl",
+        Kind::Kubernetes | Kind::Deployments | Kind::Services => "kubectl",
     }
 }
 
@@ -86,6 +117,20 @@ pub fn list_args(kind: Kind) -> Vec<String> {
             "{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Ports}}",
         ],
         Kind::Kubernetes => &["get", "pods", "-A", "--no-headers", "--request-timeout=8s"],
+        Kind::Deployments => &[
+            "get",
+            "deployments",
+            "-A",
+            "--no-headers",
+            "--request-timeout=8s",
+        ],
+        Kind::Services => &[
+            "get",
+            "services",
+            "-A",
+            "--no-headers",
+            "--request-timeout=8s",
+        ],
     };
     args.iter().map(|a| (*a).to_string()).collect()
 }
@@ -98,6 +143,16 @@ pub fn action_args(kind: Kind, action: Action, item: &Item) -> Option<Vec<String
     if !crate::containers::clean(name) {
         return None;
     }
+    if kind.cluster() && !crate::containers::clean(space) {
+        return None;
+    }
+    let deployment = format!("deployment/{name}");
+    let replicas = match action {
+        Action::ScaleUp => item.replicas()?.checked_add(1)?,
+        Action::ScaleDown => item.replicas()?.checked_sub(1)?,
+        _ => 0,
+    };
+    let replicas = format!("--replicas={replicas}");
     let args: Vec<&str> = match (kind, action) {
         (Kind::Docker, Action::Shell) => vec!["exec", "-it", name, "sh", "-c", SHELL],
         (Kind::Docker, Action::Logs) => vec!["logs", "--tail", "200", "-f", name],
@@ -105,15 +160,24 @@ pub fn action_args(kind: Kind, action: Action, item: &Item) -> Option<Vec<String
         (Kind::Docker, Action::Start) => vec!["start", name],
         (Kind::Docker, Action::Stop) => vec!["stop", name],
         (Kind::Docker, Action::Restart) => vec!["restart", name],
-        (Kind::Docker, Action::Delete) => return None,
-        (Kind::Kubernetes, _) if !crate::containers::clean(space) => return None,
         (Kind::Kubernetes, Action::Shell) => {
             vec!["exec", "-it", "-n", space, name, "--", "sh", "-c", SHELL]
         }
         (Kind::Kubernetes, Action::Logs) => vec!["logs", "--tail=200", "-f", "-n", space, name],
-        (Kind::Kubernetes, Action::Describe) => vec!["describe", "pod", "-n", space, name],
         (Kind::Kubernetes, Action::Delete) => vec!["delete", "pod", "-n", space, name],
-        (Kind::Kubernetes, Action::Start | Action::Stop | Action::Restart) => return None,
+        (Kind::Deployments, Action::Logs) => {
+            vec!["logs", "--tail=200", "-f", "-n", space, &deployment]
+        }
+        (Kind::Deployments, Action::Restart) => {
+            vec!["rollout", "restart", "-n", space, &deployment]
+        }
+        (Kind::Deployments, Action::ScaleUp | Action::ScaleDown) => {
+            vec!["scale", &replicas, "-n", space, &deployment]
+        }
+        (Kind::Kubernetes | Kind::Deployments | Kind::Services, Action::Describe) => {
+            vec!["describe", kind.resource(), "-n", space, name]
+        }
+        _ => return None,
     };
     Some(args.into_iter().map(str::to_string).collect())
 }
@@ -152,18 +216,20 @@ pub enum View {
 pub fn view_args(kind: Kind, view: View, item: &Item) -> Option<Vec<String>> {
     let name = item.name.as_str();
     let space = item.space.as_str();
-    if !crate::containers::clean(name)
-        || (kind == Kind::Kubernetes && !crate::containers::clean(space))
-    {
+    if !crate::containers::clean(name) || (kind.cluster() && !crate::containers::clean(space)) {
         return None;
     }
     let of_this = format!("involvedObject.name={name}");
+    let deployment = format!("deployment/{name}");
     let args: Vec<&str> = match (kind, view) {
-        (_, View::Overview) | (Kind::Docker, View::Events) => return None,
+        (_, View::Overview) | (Kind::Docker, View::Events) | (Kind::Services, View::Logs) => {
+            return None;
+        }
         (Kind::Docker, View::Logs) => vec!["logs", "--tail", "200", name],
         (Kind::Docker, View::Source) => vec!["inspect", name],
         (Kind::Kubernetes, View::Logs) => vec!["logs", "--tail=200", "-n", space, name],
-        (Kind::Kubernetes, View::Events) => vec![
+        (Kind::Deployments, View::Logs) => vec!["logs", "--tail=200", "-n", space, &deployment],
+        (_, View::Events) => vec![
             "get",
             "events",
             "-n",
@@ -172,9 +238,7 @@ pub fn view_args(kind: Kind, view: View, item: &Item) -> Option<Vec<String>> {
             &of_this,
             "--request-timeout=8s",
         ],
-        (Kind::Kubernetes, View::Source) => {
-            vec!["get", "pod", "-n", space, name, "-o", "yaml"]
-        }
+        (_, View::Source) => vec!["get", kind.resource(), "-n", space, name, "-o", "yaml"],
     };
     Some(args.into_iter().map(str::to_string).collect())
 }
@@ -198,7 +262,7 @@ fn context_name(name: &str) -> bool {
 
 /// `args` aimed at the cluster `context`; the kubeconfig itself is not changed.
 pub fn in_context(kind: Kind, context: Option<&str>, args: Vec<String>) -> Vec<String> {
-    match context.filter(|c| kind == Kind::Kubernetes && context_name(c)) {
+    match context.filter(|c| kind.cluster() && context_name(c)) {
         Some(c) => ["--context".to_string(), c.to_string()]
             .into_iter()
             .chain(args)
@@ -222,6 +286,47 @@ pub fn parse(kind: Kind, output: &str) -> Vec<Item> {
                     state: state.to_string(),
                     note: note.to_string(),
                     extra: f.next().unwrap_or_default().to_string(),
+                })
+            }
+            Kind::Deployments => {
+                let f: Vec<&str> = line.split_whitespace().collect();
+                let [space, name, ready, _updated, available, age] = f.as_slice() else {
+                    return None;
+                };
+                let (up, asked) = ready.split_once('/')?;
+                let (up, asked) = (up.parse::<u32>().ok()?, asked.parse::<u32>().ok()?);
+                let state = match () {
+                    () if asked == 0 => "stopped",
+                    () if up >= asked => "running",
+                    () => "degraded",
+                };
+                Some(Item {
+                    space: (*space).to_string(),
+                    name: (*name).to_string(),
+                    detail: (*ready).to_string(),
+                    state: state.to_string(),
+                    note: (*available).to_string(),
+                    extra: (*age).to_string(),
+                })
+            }
+            Kind::Services => {
+                let f: Vec<&str> = line.split_whitespace().collect();
+                let [space, name, kind, address, outside, ports, age] = f.as_slice() else {
+                    return None;
+                };
+                if !["ClusterIP", "NodePort", "LoadBalancer", "ExternalName"].contains(kind) {
+                    return None;
+                }
+                Some(Item {
+                    space: (*space).to_string(),
+                    name: (*name).to_string(),
+                    detail: (*address).to_string(),
+                    state: (*kind).to_string(),
+                    note: match *outside {
+                        "<none>" => (*ports).to_string(),
+                        _ => format!("{ports} → {outside}"),
+                    },
+                    extra: (*age).to_string(),
                 })
             }
             Kind::Kubernetes => {
@@ -286,6 +391,38 @@ mod tests {
         let aimed = in_context(Kind::Kubernetes, Some("arn:aws:eks/x"), vec!["get".into()]);
         assert_eq!(aimed, ["--context", "arn:aws:eks/x", "get"]);
         assert_eq!(contexts("one\n--kubeconfig=/x\nbad name\n"), ["one"]);
+    }
+
+    #[test]
+    fn deployments_and_services_are_read_and_asked_for_by_their_names() {
+        let d = parse(
+            Kind::Deployments,
+            "default  web  2/2  2  2  29d\nkube-system  dns  0/1  1  0  29d\nshop  old  0/0  0  0  1d\n",
+        );
+        let states: Vec<&str> = d.iter().map(|i| i.state.as_str()).collect();
+        assert_eq!(states, ["running", "degraded", "stopped"]);
+        let line =
+            |action, item: &Item| action_args(Kind::Deployments, action, item).map(|a| a.join(" "));
+        assert_eq!(
+            line(Action::ScaleUp, &d[0]).as_deref(),
+            Some("scale --replicas=3 -n default deployment/web")
+        );
+        assert_eq!(
+            line(Action::Restart, &d[0]).as_deref(),
+            Some("rollout restart -n default deployment/web")
+        );
+        assert!(line(Action::ScaleDown, &d[2]).is_none());
+        assert!(line(Action::Delete, &d[0]).is_none());
+        let s = parse(
+            Kind::Services,
+            "kube-system  traefik  LoadBalancer  10.43.0.2  192.168.252.4  80:31/TCP,443:32/TCP  29d\n\
+             default  kubernetes  ClusterIP  10.43.0.1  <none>  443/TCP  29d\nNo resources found\n",
+        );
+        assert_eq!(s[0].note, "80:31/TCP,443:32/TCP → 192.168.252.4");
+        assert_eq!((s.len(), s[1].note.as_str()), (2, "443/TCP"));
+        assert!(action_args(Kind::Services, Action::Delete, &s[0]).is_none());
+        let yaml = view_args(Kind::Services, View::Source, &s[0]).expect("args");
+        assert_eq!(yaml[1], "service");
     }
 
     #[test]

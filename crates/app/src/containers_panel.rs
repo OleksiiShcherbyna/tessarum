@@ -68,6 +68,8 @@ pub(super) struct Listing {
 pub(super) enum Msg3 {
     Close,
     Kind(Kind),
+    /// Pods, deployments or services of the same cluster.
+    Resource(Kind),
     Place(bool),
     /// From "not installed here" to the form of a new server.
     AddServer,
@@ -271,7 +273,7 @@ impl App {
                 };
                 let list = browse::in_context(kind, chosen.as_deref(), browse::list_args(kind));
                 let rows = browse::parse(kind, &runner.run(kind, &list)?);
-                let (context, contexts) = if kind == Kind::Kubernetes {
+                let (context, contexts) = if kind.cluster() {
                     (
                         chosen.unwrap_or_else(|| ask(&["config", "current-context"])),
                         browse::contexts(&ask(&["config", "get-contexts", "-o", "name"])),
@@ -330,6 +332,11 @@ impl App {
                 (b.open, b.space, b.chosen) = (None, None, None);
                 b.context.clear();
                 b.contexts.clear();
+                return self.browser_list();
+            }
+            Msg3::Resource(kind) => {
+                b.kind = kind;
+                (b.open, b.said) = (None, None);
                 return self.browser_list();
             }
             Msg3::Place(server) => {
@@ -491,7 +498,7 @@ impl App {
             ))
             .push(chip(
                 "Kubernetes".into(),
-                b.kind == Kind::Kubernetes,
+                b.kind.cluster(),
                 Msg3::Kind(Kind::Kubernetes),
             ))
             .push(container(text("")).width(Fill));
@@ -527,6 +534,21 @@ impl App {
             Msg3::Refresh,
         ));
         let mut all = column![head, picks].spacing(10);
+        if b.kind.cluster() {
+            let mut line = Row::new().spacing(4);
+            for (kind, name) in [
+                (Kind::Kubernetes, "Pods"),
+                (Kind::Deployments, "Deployments"),
+                (Kind::Services, "Services"),
+            ] {
+                line = line.push(chip(
+                    crate::i18n::tr(name).into(),
+                    b.kind == kind,
+                    Msg3::Resource(kind),
+                ));
+            }
+            all = all.push(line.wrap());
+        }
         if b.server.is_none() {
             all = all.push(
                 text(crate::i18n::tr(
@@ -537,7 +559,7 @@ impl App {
             );
         }
         if !b.context.is_empty() {
-            let label = if b.kind == Kind::Kubernetes {
+            let label = if b.kind.cluster() {
                 "Cluster: {}"
             } else {
                 "Docker context: {}"
@@ -593,10 +615,16 @@ impl App {
             );
         }
         if let Some((action, item)) = &b.ask {
-            let what = match b.kind {
-                Kind::Docker => item.name.clone(),
-                Kind::Kubernetes => format!("{}/{}", item.space, item.name),
-            };
+            let mut what = full_name(b.kind, item);
+            if let Some(now) = item.replicas() {
+                match action {
+                    Action::ScaleUp => what = format!("{what} ({now} → {})", now + 1),
+                    Action::ScaleDown => {
+                        what = format!("{what} ({now} → {})", now.saturating_sub(1));
+                    }
+                    _ => {}
+                }
+            }
             let place = if b.context.is_empty() {
                 target
             } else {
@@ -749,10 +777,7 @@ impl App {
 
     fn browser_row<'a>(&self, kind: Kind, item: &'a Item) -> Element<'a, Msg> {
         let running = item.running();
-        let name = match kind {
-            Kind::Docker => item.name.clone(),
-            Kind::Kubernetes => format!("{}/{}", item.space, item.name),
-        };
+        let name = full_name(kind, item);
         let mut note = match kind {
             Kind::Docker => format!("{} · {}", item.detail, item.note),
             Kind::Kubernetes => format!(
@@ -760,6 +785,8 @@ impl App {
                 item.detail,
                 crate::i18n::trf("restarts: {}", &[&item.note])
             ),
+            Kind::Deployments => item.detail.clone(),
+            Kind::Services => format!("{} · {}", item.detail, item.note),
         };
         if !item.extra.is_empty() {
             note = format!("{note} · {}", item.extra);
@@ -776,14 +803,18 @@ impl App {
                 .wrapping(text::Wrapping::None),
         ];
         // The state in words, the colour only helps.
-        let state = text(state_word(&item.state))
-            .size(12)
-            .width(88)
-            .style(if running {
-                crate::kit::success_text
-            } else {
-                crate::kit::warning_text
-            });
+        let state =
+            text(state_word(&item.state))
+                .size(12)
+                .width(88)
+                .style(if kind == Kind::Services {
+                    // A kind of service is neither good nor bad.
+                    crate::kit::muted
+                } else if running {
+                    crate::kit::success_text
+                } else {
+                    crate::kit::warning_text
+                });
         let actions: &[Action] = match (kind, running) {
             (Kind::Docker, true) => &[Action::Shell, Action::Logs, Action::Restart, Action::Stop],
             (Kind::Docker, false) => &[Action::Logs, Action::Start],
@@ -793,6 +824,17 @@ impl App {
                 Action::Describe,
                 Action::Delete,
             ],
+            (Kind::Deployments, _) if item.replicas() == Some(0) => {
+                &[Action::Describe, Action::ScaleUp]
+            }
+            (Kind::Deployments, _) => &[
+                Action::Logs,
+                Action::Describe,
+                Action::ScaleDown,
+                Action::ScaleUp,
+                Action::Restart,
+            ],
+            (Kind::Services, _) => &[Action::Describe],
         };
         let mut buttons = Row::new().spacing(4);
         for action in actions {
@@ -844,7 +886,12 @@ impl App {
                 (View::Logs, "Logs"),
                 (View::Source, "Inspect"),
             ],
-            Kind::Kubernetes => &[
+            Kind::Services => &[
+                (View::Overview, "Overview"),
+                (View::Events, "Events"),
+                (View::Source, "YAML"),
+            ],
+            Kind::Kubernetes | Kind::Deployments => &[
                 (View::Overview, "Overview"),
                 (View::Logs, "Logs"),
                 (View::Events, "Events"),
@@ -864,18 +911,28 @@ impl App {
             );
         }
         let body: Element<'a, Msg> = if view == View::Overview {
-            let kube = kind == Kind::Kubernetes;
+            let [detail, note, extra] = match kind {
+                Kind::Docker => ["Image", "Status", "Ports"],
+                Kind::Kubernetes => ["Ready", "Restarts", "Age"],
+                Kind::Deployments => ["Ready", "Available", "Age"],
+                Kind::Services => ["Address", "Ports", "Age"],
+            };
+            let state = if kind == Kind::Services {
+                "Type"
+            } else {
+                "State"
+            };
             let facts = [
                 ("Name", item.name.clone()),
                 ("Namespace", item.space.clone()),
-                ("State", state_word(&item.state)),
+                (state, state_word(&item.state)),
                 (
                     "Health",
                     item.health().map(tr).unwrap_or_default().to_string(),
                 ),
-                (if kube { "Ready" } else { "Image" }, item.detail.clone()),
-                (if kube { "Restarts" } else { "Status" }, item.note.clone()),
-                (if kube { "Age" } else { "Ports" }, item.extra.clone()),
+                (detail, item.detail.clone()),
+                (note, item.note.clone()),
+                (extra, item.extra.clone()),
             ];
             let mut list = Column::new().spacing(4);
             // Only what is known has a line.
@@ -922,6 +979,17 @@ fn label(action: Action) -> &'static str {
         Action::Stop => "Stop",
         Action::Restart => "Restart",
         Action::Delete => "Delete",
+        Action::ScaleUp => "+1 replica",
+        Action::ScaleDown => "−1 replica",
+    }
+}
+
+/// A container by its name; what is in a cluster, with its namespace.
+fn full_name(kind: Kind, item: &Item) -> String {
+    if kind.cluster() {
+        format!("{}/{}", item.space, item.name)
+    } else {
+        item.name.clone()
     }
 }
 
@@ -935,6 +1003,8 @@ fn state_word(state: &str) -> String {
         "restarting",
         "created",
         "dead",
+        "stopped",
+        "degraded",
     ];
     known
         .into_iter()

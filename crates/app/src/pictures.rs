@@ -326,6 +326,19 @@ fn scenes() -> Vec<Scene> {
                 )));
             }
         }),
+        ("containers-deployments", |app, _| {
+            use term_config::browse::{Kind, parse};
+            app.fake_browser(
+                parse(
+                    Kind::Deployments,
+                    "default  web  2/2  2  2  29d\nshop  api  1/3  3  1  4d\nshop  old  0/0  0  0  90d\n",
+                ),
+                false,
+            );
+            if let Some(b) = app.browser.as_mut() {
+                b.kind = Kind::Deployments;
+            }
+        }),
         ("containers-ask", |app, _| {
             let rows = term_config::browse::parse(
                 term_config::browse::Kind::Docker,
