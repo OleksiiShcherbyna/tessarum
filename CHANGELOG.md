@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Linux: a flaw in the D-Bus library (RUSTSEC-2026-0724), by which another program could cut Tessarum off from the bus, is gone with the library. Passwords saved in the system keychain stay where they were.
 - A package for the Microsoft Store can be built (Actions, MSIX). Installed from there, the program leaves updates to the Store.
 - The containers window is wider and reads its list again every ten seconds.
 - One button adds in Settings, Profiles. The welcome card shows the colour schemes in their colours. The pane bar is shorter: Ports and Pin are in its menu. The command palette lists servers before window actions.

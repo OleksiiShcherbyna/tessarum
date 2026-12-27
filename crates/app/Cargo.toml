@@ -40,7 +40,7 @@ sys-locale = "0.3.2"
 png = "0.18"
 # The system's own open and save dialogs (Rust bindings to AppKit and Win32; the desktop portal
 # on Linux, over D-Bus in Rust).
-rfd = { version = "0.16", default-features = false, features = ["tokio", "xdg-portal"] }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 global-hotkey = "0.11.0"
 
 # macOS only: letting a tab be dragged in the title bar needs the system window (see src/mac.rs).

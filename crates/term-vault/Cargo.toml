@@ -13,12 +13,23 @@ workspace = true
 argon2 = "0.6"
 chacha20poly1305 = "0.11"
 getrandom = "0.4"
-keyring = "4"
+keyring-core = "1"
 serde.workspace = true
 serde_json.workspace = true
 term-config.workspace = true
 thiserror.workspace = true
 zeroize = { workspace = true, features = ["serde"] }
+
+# The system's own keychain on each platform. On Linux through libdbus, built in: the pure Rust
+# way there pulls a `zbus` with a known flaw (RUSTSEC-2026-0724).
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-native-keyring-store = "1"
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+dbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust", "vendored"] }
 
 [dev-dependencies]
 tempfile.workspace = true

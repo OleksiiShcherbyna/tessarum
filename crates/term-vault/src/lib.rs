@@ -348,8 +348,30 @@ impl Keychain {
         }
     }
 
-    fn entry(&self) -> std::result::Result<keyring::Entry, keyring::Error> {
-        keyring::Entry::new("Tessarum vault", &self.account)
+    fn entry(&self) -> std::result::Result<keyring_core::Entry, keyring_core::Error> {
+        // Chosen once; without one (no secret service running) every use says so.
+        static CHOSEN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*CHOSEN.get_or_init(choose_store) {
+            return Err(keyring_core::Error::NoDefaultStore);
+        }
+        keyring_core::Entry::new("Tessarum vault", &self.account)
+    }
+}
+
+/// Tells the keychain library which of the system's stores to use.
+fn choose_store() -> bool {
+    #[cfg(target_os = "macos")]
+    let store = apple_native_keyring_store::keychain::Store::new();
+    #[cfg(windows)]
+    let store = windows_native_keyring_store::Store::new();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let store = dbus_secret_service_keyring_store::Store::new();
+    match store {
+        Ok(store) => {
+            keyring_core::set_default_store(store);
+            true
+        }
+        Err(_) => false,
     }
 }
 
