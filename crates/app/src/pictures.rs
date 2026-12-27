@@ -360,6 +360,10 @@ fn scenes() -> Vec<Scene> {
             app.settings.config.window.server_icons = true;
         }),
         ("rail-open", |app, _| {
+            app.settings
+                .config
+                .favorites
+                .extend(app.settings.config.profiles.keys().next().cloned());
             sample_groups(app);
             app.sidebar_pinned = true;
             app.settings.config.window.server_icons = true;

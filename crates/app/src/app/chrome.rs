@@ -571,7 +571,8 @@ impl App {
         )
         .width(Fill)
         .height(density.pick(30, 44, 54))
-        .padding(iced::Padding::ZERO.left(14).right(10))
+        // The star and the pencil lie inside the card, so the words stop before them.
+        .padding(iced::Padding::ZERO.left(14).right(ROW_ACTIONS))
         .style(move |_: &Theme, status| {
             let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
             // The current one: the accent fading out to the right, inside a thin line.
@@ -613,8 +614,8 @@ impl App {
             }
         })
         .on_press(Msg::NewTabProfile(name.clone()));
-        let mut r = Row::new().align_y(iced::Center).push(open);
-        r = r.push(crate::kit::hint(
+        let mut actions = Row::new().spacing(2).align_y(iced::Center);
+        actions = actions.push(crate::kit::hint(
             button(
                 icon(if favorite { Icon::StarFull } else { Icon::Star }, 12.0)
                     .center()
@@ -629,7 +630,7 @@ impl App {
                         }),
                     }),
             )
-            .width(22)
+            .width(26)
             .height(26)
             .padding(0)
             .style(flat(fg))
@@ -642,7 +643,7 @@ impl App {
             None,
         ));
         if editable {
-            r = r.push(crate::kit::hint(
+            actions = actions.push(crate::kit::hint(
                 button(icon(Icon::Highlighter, 11.0).center())
                     .width(26)
                     .height(26)
@@ -654,9 +655,13 @@ impl App {
             ));
         } else {
             // The place of the pencil, so that the stars make one column.
-            r = r.push(container(text("")).width(26));
+            actions = actions.push(container(text("")).width(26));
         }
-        r.into()
+        let actions = container(actions)
+            .align_right(Fill)
+            .center_y(Fill)
+            .padding(iced::Padding::ZERO.right(8));
+        iced::widget::stack![open, actions].into()
     }
 
     /// The kept-open list folded into a strip: a button for each of your categories, which
@@ -1847,6 +1852,9 @@ fn section_caption(section: &SidebarSection) -> String {
         .clone()
         .unwrap_or_else(|| crate::i18n::tr("Servers").to_string())
 }
+
+/// The room at the right end of a server's card: the star, the pencil and what is around them.
+const ROW_ACTIONS: f32 = 66.0;
 
 /// The height one button of the strip takes, its gap included.
 const RAIL_TILE: f32 = 46.0;
