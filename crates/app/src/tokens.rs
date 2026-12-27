@@ -505,7 +505,7 @@ mod tests {
     #[test]
     fn gaps_stay_on_the_scale() {
         for (file, src) in [
-            ("settings_ui.rs", include_str!("settings_ui.rs")),
+            ("settings_ui.rs", crate::sources::SETTINGS),
             ("app/dialogs.rs", include_str!("app/dialogs.rs")),
             ("app/chrome.rs", include_str!("app/chrome.rs")),
             ("app/panes.rs", include_str!("app/panes.rs")),
@@ -531,8 +531,8 @@ mod tests {
                 .sum::<usize>()
         };
         let limits = [
-            ("app.rs", count(include_str!("app.rs")), 7),
-            ("settings_ui.rs", count(include_str!("settings_ui.rs")), 2), // the second is a colour the user typed (highlight rules)
+            ("app.rs", count(crate::sources::APP), 7),
+            ("settings_ui.rs", count(crate::sources::SETTINGS), 2), // the second is a colour the user typed (highlight rules)
             ("sftp_panel.rs", count(include_str!("sftp_panel.rs")), 0),
             ("ports_panel.rs", count(include_str!("ports_panel.rs")), 0),
             ("palette.rs", count(include_str!("palette.rs")), 0),

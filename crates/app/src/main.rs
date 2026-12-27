@@ -41,6 +41,8 @@ mod segments;
 mod settings_ui;
 mod sftp_edit;
 mod sftp_panel;
+#[cfg(test)]
+mod sources;
 mod speak;
 mod stream;
 mod switch;

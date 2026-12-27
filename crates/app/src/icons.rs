@@ -173,7 +173,7 @@ mod tests {
 
     #[test]
     fn the_interface_source_has_no_emoji() {
-        for file in [include_str!("app.rs"), include_str!("settings_ui.rs")] {
+        for file in [crate::sources::APP, crate::sources::SETTINGS] {
             let bad: Vec<char> = file
                 .chars()
                 .filter(
