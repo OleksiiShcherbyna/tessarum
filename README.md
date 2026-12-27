@@ -80,7 +80,7 @@ Text leaves your computer only when you ask, with passwords, keys and tokens in 
 </tr>
 </table>
 
-**A chat beside the terminal**. A panel on the right with Claude Code, Codex or a provider whose key you stored, and the model you pick. What you type there is sent, with what you attach; switch on **Send the screen with each question** and it sees the active terminal too, with secrets blanked out. A one-line command in an answer can be run from the chat: you read it and say yes, and what it prints goes back so the answer can go on.
+**A chat beside the terminal**. A panel on the right with Claude Code, Codex or a provider whose key you stored, and the model you pick. What you type there is sent, with what you attach; switch on **Send the screen with each question** and it sees the active terminal too, with secrets blanked out. A one-line command in an answer can be run from the chat: you read it and say yes, and what it prints goes back so the answer can go on. Earlier conversations are kept.
 
 <p align="center">
   <img src="assets/readme/chat.png" width="920" alt="The AI chat panel beside the terminal">
@@ -191,6 +191,7 @@ Press **Docker** or **Kubernetes** under the server list. From a tab on a server
 - Deployments and services of a cluster beside its pods. A deployment can be restarted and given one replica more or less.
 - Choose the cluster and the namespace. Your kubeconfig is not changed.
 - A name opens its overview, log, events and `inspect` or YAML, with secrets blanked. Nothing is changed by looking.
+- A pod with several containers: choose whose log and shell you open, read the log of the run before a restart, and forward its port to your computer.
 - A shell or a followed log opens in a new tab. Stop, restart, delete and scaling name their target and ask first.
 
 It uses the `docker` and `kubectl` that are already there.
