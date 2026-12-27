@@ -281,7 +281,7 @@ impl App {
                 crate::welcome::Facts {
                     ssh_hosts: self.settings.ssh_hosts.len(),
                     scheme: &self.settings.config.appearance.scheme,
-                    ai: self.answers_now(),
+                    ai: self.answers_now(false),
                     imported: (!imported.is_empty()).then_some(imported.as_str()),
                 },
                 Msg::Welcome,

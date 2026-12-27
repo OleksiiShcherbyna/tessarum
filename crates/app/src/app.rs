@@ -911,7 +911,7 @@ struct Look {
     divider: Color,
 }
 
-fn rgb(c: term_api::Color) -> Color {
+pub(crate) fn rgb(c: term_api::Color) -> Color {
     Color::from_rgb8(c.r, c.g, c.b)
 }
 
@@ -3023,10 +3023,15 @@ impl App {
             hint: "theme.toggle".to_string(),
             action: palette::Action::ToggleLook,
         });
-        // What was run last is at hand without typing.
+        // What was run last is at hand without typing, then the places to open, then the rest.
         items.sort_by_key(|i| {
             let at = self.palette_recent.iter().position(|t| *t == i.title);
-            at.unwrap_or(usize::MAX)
+            let rest = if matches!(i.action, palette::Action::Profile(_)) {
+                0
+            } else {
+                1
+            };
+            (at.unwrap_or(usize::MAX), rest)
         });
         items
     }

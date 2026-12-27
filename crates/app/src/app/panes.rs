@@ -488,8 +488,10 @@ impl App {
                 Some("Files on the server"),
             ));
         }
-        if p.kind == "ssh" && !p.ended && !tiny {
-            let open = self.ports.contains_key(&id);
+        // Ports and the pin are pressed rarely: they live in the menu, and are on the line only
+        // while they are in use.
+        if p.kind == "ssh" && !p.ended && !tiny && self.ports.contains_key(&id) {
+            let open = true;
             r = r.push(crate::kit::hint(
                 button(
                     Row::new()
@@ -516,7 +518,7 @@ impl App {
             .tabs()
             .iter()
             .any(|t| t.pinned && t.root.panes().contains(&id));
-        r = r.push((!cramped).then(|| {
+        r = r.push((!cramped && pinned).then(|| {
             crate::kit::hint(
                 button(
                     Row::new()
@@ -533,7 +535,7 @@ impl App {
             )
         }));
         // What a narrow pane has no room for stays one press away, and says that it is there.
-        r = r.push(cramped.then(|| {
+        r = r.push({
             let more = button(icon(Icon::Dots, 13.0))
                 .padding([3, 8])
                 .style(flat(fg))
@@ -541,9 +543,9 @@ impl App {
             if self.pane_more == Some(id) {
                 Element::from(more)
             } else {
-                crate::kit::hint(more, "More", Some("What did not fit on this line"))
+                crate::kit::hint(more, "More", Some("Other things to do with this pane"))
             }
-        }));
+        });
         // A red line along the top of a production server's pane: seen without reading.
         let line = self.is_production(id).then(|| {
             container(text(""))
@@ -684,9 +686,12 @@ impl App {
         }
         if tiny && p.kind == "ssh" && !p.ended {
             items.push((Icon::Folder, "SFTP", Msg::SftpToggle(id)));
-            items.push((Icon::Plug, "Ports", Msg::PortsToggle(id)));
         }
         if p.kind == "ssh" && !p.ended {
+            items.push((Icon::Plug, "Ports", Msg::PortsToggle(id)));
+        }
+        // On a wide line these two are beside the menu already.
+        if r.w < CONN_CRAMPED_WIDTH && p.kind == "ssh" && !p.ended {
             items.push((Icon::Terminal, "Agent", Msg::ServerAgentOpen(id)));
             items.push((Icon::Agent, "Check server", Msg::ServerCheck(id)));
         }

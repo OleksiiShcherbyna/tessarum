@@ -186,7 +186,9 @@ impl App {
                 page.group_name = t.clone();
                 return;
             }
+            S::GroupAsk => page.naming_group = true,
             S::GroupAdd => {
+                page.naming_group = false;
                 let name = page.group_name.trim().to_string();
                 page.group_name.clear();
                 let cfg = &mut self.settings.config;
@@ -696,7 +698,8 @@ impl App {
     /// Who would answer Explain, Fix and Ask AI as things are now, in words. The same order as
     /// when a question is sent: a key in the vault, a key in the environment, a signed-in
     /// program.
-    pub(super) fn answers_now(&self) -> String {
+    /// Who answers, in words; `with_path` adds where the program is.
+    pub(super) fn answers_now(&self, with_path: bool) -> String {
         let chosen = &self.settings.config.ask_ai.provider;
         let wanted = || {
             crate::ai_ask::PROVIDERS
@@ -726,10 +729,14 @@ impl App {
                     crate::ai_ask::Cli::Claude => "Claude Code (Claude)",
                     crate::ai_ask::Cli::Codex => "Codex (ChatGPT)",
                 };
-                crate::i18n::trf(
-                    "Now answering: {}, through its own sign-in. Program: {}",
-                    &[name, &program.display().to_string()],
-                )
+                if with_path {
+                    crate::i18n::trf(
+                        "Now answering: {}, through its own sign-in. Program: {}",
+                        &[name, &program.display().to_string()],
+                    )
+                } else {
+                    crate::i18n::trf("Now answering: {}, through its own sign-in.", &[name])
+                }
             }
             None => crate::i18n::tr(
                 "Nobody can answer yet: no API key, and no claude or codex program was found.",
@@ -749,7 +756,7 @@ impl App {
                 .map(|b| self.chat.models(b))
                 .unwrap_or_default(),
             answers: match &self.settings_page {
-                Some(p) if p.section == settings_ui::Section::Agents => self.answers_now(),
+                Some(p) if p.section == settings_ui::Section::Agents => self.answers_now(true),
                 _ => String::new(),
             },
             update: self.update_state.clone(),

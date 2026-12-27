@@ -52,17 +52,39 @@ pub fn view<'a, M: Clone + 'a>(facts: Facts<'a>, msg: fn(Act) -> M) -> Element<'
         .filter(|name| have.iter().any(|s| s.name == **name))
         .fold(row![].spacing(6), |all, name| {
             let chosen = *name == facts.scheme;
+            let Some(scheme) = have.iter().find(|s| s.name == **name) else {
+                return all;
+            };
+            let paint = crate::app::rgb;
+            let (bg, fg) = (paint(scheme.background), paint(scheme.foreground));
+            // Each one is shown in its own colours, with a few of them beside the name.
+            let dots = [1, 2, 3, 4, 5]
+                .into_iter()
+                .fold(row![].spacing(2), |dots, i| {
+                    dots.push(text("\u{25cf}").size(9).color(paint(scheme.ansi[i])))
+                });
             all.push(
-                button(text(*name).size(12))
-                    .padding([5, 10])
-                    .style(move |theme, status| {
-                        if chosen {
-                            crate::kit::primary(theme, status)
+                button(
+                    row![text(*name).size(12).color(fg), dots]
+                        .spacing(8)
+                        .align_y(iced::Center),
+                )
+                .padding([5, 10])
+                .style(move |theme: &iced::Theme, _| iced::widget::button::Style {
+                    background: Some(iced::Background::Color(bg)),
+                    text_color: fg,
+                    border: iced::Border {
+                        color: if chosen {
+                            crate::kit::tk(theme).accent
                         } else {
-                            crate::kit::secondary(theme, status)
-                        }
-                    })
-                    .on_press(msg(Act::Scheme((*name).to_string()))),
+                            crate::kit::tk(theme).border_default
+                        },
+                        width: if chosen { 2.0 } else { 1.0 },
+                        radius: 8.0.into(),
+                    },
+                    ..iced::widget::button::Style::default()
+                })
+                .on_press(msg(Act::Scheme((*name).to_string()))),
             )
         });
     let servers = if facts.ssh_hosts == 0 {

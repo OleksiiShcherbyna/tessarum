@@ -271,6 +271,8 @@ pub enum Msg {
     ImportServers,
     /// Take the machines a cloud's command line tool lists.
     ImportCloud(&'static str),
+    /// Show the line for a new group's name.
+    GroupAsk,
 }
 
 /// Page state that is not part of the config.
@@ -280,6 +282,8 @@ pub struct State {
     pub capturing: Option<String>,
     /// The name typed for a new group.
     pub group_name: String,
+    /// The line for a new group's name is shown.
+    pub naming_group: bool,
     pub raw: text_editor::Content,
     /// Why the raw text was not saved.
     pub raw_error: Option<String>,
@@ -384,6 +388,7 @@ impl State {
             ai_keys: std::collections::BTreeMap::new(),
             capturing: None,
             group_name: String::new(),
+            naming_group: false,
             raw: text_editor::Content::with_text(config_text),
             raw_error: None,
             vault: VaultForm {
@@ -514,7 +519,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         Msg::ChatModel(m) => {
             config.ai_chat.model = m.id.clone();
         }
-        Msg::GroupAdd => {}
+        Msg::GroupAsk | Msg::GroupAdd => {}
         Msg::GroupDelete(name) => {
             config.groups.retain(|g| g != name);
             for p in config.profiles.values_mut() {
@@ -3393,42 +3398,30 @@ fn page_profiles<'a>(
         .on_input(Msg::ProfileFilter)
         .padding([8, 12])
         .width(Fill);
-    let buttons = row![
-        pick_list(
-            crate::profile_form::KINDS.map(String::from).to_vec(),
-            None::<String>,
-            Msg::ProfileNew,
-        )
-        .placeholder(format!("+ {}", crate::i18n::tr("New")))
-        .width(130),
-        crate::kit::hint(
-            button(text(crate::i18n::tr("Import...")).size(13))
-                .padding([8, 14])
-                .style(kit::secondary)
-                .on_press(Msg::ImportServers),
-            "PuTTY (.reg), MobaXterm (.mxtsessions), CSV, Ansible inventory or config.yaml",
-            None,
-        ),
-        pick_list(
+    // Everything that adds is under one button.
+    let adds: Vec<Add> = crate::profile_form::KINDS
+        .into_iter()
+        .map(Add::Profile)
+        .chain([Add::Group, Add::File])
+        .chain(
             term_config::Cloud::ALL
-                .map(term_config::Cloud::name)
-                .to_vec(),
-            None::<&'static str>,
-            Msg::ImportCloud,
+                .into_iter()
+                .map(|c| Add::Cloud(c.name())),
         )
-        .placeholder(crate::i18n::tr("From a cloud"))
-        .width(170),
-    ]
-    .spacing(8)
-    .align_y(iced::Center);
+        .collect();
+    let add = pick_list(adds, None::<Add>, |add| match add {
+        Add::Profile(kind) => Msg::ProfileNew(kind.to_string()),
+        Add::Group => Msg::GroupAsk,
+        Add::File => Msg::ImportServers,
+        Add::Cloud(name) => Msg::ImportCloud(name),
+    })
+    .placeholder(format!("+ {}", crate::i18n::tr("Add")))
+    .width(150);
     // In a narrow window the filter keeps a line of its own.
     let bar: Element<'a, Msg> = if narrow() {
-        column![filter, buttons].spacing(8).into()
+        column![filter, add].spacing(8).into()
     } else {
-        row![filter, buttons]
-            .spacing(8)
-            .align_y(iced::Center)
-            .into()
+        row![filter, add].spacing(8).align_y(iced::Center).into()
     };
     let new_group = row![
         text_input(crate::i18n::tr("New group name"), &state.group_name)
@@ -3443,6 +3436,7 @@ fn page_profiles<'a>(
     ]
     .spacing(8)
     .align_y(iced::Center);
+    let new_group = state.naming_group.then_some(new_group);
     let mut list = Column::new().spacing(6);
     let mut first = true;
     for (group, entries) in groups {
@@ -3683,6 +3677,27 @@ fn page_config_file<'a>(state: &'a State, fg: Color) -> Element<'a, Msg> {
     ]
     .spacing(8);
     col.push(buttons.wrap()).into()
+}
+
+/// What the button that adds offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Add {
+    Profile(&'static str),
+    Group,
+    File,
+    Cloud(&'static str),
+}
+
+impl std::fmt::Display for Add {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let tr = crate::i18n::tr;
+        match self {
+            Add::Profile(kind) => write!(f, "{kind}"),
+            Add::Group => f.write_str(tr("Group")),
+            Add::File => f.write_str(tr("Import from a file...")),
+            Add::Cloud(name) => write!(f, "{}: {name}", tr("From a cloud")),
+        }
+    }
 }
 
 #[cfg(test)]
