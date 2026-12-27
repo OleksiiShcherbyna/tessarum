@@ -1369,9 +1369,19 @@ async fn blocking<T: Send + 'static>(
         .unwrap_or_else(|e| Err(e.to_string()))
 }
 
+/// Installed by the Microsoft Store, which keeps it up to date and lets nothing else write there.
+fn from_store(exe: &std::path::Path) -> bool {
+    exe.components().any(|c| c.as_os_str() == "WindowsApps")
+}
+
 fn check_for_update(quiet: bool) -> Task<Msg> {
     Task::perform(
-        blocking(|| term_update::check(env!("CARGO_PKG_VERSION")).map_err(|e| e.to_string())),
+        blocking(|| {
+            if std::env::current_exe().is_ok_and(|exe| from_store(&exe)) {
+                return Ok(None);
+            }
+            term_update::check(env!("CARGO_PKG_VERSION")).map_err(|e| e.to_string())
+        }),
         move |answer| Msg::UpdateFound(answer, quiet),
     )
 }

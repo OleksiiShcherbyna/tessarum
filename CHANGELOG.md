@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A package for the Microsoft Store can be built (Actions, MSIX). Installed from there, the program leaves updates to the Store.
 - The containers window is wider and reads its list again every ten seconds.
 - One button adds in Settings, Profiles. The welcome card shows the colour schemes in their colours. The pane bar is shorter: Ports and Pin are in its menu. The command palette lists servers before window actions.
 - The chat keeps earlier conversations. Where a server does not mark its commands, the chat offers to switch that on in its profile.
