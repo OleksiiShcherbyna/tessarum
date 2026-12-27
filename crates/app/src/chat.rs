@@ -123,6 +123,14 @@ pub enum Msg {
     /// What a provider says it has.
     Listed(Backend, Vec<Model>),
     Clear,
+    /// Put this conversation away and start another.
+    New,
+    /// Show the conversations put away, or hide them.
+    History,
+    /// Go back to one of them.
+    Open(usize),
+    /// Switch on the marking of commands for this server's profile.
+    MarkCommands(String),
     Close,
     Focus,
     Copy(String),
@@ -163,6 +171,7 @@ pub enum Action {
     Attach(Source),
     Stop,
     Settings,
+    MarkCommands(String),
     Closed,
 }
 
@@ -191,6 +200,22 @@ pub struct Chat {
     ticket: u64,
     /// Counts the conversations: what a command of a cleared one printed is dropped.
     conversation: u64,
+    /// The conversations put away, the newest last.
+    past: Vec<Vec<Turn>>,
+    /// Their list is shown in place of the conversation.
+    history: bool,
+    /// A server's profile where a command could not be run for want of marks.
+    pub unmarked: Option<String>,
+}
+
+/// How many conversations are kept besides the one in front.
+const MOST_PAST: usize = 20;
+
+/// What is kept between launches. A file of an earlier version is the turns alone.
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct Kept {
+    current: Vec<Turn>,
+    past: Vec<Vec<Turn>>,
 }
 
 impl Chat {
@@ -212,16 +237,26 @@ impl Chat {
         self.backends = backends;
     }
 
-    /// The conversation to keep for the next launch; failures are not worth keeping.
+    /// The conversations to keep for the next launch; failures are not worth keeping.
     pub fn to_text(&self) -> String {
-        let kept: Vec<&Turn> = self.turns.iter().filter(|t| !t.failed).collect();
-        let kept = &kept[kept.len().saturating_sub(100)..];
-        serde_json::to_string(&kept).unwrap_or_default()
+        let kept = |turns: &[Turn]| {
+            let whole: Vec<Turn> = turns.iter().filter(|t| !t.failed).cloned().collect();
+            whole[whole.len().saturating_sub(100)..].to_vec()
+        };
+        serde_json::to_string(&Kept {
+            current: kept(&self.turns),
+            past: self.past.iter().map(|t| kept(t)).collect(),
+        })
+        .unwrap_or_default()
     }
 
-    /// Takes up a kept conversation; a file that cannot be read is no conversation.
+    /// Takes up what was kept; a file that cannot be read is no conversation.
     pub fn restore(&mut self, text: &str) {
-        self.turns = serde_json::from_str(text).unwrap_or_default();
+        let kept = serde_json::from_str::<Kept>(text).unwrap_or_else(|_| Kept {
+            current: serde_json::from_str(text).unwrap_or_default(),
+            past: Vec::new(),
+        });
+        (self.turns, self.past) = (kept.current, kept.past);
     }
 
     /// Takes the choice written in the settings. Who cannot answer on this computer is passed
@@ -380,7 +415,28 @@ impl Chat {
                     self.lists.insert(backend, list);
                 }
             }
+            Msg::New => {
+                let stop = self.leave();
+                self.history = false;
+                return stop.then_some(Action::Stop);
+            }
+            Msg::History => self.history = !self.history && !self.past.is_empty(),
+            Msg::Open(i) => {
+                if i < self.past.len() {
+                    let wanted = self.past.remove(i);
+                    let stop = self.leave();
+                    self.turns = wanted;
+                    self.history = false;
+                    return stop.then_some(Action::Stop);
+                }
+            }
+            Msg::MarkCommands(profile) => {
+                self.unmarked = None;
+                return Some(Action::MarkCommands(profile));
+            }
             Msg::Clear => {
+                self.history = false;
+                self.unmarked = None;
                 self.conversation += 1;
                 self.turns.clear();
                 self.attached = None;
@@ -405,6 +461,27 @@ impl Chat {
             }
         }
         None
+    }
+
+    /// Puts the conversation in front away, and says whether an answer was still coming.
+    fn leave(&mut self) -> bool {
+        let stop = self.waiting.take().is_some();
+        self.conversation += 1;
+        self.partial.clear();
+        self.attached = None;
+        self.unmarked = None;
+        let turns = std::mem::take(&mut self.turns);
+        if turns.iter().any(|t| !t.failed) {
+            self.past.push(turns);
+            let extra = self.past.len().saturating_sub(MOST_PAST);
+            self.past.drain(..extra);
+        }
+        stop
+    }
+
+    /// Whether there is anything to keep.
+    pub fn is_empty(&self) -> bool {
+        self.turns.is_empty() && self.past.is_empty()
     }
 
     /// Puts a turn of the person's into the conversation and asks for the answer.
@@ -478,7 +555,9 @@ impl Chat {
         };
         let head = row![
             text(crate::i18n::tr("AI chat")).size(14).width(Fill),
-            tool(Icon::Trash, "New chat", Msg::Clear),
+            tool(Icon::Plus, "New chat", Msg::New),
+            tool(Icon::Book, "Earlier chats", Msg::History),
+            tool(Icon::Trash, "Delete this chat", Msg::Clear),
             tool(Icon::Close, "Close", Msg::Close),
         ]
         .spacing(6)
@@ -535,6 +614,42 @@ impl Chat {
             } else {
                 written(&self.partial, tk, mono, pane)
             });
+        }
+
+        if let Some(profile) = &self.unmarked {
+            talk = talk
+                .push(
+                    text(crate::i18n::tr(
+                        "To run commands from the chat, this server has to mark them. It takes effect in a new tab.",
+                    ))
+                    .size(13)
+                    .color(tk.text_muted),
+                )
+                .push(
+                    button(text(crate::i18n::tr("Switch on")).size(13))
+                        .style(kit::primary)
+                        .on_press(Msg::MarkCommands(profile.clone())),
+                );
+        }
+        if self.history {
+            talk = Column::new().spacing(4).width(Fill);
+            for (i, turns) in self.past.iter().enumerate().rev() {
+                let first = turns.first().map_or("", |t| t.text.as_str());
+                let name: String = first
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(60)
+                    .collect();
+                talk = talk.push(
+                    button(text(name).size(13))
+                        .width(Fill)
+                        .padding([6, 8])
+                        .style(kit::ghost)
+                        .on_press(Msg::Open(i)),
+                );
+            }
         }
 
         let ready = self.backend.is_some() && self.waiting.is_none() && !self.input.is_empty();
@@ -804,6 +919,26 @@ mod tests {
         c.update(Msg::Clear);
         assert!(c.update(Msg::Ran(conversation, "late".into())).is_none());
         assert!(c.turns.is_empty());
+    }
+
+    #[test]
+    fn earlier_conversations_are_kept_and_come_back() {
+        let mut c = ready();
+        send(&mut c, "first");
+        c.update(Msg::Answer(1, Ok("one".into())));
+        c.update(Msg::New);
+        assert!(c.turns.is_empty());
+        send(&mut c, "second");
+        c.update(Msg::Open(0));
+        assert_eq!(c.turns[0].text, "first");
+        let mut other = ready();
+        other.restore(&c.to_text());
+        assert_eq!(other.turns[0].text, "first");
+        other.update(Msg::Open(0));
+        assert_eq!(other.turns[0].text, "second");
+        // A file of the version before held one conversation.
+        other.restore(r#"[{"mine":true,"text":"old","failed":false}]"#);
+        assert_eq!(other.turns[0].text, "old");
     }
 
     #[test]

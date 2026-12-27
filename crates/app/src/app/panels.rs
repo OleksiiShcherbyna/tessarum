@@ -344,7 +344,7 @@ impl App {
             Who::Key { id: "openai", .. } => Backend::OpenAi,
             Who::Key { .. } => Backend::OpenRouter,
         });
-        if self.chat.turns.is_empty()
+        if self.chat.is_empty()
             && self.settings.config.ai_chat.keep
             && let Some(text) = self
                 .chat_file()
@@ -415,7 +415,7 @@ impl App {
         let Some(file) = self.chat_file() else {
             return;
         };
-        if self.settings.config.ai_chat.keep && !self.chat.turns.is_empty() {
+        if self.settings.config.ai_chat.keep && !self.chat.is_empty() {
             let _ = term_config::write_private(&file, &self.chat.to_text());
         } else {
             let _ = std::fs::remove_file(file);
@@ -452,6 +452,18 @@ impl App {
             && self.at_empty_prompt(pane).is_ok()
             && self.ask_person(pane, command, true, reply).is_ok();
         if !ready {
+            // A saved server that does not mark its commands can be switched on from here.
+            self.chat.unmarked = self
+                .panes
+                .get(&pane)
+                .map(|p| p.profile.clone())
+                .filter(|n| {
+                    self.settings
+                        .config
+                        .profiles
+                        .get(n)
+                        .is_some_and(|c| c.kind == "ssh" && c.command_blocks != Some(true))
+                });
             self.notice = Some(
                 crate::i18n::tr(
                     "It cannot run there now: the terminal in front needs an empty prompt with marked commands.",
@@ -474,7 +486,11 @@ impl App {
         use crate::chat::Action;
         // A choice made in the panel is the one it opens with next time.
         let picked = matches!(msg, crate::chat::Msg::Pick(_) | crate::chat::Msg::Model(_));
-        let ended = matches!(msg, crate::chat::Msg::Answer(..) | crate::chat::Msg::Clear);
+        use crate::chat::Msg as Said;
+        let ended = matches!(
+            msg,
+            Said::Answer(..) | Said::Clear | Said::New | Said::Open(_)
+        );
         if self.chat.wants_screen(&msg) {
             let screen = self.terminal_part(crate::chat::Source::Screen);
             self.chat.update(crate::chat::Msg::Attached(screen));
@@ -561,6 +577,15 @@ impl App {
                 command,
                 conversation,
             }) => return self.run_from_chat(command, conversation),
+            Some(Action::MarkCommands(name)) => {
+                if let Some(profile) = self.settings.config.profiles.get_mut(&name) {
+                    profile.command_blocks = Some(true);
+                    self.save_config();
+                    self.notice = Some(
+                        crate::i18n::tr("Switched on. Open a new tab to the server.").to_string(),
+                    );
+                }
+            }
             Some(Action::Settings) => self.open_settings(),
             Some(Action::Closed) | None => {}
         }
