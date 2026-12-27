@@ -413,6 +413,7 @@ impl Runbooks {
                             mono,
                             &|_, _| Msg::Reload,
                             &|_| Msg::Reload,
+                            None,
                         ),
                         Part::Step(command) => step_view(doc, i, command, theme, mono),
                     });

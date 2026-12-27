@@ -43,6 +43,7 @@ fn main() {
     let handle = Handle(NonNull::from(&*view).cast());
 
     let mut screen = term_access::Screen {
+        page: Vec::new(),
         title: "Tessarum".into(),
         tabs: vec![("shell".into(), true)],
         lines: vec!["$ echo hello".into(), "hello".into()],

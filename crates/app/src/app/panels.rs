@@ -440,6 +440,36 @@ impl App {
         }))
     }
 
+    /// Puts a command of the chat to the person; after a yes it runs in the terminal in front,
+    /// and what it printed goes back to the chat.
+    fn run_from_chat(&mut self, command: String, conversation: u64) -> Task<Msg> {
+        let Some(pane) = self.workspace.active_pane() else {
+            return Task::none();
+        };
+        let (reply, printed) = tokio::sync::oneshot::channel();
+        let ready = !command.trim().is_empty()
+            && !command.chars().any(char::is_control)
+            && self.at_empty_prompt(pane).is_ok()
+            && self.ask_person(pane, command, true, reply).is_ok();
+        if !ready {
+            self.notice = Some(
+                crate::i18n::tr(
+                    "It cannot run there now: the terminal in front needs an empty prompt with marked commands.",
+                )
+                .to_string(),
+            );
+            return Task::none();
+        }
+        if let Some(send) = self.pending_mcp.as_mut() {
+            send.chat = true;
+        }
+        Task::perform(printed, move |printed| match printed {
+            Ok(Ok(printed)) => Msg::Chat(crate::chat::Msg::Ran(conversation, printed)),
+            // Declined, or the terminal went away: the chat stays as it was.
+            _ => Msg::Noop,
+        })
+    }
+
     pub(super) fn on_chat(&mut self, msg: crate::chat::Msg) -> Task<Msg> {
         use crate::chat::Action;
         // A choice made in the panel is the one it opens with next time.
@@ -527,6 +557,10 @@ impl App {
                     return self.update_inner(Msg::AiType(pane, command));
                 }
             }
+            Some(Action::Run {
+                command,
+                conversation,
+            }) => return self.run_from_chat(command, conversation),
             Some(Action::Settings) => self.open_settings(),
             Some(Action::Closed) | None => {}
         }

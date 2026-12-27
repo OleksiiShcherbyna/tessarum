@@ -24,12 +24,18 @@ pub struct Screen {
     pub cursor: Option<(usize, usize)>,
     /// A question or a notice over the terminal, to be read out.
     pub says: Option<String>,
+    /// The words on the rest of the window: buttons, settings, panels, answers.
+    pub page: Vec<String>,
 }
 
 const WINDOW: NodeId = NodeId(0);
 const TABS: NodeId = NodeId(1);
 const TERMINAL: NodeId = NodeId(2);
 const SAYS: NodeId = NodeId(3);
+const PAGE: NodeId = NodeId(4);
+const FIRST_WORDS: u64 = 1_000;
+/// As many pieces of the window as are told; the runs of the terminal are numbered after them.
+const MOST_WORDS: usize = 600;
 const FIRST_TAB: u64 = 100;
 const FIRST_RUN: u64 = 10_000;
 /// The starts of words are counted in a byte, so a longer line is told in pieces.
@@ -105,6 +111,21 @@ pub fn tree(screen: &Screen) -> TreeUpdate {
         nodes.push((SAYS, says));
         children.push(SAYS);
     }
+    if !screen.page.is_empty() {
+        let mut page = Node::new(Role::Group);
+        page.set_label("Window");
+        let mut ids = Vec::new();
+        for (i, words) in screen.page.iter().take(MOST_WORDS).enumerate() {
+            let id = NodeId(FIRST_WORDS + i as u64);
+            let mut node = Node::new(Role::Label);
+            node.set_value(words.as_str());
+            ids.push(id);
+            nodes.push((id, node));
+        }
+        page.set_children(ids);
+        nodes.push((PAGE, page));
+        children.push(PAGE);
+    }
     window.set_children(children);
     nodes.push((WINDOW, window));
 
@@ -146,6 +167,7 @@ mod tests {
             lines: vec!["$ ls  -la".into(), "ü".repeat(300)],
             cursor: Some((1, 260)),
             says: None,
+            page: vec!["Settings".into(), "Theme".into()],
         });
         assert_eq!(node(&update, TABS).children().len(), 2);
         assert_eq!(node(&update, TERMINAL).children().len(), 3);
@@ -163,5 +185,10 @@ mod tests {
         assert_eq!(at.node, NodeId(FIRST_RUN + 2));
         assert_eq!(at.character_index, 5);
         assert!(update.nodes.iter().all(|(id, _)| *id != SAYS));
+        assert_eq!(node(&update, PAGE).children().len(), 2);
+        assert_eq!(
+            node(&update, NodeId(FIRST_WORDS + 1)).value(),
+            Some("Theme")
+        );
     }
 }

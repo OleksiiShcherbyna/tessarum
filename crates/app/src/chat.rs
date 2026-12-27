@@ -3,7 +3,9 @@
 //!
 //! Nothing from the terminal is sent unless asked for: a piece attached to one question, or, while
 //! the person has switched it on, the end of the active terminal with each. The model gets no
-//! tools and can run nothing; a command in an answer can be copied or typed at your prompt, not run.
+//! tools and runs nothing by itself. A command in an answer can be copied, typed at your prompt,
+//! or run there after you have read it and said yes; what it printed then goes back, with secrets
+//! hidden, and the answer goes on from it.
 
 use std::collections::HashMap;
 
@@ -125,6 +127,10 @@ pub enum Msg {
     Focus,
     Copy(String),
     Type(String),
+    /// Run a command of an answer, once the person has said yes.
+    Run(String),
+    /// What it printed. The number is the conversation that asked.
+    Ran(u64, String),
     Settings,
 }
 
@@ -149,6 +155,11 @@ pub enum Action {
     },
     Copy(String),
     Type(String),
+    /// Ask the person, run it, and bring back what it printed.
+    Run {
+        command: String,
+        conversation: u64,
+    },
     Attach(Source),
     Stop,
     Settings,
@@ -178,6 +189,8 @@ pub struct Chat {
     /// The question waited for. An answer with another number is out of date.
     waiting: Option<u64>,
     ticket: u64,
+    /// Counts the conversations: what a command of a cleared one printed is dropped.
+    conversation: u64,
 }
 
 impl Chat {
@@ -285,22 +298,28 @@ impl Chat {
                     return None;
                 }
                 self.input.clear();
-                self.turns.push(Turn {
-                    mine: true,
-                    text: question,
-                    attached: self.attached.take().unwrap_or_default(),
-                    failed: false,
+                let attached = self.attached.take().unwrap_or_default();
+                return Some(self.ask(backend, question, attached));
+            }
+            Msg::Run(command) => {
+                self.focused = false;
+                return Some(Action::Run {
+                    command,
+                    conversation: self.conversation,
                 });
-                self.partial.clear();
-                self.ticket += 1;
-                self.waiting = Some(self.ticket);
-                let model = self.model.clone();
-                return Some(Action::Ask {
-                    backend,
-                    model,
-                    prompt: self.prompt(),
-                    ticket: self.ticket,
-                });
+            }
+            Msg::Ran(conversation, printed) => {
+                if conversation != self.conversation {
+                    return None;
+                }
+                match self.backend {
+                    Some(backend) if self.waiting.is_none() => {
+                        let said = crate::i18n::tr("I ran the command.").to_string();
+                        return Some(self.ask(backend, said, printed));
+                    }
+                    // Another answer is being written: it goes with the next question.
+                    _ => self.attached = Some(printed),
+                }
             }
             Msg::Answer(ticket, answer) => {
                 if self.waiting == Some(ticket) {
@@ -362,6 +381,7 @@ impl Chat {
                 }
             }
             Msg::Clear => {
+                self.conversation += 1;
                 self.turns.clear();
                 self.attached = None;
                 self.partial.clear();
@@ -385,6 +405,25 @@ impl Chat {
             }
         }
         None
+    }
+
+    /// Puts a turn of the person's into the conversation and asks for the answer.
+    fn ask(&mut self, backend: Backend, question: String, attached: String) -> Action {
+        self.turns.push(Turn {
+            mine: true,
+            text: question,
+            attached,
+            failed: false,
+        });
+        self.partial.clear();
+        self.ticket += 1;
+        self.waiting = Some(self.ticket);
+        Action::Ask {
+            backend,
+            model: self.model.clone(),
+            prompt: self.prompt(),
+            ticket: self.ticket,
+        }
     }
 
     /// What is sent: the question alone, or with the conversation before it.
@@ -671,6 +710,7 @@ fn written<'a>(answer: &str, tk: Tokens, mono: Font, pane: PaneId) -> Element<'a
             mono,
             &|_, command| Msg::Type(command),
             &Msg::Copy,
+            Some(&Msg::Run),
         ));
     }
     let copy = button(
@@ -745,6 +785,25 @@ mod tests {
         c.update(Msg::Detach);
         c.update(Msg::Input("   ".into()));
         assert!(!c.wants_screen(&Msg::Send));
+    }
+
+    #[test]
+    fn what_a_command_printed_goes_back_and_the_answer_goes_on() {
+        let mut c = ready();
+        send(&mut c, "how full is the disk");
+        c.update(Msg::Answer(1, Ok("```\ndf -h\n```".into())));
+        let Some(Action::Run { conversation, .. }) = c.update(Msg::Run("df -h".into())) else {
+            panic!("the window is asked to run it");
+        };
+        let Some(Action::Ask { prompt, .. }) =
+            c.update(Msg::Ran(conversation, "output:\n/ 58%".into()))
+        else {
+            panic!("the model is shown the output");
+        };
+        assert!(prompt.contains("/ 58%"));
+        c.update(Msg::Clear);
+        assert!(c.update(Msg::Ran(conversation, "late".into())).is_none());
+        assert!(c.turns.is_empty());
     }
 
     #[test]

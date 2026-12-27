@@ -388,7 +388,9 @@ pub fn view<'a, M: Clone + 'a>(
                 answer.clone()
             };
             for block in parse(&source) {
-                body = body.push(block_view(block, card.pane, tk, mono, &on_type, &on_copy));
+                body = body.push(block_view(
+                    block, card.pane, tk, mono, &on_type, &on_copy, None,
+                ));
             }
         }
     }
@@ -433,6 +435,7 @@ pub(crate) fn block_view<'a, M: Clone + 'a>(
     mono: Font,
     on_type: &impl Fn(PaneId, String) -> M,
     on_copy: &impl Fn(String) -> M,
+    on_run: Option<&dyn Fn(String) -> M>,
 ) -> Element<'a, M> {
     match block {
         Block::Heading(h) => text(h).size(15).color(tk.text_primary).into(),
@@ -467,6 +470,9 @@ pub(crate) fn block_view<'a, M: Clone + 'a>(
                                     None,
                                 )
                             };
+                            if let Some(run) = on_run {
+                                line = line.push(small(Icon::Play, "Run", run(command.clone())));
+                            }
                             line = line
                                 .push(small(Icon::Copy, "Copy", on_copy(command.clone())))
                                 .push(small(
@@ -499,13 +505,35 @@ pub(crate) fn block_view<'a, M: Clone + 'a>(
             let whole = if several { "Copy all" } else { "Copy" };
             let mut parts = vec![(part(Icon::Copy, whole), on_copy(code.clone()))];
             // One command can be typed at the prompt; a longer piece is only copied.
-            if code.lines().filter(|l| !l.trim().is_empty()).count() == 1 {
+            let one = code.lines().filter(|l| !l.trim().is_empty()).count() == 1;
+            let run = on_run.filter(|_| one).map(|run| {
+                button(
+                    row![
+                        icon(Icon::Play, 11.0),
+                        text(crate::i18n::tr("Run")).size(12)
+                    ]
+                    .spacing(6)
+                    .align_y(iced::Center),
+                )
+                .padding([4, 10])
+                .style(crate::kit::primary)
+                .on_press(run(code.trim().to_string()))
+            });
+            if one {
                 parts.push((
                     part(Icon::Terminal, "Type at prompt"),
                     on_type(pane, code.trim().to_string()),
                 ));
             }
-            let actions = row![text("").width(Fill), crate::segments::segmented(parts)];
+            let mut actions = column![row![
+                text("").width(Fill),
+                crate::segments::segmented(parts)
+            ]]
+            .spacing(6);
+            // On a line of its own: a narrow panel has no room beside the others.
+            if let Some(run) = run {
+                actions = actions.push(row![text("").width(Fill), run]);
+            }
             container(column![lines, actions].spacing(8))
                 .padding(10)
                 .width(Fill)

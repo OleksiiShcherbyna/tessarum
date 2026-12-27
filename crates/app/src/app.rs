@@ -474,6 +474,9 @@ enum Msg {
     /// The screen reader has been told this.
     #[cfg(target_os = "macos")]
     Heard(term_access::Screen),
+    /// The words found on the window.
+    #[cfg(target_os = "macos")]
+    Words(Vec<String>),
     /// A task on a server, step by step.
     ServerAgentOpen(PaneId),
     ServerAgent(server_agent::Msg2),
@@ -672,6 +675,8 @@ struct McpSend {
     reply: tokio::sync::oneshot::Sender<Result<String, String>>,
     /// The terminal is on a server marked as production.
     production: bool,
+    /// Asked by the person's own chat, which is shown what it printed.
+    chat: bool,
 }
 
 /// A close that waits for the answer to "Close this?".
@@ -1310,6 +1315,9 @@ struct App {
     /// What the screen reader was told last; `None` until the bridge is on the window.
     #[cfg(target_os = "macos")]
     heard: Option<term_access::Screen>,
+    /// The words on the window, as last read for a screen reader.
+    #[cfg(target_os = "macos")]
+    page: Vec<String>,
 }
 
 fn search_id() -> iced::widget::Id {
@@ -1447,6 +1455,8 @@ impl App {
             title: "Tessarum".into(),
             #[cfg(target_os = "macos")]
             heard: None,
+            #[cfg(target_os = "macos")]
+            page: Vec::new(),
             pending_paste: None,
             pending_close: None,
             reconnects: std::collections::HashMap::new(),

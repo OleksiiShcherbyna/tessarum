@@ -135,6 +135,7 @@ impl App {
             run,
             place,
             reply,
+            chat: false,
         });
         Ok(())
     }

@@ -273,6 +273,31 @@ fn an_agent_runs_a_command_only_at_an_empty_prompt_and_after_a_yes() {
 }
 
 #[test]
+fn the_chat_runs_a_command_only_after_a_yes() {
+    let (mut app, _) = App::boot();
+    app.paths = None;
+    let pane = app.workspace.active_pane().expect("pane");
+    let mark = |m: &str| format!("\x1b]133;{m}\x07");
+    let run = |app: &mut App| {
+        let _ = app.update(Msg::Chat(crate::chat::Msg::Run("uptime".into())));
+    };
+    // The shell marks nothing yet: there is no telling when the command would end.
+    run(&mut app);
+    assert!(app.pending_mcp.is_none());
+    assert!(app.notice.take().is_some());
+    let ready = format!("{}$ {}", mark("A"), mark("B"));
+    show(&mut app, pane, (60, 8), &ready);
+    run(&mut app);
+    assert!(app.pending_mcp.as_ref().is_some_and(|m| m.chat && m.run));
+    assert!(app.agent_runs.is_empty(), "nothing runs before the yes");
+    let _ = app.update(Msg::McpAnswer(false));
+    assert!(app.agent_runs.is_empty());
+    run(&mut app);
+    let _ = app.update(Msg::McpAnswer(true));
+    assert!(app.agent_runs.contains_key(&pane));
+}
+
+#[test]
 fn the_agents_list_puts_the_one_that_waits_first_and_leads_to_it() {
     let (mut app, _) = App::boot();
     app.paths = None;

@@ -20,6 +20,8 @@ impl App {
         let resized = matches!(msg, Msg::Resized(_) | Msg::Autosave | Msg::TitleGrip(_));
         let title = self.title.clone();
         let front = self.workspace.active_pane();
+        #[cfg(target_os = "macos")]
+        let reread = !matches!(msg, Msg::Words(_) | Msg::Heard(_));
         let mut task = self.update_inner(msg);
         if front != self.workspace.active_pane() && self.settings.config.window.status_bar {
             self.refresh_context();
@@ -63,6 +65,10 @@ impl App {
         #[cfg(target_os = "macos")]
         {
             task = Task::batch([task, self.tell_screen_reader()]);
+            // Not after its own answers, which would read for ever.
+            if reread {
+                task = Task::batch([task, self.read_window()]);
+            }
         }
         task
     }
@@ -197,6 +203,8 @@ impl App {
             Msg::Watched => self.heard = Some(term_access::Screen::default()),
             #[cfg(target_os = "macos")]
             Msg::Heard(screen) => self.heard = Some(screen),
+            #[cfg(target_os = "macos")]
+            Msg::Words(words) => self.page = words,
             Msg::Tip(tip) => return self.on_tip(tip),
             Msg::GroupRun(m) => return self.on_group_run(m),
             Msg::CopyMade(profile, made) => match made {

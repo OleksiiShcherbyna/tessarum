@@ -361,11 +361,20 @@ pub(super) fn paste_dialog(p: &PendingPaste, window: Size, picked: bool) -> Elem
 }
 
 pub(super) fn mcp_dialog(m: &McpSend, window: Size, picked: bool) -> Element<'_, Msg> {
-    let (question, yes) = if m.run {
+    let (question, yes) = if m.chat {
+        ("Run this command from the chat?", "Run it")
+    } else if m.run {
         ("An agent wants to run a command.", "Run it")
     } else {
         ("An agent wants to type into a terminal.", "Type it")
     };
+    let goes = m.chat.then(|| {
+        text(crate::i18n::tr(
+            "What it prints goes to the chat's model, with secrets hidden.",
+        ))
+        .size(13)
+        .style(crate::kit::muted)
+    });
     let mut warnings = Vec::new();
     if m.production {
         warnings.push(crate::i18n::tr("This is a production server."));
@@ -395,6 +404,7 @@ pub(super) fn mcp_dialog(m: &McpSend, window: Size, picked: bool) -> Element<'_,
             text(visible(&m.place)).size(13),
             warnings,
             preview(visible(&m.text), window, 190.0),
+            column![].push(goes),
             actions(
                 button(text(crate::i18n::tr("Decline")))
                     .style(crate::kit::ringed(crate::kit::secondary, !picked))
