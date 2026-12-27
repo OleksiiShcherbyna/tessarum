@@ -722,6 +722,23 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_to_upload_is_walked_without_following_links() {
+        let dir = tempfile::tempdir().expect("folder");
+        let root = dir.path();
+        std::fs::create_dir(root.join("sub")).expect("sub");
+        std::fs::write(root.join("sub/a.txt"), "abc").expect("file");
+        // A link could lead out of the folder, or round in a circle.
+        std::os::unix::fs::symlink("/etc", root.join("out")).expect("link");
+        std::os::unix::fs::symlink(root, root.join("sub/again")).expect("link");
+        let (mut folders, mut files) = (Vec::new(), Vec::new());
+        collect_local(root, "/srv/x", &mut folders, &mut files).expect("walked");
+        assert_eq!(folders, ["/srv/x/sub"]);
+        let sent: Vec<(&str, u64)> = files.iter().map(|f| (f.1.as_str(), f.2)).collect();
+        assert_eq!(sent, [("/srv/x/sub/a.txt", 3)]);
+    }
+
     #[test]
     fn sizes_read_like_a_file_manager() {
         assert_eq!(human_size(0), "0 B");
