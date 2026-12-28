@@ -1966,8 +1966,9 @@ impl App {
             }
             p.snapshot = s;
         }
-        #[cfg(target_os = "macos")]
-        self.look_for_no_route(pane);
+        if cfg!(target_os = "macos") {
+            self.look_for_no_route(pane);
+        }
         if let Some(p) = self.panes.get_mut(&pane) {
             p.suggestion =
                 if self.settings.config.terminal.suggest_commands && !p.snapshot.modes.alt_screen {
