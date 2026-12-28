@@ -675,10 +675,19 @@ fn a_press_outside_the_commands_menu_closes_it() {
 }
 
 /// Writes demonstration text into a pane's picture, after the window has settled. A line that
-/// starts with `$ ` is a prompt and its command.
-fn write_in(app: &mut App, pane: PaneId, lines: &[&str]) {
+/// starts with `$ ` is a prompt and its command; `\x1b[32m` and its like colour what follows.
+fn write_in(app: &mut App, pane: PaneId, host: &str, lines: &[&str]) {
     let rgb = |r, g, b| term_core::Rgb { r, g, b };
-    let (plain, green, blue) = (rgb(205, 214, 228), rgb(126, 211, 140), rgb(98, 172, 255));
+    let plain = rgb(205, 214, 228);
+    let coloured = |code: &str| match code {
+        "31" => rgb(240, 113, 120),
+        "32" => rgb(126, 211, 140),
+        "33" => rgb(240, 200, 110),
+        "34" => rgb(98, 172, 255),
+        "36" => rgb(92, 207, 214),
+        "90" => rgb(128, 140, 160),
+        _ => plain,
+    };
     let Some(p) = app.panes.get_mut(&pane) else {
         return;
     };
@@ -690,28 +699,127 @@ fn write_in(app: &mut App, pane: PaneId, lines: &[&str]) {
         attrs: term_core::Attrs::default(),
     };
     snap.cells = vec![cell; snap.cols * snap.rows];
-    let prompt = "deploy@web-01:~$ ";
+    let mut end = 0;
     for (row, line) in lines.iter().take(snap.rows).enumerate() {
-        let command = line.strip_prefix("$ ");
-        let text = command.map_or_else(|| (*line).to_string(), |c| format!("{prompt}{c}"));
-        for (col, ch) in text.chars().take(snap.cols).enumerate() {
-            cell.ch = ch;
-            cell.fg = match command {
-                Some(_) if col < prompt.find(':').unwrap_or(0) => green,
-                Some(_) if col < prompt.len() - 2 => blue,
-                _ => plain,
-            };
-            snap.cells[row * snap.cols + col] = cell;
+        let line = line.strip_prefix("$ ").map_or_else(
+            || (*line).to_string(),
+            |c| format!("\x1b[32mdeploy@{host}\x1b[0m:\x1b[34m~\x1b[0m$ {c}"),
+        );
+        cell.fg = plain;
+        end = 0;
+        let mut rest = line.chars();
+        while let Some(ch) = rest.next() {
+            if ch == '\x1b' {
+                let code: String = rest.by_ref().skip(1).take_while(|c| *c != 'm').collect();
+                cell.fg = coloured(&code);
+            } else if end < snap.cols {
+                cell.ch = ch;
+                snap.cells[row * snap.cols + end] = cell;
+                end += 1;
+            }
         }
     }
     if let Some(cursor) = snap.cursor.as_mut() {
         cursor.row = lines.len().saturating_sub(1).min(snap.rows - 1);
-        cursor.col = (lines.last().map_or(0, |l| l.len()) + prompt.len() - 2).min(snap.cols - 1);
+        cursor.col = end.min(snap.cols - 1);
     }
 }
 
-/// The pictures of the README that show one window: run by hand, with a HOME that holds
-/// nothing of yours, so that no server of your own gets into them.
+/// What the main pane of the README's pictures shows.
+const ON_WEB: [&str; 21] = [
+    "$ systemctl status nginx",
+    "\x1b[32m●\x1b[0m nginx.service - A high performance web server",
+    "     Active: \x1b[32mactive (running)\x1b[0m since Mon 09:12:04; 3h ago",
+    "   Main PID: 812 (nginx)",
+    "     Memory: 14.2M",
+    "$ df -h /",
+    "\x1b[90mFilesystem      Size  Used Avail Use% Mounted on\x1b[0m",
+    "/dev/vda1        80G   61G   16G  \x1b[33m80%\x1b[0m /",
+    "$ docker ps",
+    "\x1b[90mNAME      IMAGE          STATUS\x1b[0m",
+    "web       nginx:1.27     \x1b[32mUp 2 hours (healthy)\x1b[0m",
+    "db        postgres:17    \x1b[32mUp 2 hours (healthy)\x1b[0m",
+    "worker    app:latest     \x1b[31mExited (1) 3 minutes ago\x1b[0m",
+    "$ curl -sI localhost | head -3",
+    "\x1b[36mHTTP/1.1\x1b[0m \x1b[32m200 OK\x1b[0m",
+    "\x1b[36mServer:\x1b[0m nginx/1.27.3",
+    "\x1b[36mContent-Type:\x1b[0m text/html",
+    "$ uptime",
+    " 12:14:31 up 41 days,  2:07,  1 user,  load average: 0.18, 0.22, 0.20",
+    "",
+    "$ ",
+];
+
+/// What it shows when a command has just failed.
+const FAILED: [&str; 10] = [
+    "$ sudo nginx -t",
+    "nginx: \x1b[32mconfiguration file /etc/nginx/nginx.conf test is successful\x1b[0m",
+    "$ sudo systemctl start nginx",
+    "\x1b[31mJob for nginx.service failed\x1b[0m because the control process exited with error code.",
+    "$ journalctl -u nginx -n 3",
+    "systemd[1]: Starting nginx.service...",
+    "nginx[2210]: bind() to 0.0.0.0:80 failed (98: \x1b[31mAddress already in use\x1b[0m)",
+    "systemd[1]: nginx.service: \x1b[31mFailed\x1b[0m with result 'exit-code'.",
+    "",
+    "$ ",
+];
+
+/// And the one beside it.
+const ON_API: [&str; 19] = [
+    "$ git log --oneline -4",
+    "\x1b[33m9d07b31\x1b[0m Keep the total in cents",
+    "\x1b[33m4e1c8a2\x1b[0m Retry a payment once",
+    "\x1b[33mb20f7d5\x1b[0m Log slow requests",
+    "\x1b[33m77ac013\x1b[0m Update packages",
+    "$ npm test",
+    "  \x1b[32m✓\x1b[0m cart adds an item \x1b[90m(4 ms)\x1b[0m",
+    "  \x1b[32m✓\x1b[0m cart keeps the total \x1b[90m(2 ms)\x1b[0m",
+    "  \x1b[32m✓\x1b[0m empty cart is refused \x1b[90m(3 ms)\x1b[0m",
+    "",
+    "  Tests: \x1b[32m3 passed\x1b[0m, 3 total",
+    "$ kubectl get pods",
+    "\x1b[90mNAME          READY  STATUS\x1b[0m",
+    "api-7c9d      1/1    \x1b[32mRunning\x1b[0m",
+    "api-x2lqp     1/1    \x1b[32mRunning\x1b[0m",
+    "queue-5f4     0/1    \x1b[33mPending\x1b[0m",
+    "",
+    "",
+    "$ ",
+];
+
+const CONTAINER_LOG: &str = "\
+2026/12/28 09:12:04 [notice] 1#1: nginx/1.27.3
+2026/12/28 09:12:04 [notice] 1#1: start worker processes
+10.0.0.14 - \"GET / HTTP/1.1\" 200 5120
+10.0.0.14 - \"GET /assets/app.css HTTP/1.1\" 200 18233
+10.0.0.21 - \"POST /cart/items HTTP/1.1\" 201 96
+10.0.0.21 - \"GET /cart HTTP/1.1\" 200 412
+10.0.0.33 - \"GET /old-page HTTP/1.1\" 404 153
+10.0.0.14 - \"GET /health HTTP/1.1\" 200 2
+10.0.0.21 - \"POST /checkout HTTP/1.1\" 200 230
+10.0.0.40 - \"GET / HTTP/1.1\" 304 0
+10.0.0.14 - \"GET /health HTTP/1.1\" 200 2";
+
+/// The window of a README picture: one server with a short name, and nothing that looks at the
+/// computer it is drawn on.
+fn for_readme(size: Size) -> (App, PaneId) {
+    let (mut app, pane) = fresh(size);
+    crate::i18n::set(crate::i18n::Lang::En);
+    let profiles = &mut app.settings.config.profiles;
+    if let Some(mut p) = profiles.remove("production database replica in Frankfurt") {
+        p.host = Some("web-01.example.com".into());
+        profiles.insert("web-01".into(), p);
+    }
+    if let Some(p) = app.panes.get_mut(&pane) {
+        p.profile = "web-01".into();
+        p.label = Some("deploy@web-01.example.com".into());
+    }
+    app.workspace.rename_tab(0, Some("web-01".into()));
+    (app, pane)
+}
+
+/// The pictures of the README: run by hand, with a HOME that holds nothing of yours, so that no
+/// server of your own gets into them. Then `cargo xtask frame` puts each on its background.
 #[test]
 #[ignore = "writes files; run by hand"]
 fn pictures_for_the_readme() {
@@ -719,63 +827,119 @@ fn pictures_for_the_readme() {
         return;
     };
     let out = std::path::PathBuf::from(out);
-    let terminal = [
-        "$ systemctl is-active nginx",
-        "active",
-        "$ df -h /",
-        "Filesystem      Size  Used Avail Use% Mounted on",
-        "/dev/vda1        80G   61G   16G  80% /",
-        "$ ",
-    ];
-    let logs = [
-        "$ journalctl -u nginx -n 3",
-        "systemd[1]: Starting nginx...",
-        "nginx[812]: configuration file test is successful",
-        "systemd[1]: Started nginx.",
-        "$ ",
-    ];
-    for (name, scene) in [
-        ("chat", "chat"),
-        ("commands", "commands-menu"),
-        ("files", "sftp-files"),
-        ("server-list", "docked"),
-        ("server-strip", "rail-open"),
-        ("containers", "containers-detail"),
-        ("explain", "why"),
-        ("window", "docked"),
-        ("ai-answer", "ai-answer"),
+    let whole = Size::new(1120.0, 760.0);
+    let middle = Size::new(940.0, 600.0);
+    let small = Size::new(820.0, 520.0);
+    for (name, scene, size) in [
+        ("chat", "chat", whole),
+        ("commands", "commands-menu", whole),
+        ("files", "sftp-files", whole),
+        ("server-list", "docked", whole),
+        ("server-strip", "rail-open", whole),
+        ("containers", "containers-detail", whole),
+        ("explain", "why", middle),
+        ("window", "docked", whole),
+        ("ai-answer", "ai-answer", middle),
+        ("blanks", "blanks", small),
+        ("find-all", "find-all", small),
+        ("ports-window", "ports", small),
     ] {
         let set = scenes()
             .into_iter()
             .find_map(|(n, set)| (n == scene).then_some(set))
             .expect("the scene");
-        let (mut app, pane) = fresh(Size::new(1280.0, 800.0));
-        crate::i18n::set(crate::i18n::Lang::En);
+        let (mut app, pane) = for_readme(size);
         set(&mut app, pane);
-        let split = name == "window";
-        if split {
+        if name == "window" {
             let _ = app.command(pane, term_ui::Command::SplitColumns);
+        }
+        if let Some(form) = app.quick_form.as_mut() {
+            form.values[1] = "web".into();
+        }
+        if let Some(found) = app.everywhere.as_mut() {
+            found.query = "cart".into();
+            found.hits = [
+                ("web-01", "GET /cart 200 12 ms"),
+                ("web-01", "POST /cart/items 201 31 ms"),
+                ("api-01", "✓ cart adds an item (4 ms)"),
+                ("api-01", "✓ cart keeps the total (2 ms)"),
+                ("api-01", "✓ empty cart is refused (3 ms)"),
+            ]
+            .map(|(tab, text)| find_all::Hit {
+                pane,
+                line: 0,
+                tab: tab.into(),
+                text: text.into(),
+            })
+            .into();
+        }
+        if let Some(ports) = app.ports.get_mut(&pane) {
+            ports.bind_port = "8000".into();
+            ports.port = "80".into();
+            ports.description = "The site, as the server sees it".into();
+        }
+        if let Some(card) = app.ai_answer.as_mut() {
+            card.body = Some(Ok(
+                "# Port 80 is taken\nAnother program already listens on it, so nginx cannot \
+                 start. See which one:\n\n```bash\nsudo ss -ltnp 'sport = :80'\n```\n\n\
+                 If it is an old web server, stop it and start **nginx** again."
+                    .into(),
+            ));
+        }
+        if app.browser.is_some() {
+            app.fake_detail(term_config::browse::View::Logs, CONTAINER_LOG);
         }
         app.tip = None;
         settle(&mut app);
         let panes: Vec<PaneId> = app.panes.keys().copied().collect();
         for other in panes {
-            write_in(
-                &mut app,
-                other,
-                if other == pane { &terminal } else { &logs },
-            );
+            if other == pane {
+                let lines: &[&str] = if name == "ai-answer" {
+                    &FAILED
+                } else {
+                    &ON_WEB
+                };
+                write_in(&mut app, other, "web-01", lines);
+                continue;
+            }
+            if let Some(p) = app.panes.get_mut(&other) {
+                p.profile = "api-01".into();
+                p.label = Some("deploy@api-01.example.com".into());
+            }
+            write_in(&mut app, other, "api-01", &ON_API);
         }
         shoot(&app, &out.join(name));
     }
-    let (mut app, _) = fresh(Size::new(1000.0, 640.0));
-    crate::i18n::set(crate::i18n::Lang::En);
-    app.open_settings();
-    if let Some(page) = app.settings_page.as_mut() {
-        page.section = settings_ui::Section::ColorScheme;
+    for (name, section) in [
+        ("color-schemes", settings_ui::Section::ColorScheme),
+        ("ai-agents", settings_ui::Section::Agents),
+    ] {
+        let (mut app, _) = for_readme(Size::new(1000.0, 640.0));
+        // As if these were installed: which ones really are is nobody's business.
+        app.settings.agents = [
+            ("claude", "Claude Code"),
+            ("codex", "Codex"),
+            ("gemini", "Gemini CLI"),
+        ]
+        .map(|(id, name)| term_config::Agent {
+            id: id.into(),
+            name: name.into(),
+            program: id.into(),
+            args: Vec::new(),
+            env: Default::default(),
+            color: None,
+            installed: true,
+            providers: Vec::new(),
+            resume: Vec::new(),
+        })
+        .into();
+        app.open_settings();
+        if let Some(page) = app.settings_page.as_mut() {
+            page.section = section;
+        }
+        settle(&mut app);
+        shoot(&app, &out.join(name));
     }
-    settle(&mut app);
-    shoot(&app, &out.join("color-schemes"));
 }
 
 /// Files of "this computer" for the picture, so that no real folder is shown.

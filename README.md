@@ -91,7 +91,7 @@ Text leaves your computer only when you ask, with passwords, keys and tokens in 
 Claude Code, Codex, Gemini CLI and others open in a tab with one click. A ring means the assistant is working, a **yellow dot** that it waits for your answer, a **green one** that it is done. `Shift+Enter` starts a new line, so long messages are easy to write.
 
 <p align="center">
-  <img src="assets/readme/ai-agents.png" width="820" alt="The AI agents page">
+  <img src="assets/readme/ai-agents.png" width="920" alt="The AI agents page">
 </p>
 
 ## Your servers
@@ -166,7 +166,7 @@ SSH certificates for you and for servers. A YubiKey or another FIDO2 key signs i
 </p>
 
 <p align="center">
-  <img src="assets/readme/ports-window.png" width="460" alt="Adding a port forwarding">
+  <img src="assets/readme/ports-window.png" width="920" alt="Adding a port forwarding">
 </p>
 
 Passwords live in an encrypted vault. A new or changed server key is never accepted silently.
@@ -197,7 +197,7 @@ Press **Docker** or **Kubernetes** under the server list. From a tab on a server
 It uses the `docker` and `kubectl` that are already there.
 
 <p align="center">
-  <img src="assets/readme/containers.png" width="920" alt="A container looked at: state, health, image and ports">
+  <img src="assets/readme/containers.png" width="920" alt="The log of a container, with its shell and overview one press away">
 </p>
 
 ## When something breaks
@@ -217,7 +217,7 @@ The status bar (Settings, Window) says where you are: folder, Git branch, Kubern
 **Search every tab at once.** Which window printed that error? Open the command palette, choose **Find in all tabs**, click the line, and you are there.
 
 <p align="center">
-  <img src="assets/readme/find-all.png" width="760" alt="Lines that match a word, from all tabs">
+  <img src="assets/readme/find-all.png" width="920" alt="Lines that match a word, from all tabs">
 </p>
 
 **Commands by category.** Kubernetes, Docker, Linux, Ansible, AWS, Azure, Google Cloud and Git, each with ready commands that only look and change nothing. Add your own categories, rename or remove any of them, change any command.
@@ -225,7 +225,7 @@ The status bar (Settings, Window) says where you are: folder, Git branch, Kubern
 **Save the commands you keep retyping.** Run them with a click. Write `{?name}` where something changes, and Tessarum asks for it first and shows what will be typed.
 
 <p align="center">
-  <img src="assets/readme/blanks.png" width="520" alt="A saved command asking for the number of lines and the container">
+  <img src="assets/readme/blanks.png" width="920" alt="A saved command asking for the number of lines and the container">
 </p>
 
 <p align="center">
@@ -297,10 +297,10 @@ One native program written in Rust. It keeps up with floods of output:
 
 ## Make it yours
 
-45 colour schemes, light and dark that follow your system, tabs on any side, your own shortcuts. In English, Russian and Ukrainian.
+45 colour schemes, light and dark that follow your system, tabs on any side, your own shortcuts. The window can be see-through and blur what is behind it, as in these pictures: **Settings → Appearance**. In English, Russian and Ukrainian.
 
 <p align="center">
-  <img src="assets/readme/color-schemes.png" width="820" alt="Colour schemes">
+  <img src="assets/readme/color-schemes.png" width="920" alt="Colour schemes">
 </p>
 
 <details>
