@@ -118,9 +118,16 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
         run: |
           if [ "${{ github.event_name }}" = "push" ]; then tag="${GITHUB_REF_NAME}"; else tag="v${{ github.event.inputs.version }}"; fi
           v="${tag#v}"
           flag="--latest"
           notes=$(awk '/^## /{n++} n==2{exit} n==1{print}' CHANGELOG.md | tail -n +2)
-          gh release create "$tag" files/* --title "Tessarum $v" --notes "${notes:-See CHANGELOG.md}" --target "$GITHUB_SHA" $flag
+          notes="${notes:-See CHANGELOG.md}"
+          # Until Apple checks the app, whoever takes the .dmg with a browser meets a warning.
+          if [ -z "$IDENTITY" ]; then
+            line="curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/install.sh | sh"
+            notes=$(printf '**On a Mac**, install or update with this line in the Terminal, and macOS does not ask about the app:\n\n```sh\n%s\n```\n\n%s' "$line" "$notes")
+          fi
+          gh release create "$tag" files/* --title "Tessarum $v" --notes "$notes" --target "$GITHUB_SHA" $flag

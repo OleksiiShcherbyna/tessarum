@@ -3,7 +3,7 @@
 ## Unreleased
 
 - The pictures of the README are drawn anew, all fourteen in one look: a see-through window over a background of light, with clear corners.
-- macOS: one line in the Terminal installs Tessarum, or brings a newer version, without the warning of the system and without a visit to its settings (`install.sh`).
+- macOS: one line in the Terminal installs Tessarum, or brings a newer version, without the warning of the system and without a visit to its settings (`install.sh`). The page of a release and the Homebrew cask show the line too.
 - A tab you do not see no longer makes the whole window redraw at full speed while its program prints; it catches up the moment you open it. The global shortcut and the blinking cursor do no work while they are not needed.
 - After a flood of output the end of a command is always told, to you and to an agent that waits for it. Closing a tab answers an agent or the chat that waited for a command there.
 - Containers: a slow cluster is waited for instead of being asked again every ten seconds, the outcome of an action is not lost, and deleting a pod no longer reports "no answer" while the pod is ending. The window keeps its size while lists change.

@@ -38,15 +38,16 @@ fn files(version: &str, sums: &str) -> Result<[(String, String); 4]> {
   homepage "https://github.com/{REPO}"
 
   depends_on arch: :arm64
-  depends_on macos: ">= :big_sur"
+  depends_on macos: ">= :ventura"
 
   app "Tessarum.app"
 
   zap trash: "~/Library/Application Support/tessarum"
 
   caveats <<~EOS
-    Tessarum is not notarized by Apple yet. If macOS refuses to open it:
-      xattr -dr com.apple.quarantine /Applications/Tessarum.app
+    Tessarum is not notarized by Apple yet, so macOS may ask about it the first time:
+    System Settings, Privacy & Security, Open Anyway. Without that question it is installed by
+      curl -fsSL https://raw.githubusercontent.com/{REPO}/main/install.sh | sh
   EOS
 end
 "##
