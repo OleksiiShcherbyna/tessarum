@@ -57,6 +57,8 @@ pub(super) struct Browser {
     pub said: Option<Result<String, String>>,
     /// Answers to older questions are dropped.
     turn: u64,
+    /// The list asked for and not here yet.
+    asked: Option<u64>,
 }
 
 /// What one reading of the list brought.
@@ -149,6 +151,8 @@ fn stop_process(id: u32) {
     let mut command = if cfg!(windows) {
         let mut c = std::process::Command::new("taskkill");
         c.args(["/F", "/PID", &id]);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
         c
     } else {
         let mut c = std::process::Command::new("kill");
@@ -217,6 +221,7 @@ impl App {
             ask: None,
             said: None,
             turn: 0,
+            asked: None,
         });
         Task::batch([self.browser_list(), iced::widget::operation::focus(FILTER)])
     }
@@ -241,6 +246,7 @@ impl App {
             ask: ask.flatten(),
             said: None,
             turn: 0,
+            asked: None,
         });
     }
 
@@ -272,6 +278,15 @@ impl App {
             .is_some_and(|b| matches!(b.rows, Some(Ok(_))) && b.open.is_none() && b.ask.is_none())
     }
 
+    /// Escape: back from a question, then from the item looked at, then out of the window.
+    pub(super) fn browser_back(&mut self) -> bool {
+        let inside = self
+            .browser
+            .as_mut()
+            .is_some_and(|b| b.ask.take().is_some() || b.open.take().is_some());
+        inside || self.browser.take().is_some()
+    }
+
     /// Reads the list again.
     fn browser_list(&mut self) -> Task<Msg> {
         if let Some(b) = self.browser.as_mut() {
@@ -287,6 +302,7 @@ impl App {
             return Task::none();
         };
         b.turn += 1;
+        b.asked = Some(b.turn);
         let (turn, kind, place) = (b.turn, b.kind, b.place.clone());
         let chosen = b.chosen.clone();
         let runner = self.runner(&place);
@@ -309,7 +325,13 @@ impl App {
                 };
                 Ok(Listing {
                     rows,
-                    context: context.trim().to_string(),
+                    // A warning of the program may come first.
+                    context: context
+                        .lines()
+                        .rfind(|l| !l.trim().is_empty())
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string(),
                     contexts,
                 })
             }),
@@ -446,13 +468,20 @@ impl App {
                 return self.browser_list();
             }
             Msg3::Tick => {
-                if self.browser_watching() {
+                // A slow cluster is not asked again before it has answered.
+                if self.browser_watching()
+                    && self
+                        .browser
+                        .as_ref()
+                        .is_some_and(|b| b.asked != Some(b.turn))
+                {
                     return self.browser_fetch();
                 }
             }
             Msg3::Filter(f) => b.filter = f,
             Msg3::Listed(turn, result) => {
                 if turn == b.turn {
+                    b.asked = None;
                     b.rows = Some(result.map(|l| {
                         b.context = l.context;
                         b.contexts = l.contexts;
@@ -504,6 +533,8 @@ impl App {
         b.rows = None;
         b.said = None;
         b.open = None;
+        // A list on its way is of before, and must not bring the buttons back.
+        b.turn += 1;
         let (turn, kind, place) = (b.turn, b.kind, b.place.clone());
         let runner = self.runner(&place);
         let done = format!("{}: {}", crate::i18n::tr(label(action)), item.name);
@@ -523,7 +554,10 @@ impl App {
             return Task::none();
         };
         // The container chosen is of the pod looked at, not of another row.
-        let looked = b.open.as_ref().is_some_and(|(o, ..)| o.name == item.name);
+        let looked = b
+            .open
+            .as_ref()
+            .is_some_and(|(o, ..)| (&o.space, &o.name) == (&item.space, &item.name));
         let args = if matches!(action, Action::Shell | Action::Logs) && looked {
             browse::in_container(args, b.container.as_deref())
         } else {
@@ -728,6 +762,7 @@ impl App {
                 ))
                 .size(14),
                 row![
+                    container(text("")).width(Fill),
                     chip(crate::i18n::tr("Cancel").into(), false, Msg3::Keep),
                     button(text(crate::i18n::tr(label(*action))).size(13))
                         .padding([4, 10])
@@ -753,7 +788,7 @@ impl App {
             }
             None => {}
         }
-        let room = (self.window.height - 280.0).max(80.0);
+        let room = f32::INFINITY;
         let body: Element<'_, Msg> = match &b.rows {
             None => text(crate::i18n::tr("Looking..."))
                 .size(13)
@@ -838,7 +873,8 @@ impl App {
             Some((item, view, read)) => self.browser_detail(b, item, *view, read.as_ref(), room),
             None => body,
         };
-        all = all.push(body);
+        // The window keeps its size while lists come and go: its buttons stay under the pointer.
+        all = all.push(container(body).height(Fill));
         all = all.push(
             row![
                 container(text("")).width(Fill),
@@ -849,7 +885,9 @@ impl App {
         let panel = container(all)
             .padding(16)
             .max_width(960)
-            .max_height((self.window.height - 40.0).max(160.0))
+            .height(Length::Fixed(
+                (self.window.height - 40.0).clamp(160.0, 600.0),
+            ))
             .style(crate::tokens::raised);
         container(iced::widget::opaque(panel))
             .width(Fill)
@@ -1182,5 +1220,38 @@ mod tests {
             Err("docker: not found".into())
         );
         assert!(server_said("cut off").is_err());
+    }
+
+    #[test]
+    fn a_slow_list_is_waited_for_and_an_older_one_does_not_undo_an_action() {
+        let (mut app, _) = App::boot();
+        app.paths = None;
+        let item = Item {
+            space: String::new(),
+            name: "web".into(),
+            detail: String::new(),
+            state: "running".into(),
+            note: String::new(),
+            extra: String::new(),
+        };
+        let listing = || Listing {
+            rows: vec![],
+            context: String::new(),
+            contexts: vec![],
+        };
+        app.fake_browser(vec![item.clone()], false);
+        let turn = |app: &App| app.browser.as_ref().map_or(0, |b| b.turn);
+        let _ = app.on_browser(Msg3::Tick);
+        let asked = turn(&app);
+        let _ = app.on_browser(Msg3::Tick);
+        assert_eq!(turn(&app), asked, "asked again before the answer");
+        let _ = app.browser_do(Action::Stop, item);
+        let _ = app.on_browser(Msg3::Listed(asked, Ok(listing())));
+        assert!(app.browser.as_ref().is_some_and(|b| b.rows.is_none()));
+        let _ = app.on_browser(Msg3::Done(turn(&app), Ok("Stop: web".into())));
+        assert!(app.browser.as_ref().is_some_and(|b| b.said.is_some()));
+        let _ = app.on_browser(Msg3::Listed(turn(&app), Ok(listing())));
+        let _ = app.on_browser(Msg3::Tick);
+        assert!(app.browser.as_ref().is_some_and(|b| b.asked.is_some()));
     }
 }

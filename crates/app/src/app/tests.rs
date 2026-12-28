@@ -449,6 +449,7 @@ pub(in crate::app) fn show(app: &mut App, pane: PaneId, size: (u16, u16), script
             wanted: None,
             reflow: Duration::ZERO,
             session: Arc::new(session),
+            seen: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             snapshot,
             selection: None,
             selection_done: false,
@@ -1268,4 +1269,48 @@ fn the_chat_takes_the_screen_along_with_secrets_hidden() {
         assert!(std::time::Instant::now() < end, "{seen}");
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
+}
+
+#[test]
+fn closing_a_terminal_answers_who_waits_for_its_command() {
+    let (mut app, _) = App::boot();
+    app.paths = None;
+    let pane = app.workspace.active_pane().expect("pane");
+    let (tx, mut rx) = tokio::sync::oneshot::channel();
+    app.agent_runs.insert(pane, tx);
+    app.failed.insert(pane, 1);
+    app.close_pane(pane);
+    assert!(rx.try_recv().expect("answered").is_err());
+    assert!(app.failed.is_empty());
+}
+
+#[test]
+fn escape_goes_back_one_step_at_a_time() {
+    use term_config::browse::{Item, View};
+    let (mut app, _) = App::boot();
+    app.paths = None;
+    let pane = app.workspace.active_pane().expect("pane");
+    let item = Item {
+        space: String::new(),
+        name: "web".into(),
+        detail: String::new(),
+        state: "running".into(),
+        note: String::new(),
+        extra: String::new(),
+    };
+    app.fake_browser(vec![item], false);
+    app.fake_detail(View::Logs, "a line");
+    app.danger = Some(Danger {
+        pane,
+        server: "web-1".into(),
+        command: "rm -rf /srv".into(),
+        bytes: Vec::new(),
+        kube: false,
+    });
+    let _ = app.update(Msg::Escape);
+    assert!(app.danger.is_none() && app.browser.is_some());
+    let _ = app.update(Msg::Escape);
+    assert!(app.browser.as_ref().is_some_and(|b| b.open.is_none()));
+    let _ = app.update(Msg::Escape);
+    assert!(app.browser.is_none());
 }

@@ -525,6 +525,10 @@ fn pictures_of_every_page() {
         ("small", Size::new(640.0, 420.0)),
         ("ultrawide", Size::new(2560.0, 1080.0)),
     ] {
+        // PICTURE_SIZE=wide draws that size alone.
+        if std::env::var("PICTURE_SIZE").is_ok_and(|only| only != name) {
+            continue;
+        }
         for (scene, set) in scenes() {
             let (mut app, pane) = fresh(size);
             crate::i18n::set(lang);

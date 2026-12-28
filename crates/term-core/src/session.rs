@@ -132,7 +132,30 @@ const SEND_WAIT: std::time::Duration = std::time::Duration::from_secs(300);
 #[derive(Clone)]
 struct Listener {
     transport: Arc<dyn Transport>,
-    events: SyncSender<SessionEvent>,
+    events: Events,
+}
+
+/// Where the events go. While one `Wakeup` waits to be read no other is queued, so that a flood
+/// of output leaves room for what must not be lost: that a command ended, a title.
+#[derive(Clone)]
+struct Events {
+    to: SyncSender<SessionEvent>,
+    woken: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Events {
+    /// Never blocks.
+    fn try_send(&self, event: SessionEvent) {
+        let _ = self.to.try_send(event);
+    }
+
+    fn wake(&self) {
+        use std::sync::atomic::Ordering::AcqRel;
+        if !self.woken.swap(true, AcqRel) && self.to.try_send(SessionEvent::Wakeup).is_err() {
+            self.woken
+                .store(false, std::sync::atomic::Ordering::Release);
+        }
+    }
 }
 
 impl EventListener for Listener {
@@ -143,14 +166,14 @@ impl EventListener for Listener {
                 let _ = self.transport.write_all(text.as_bytes());
             }
             Event::Wakeup => {
-                let _ = self.events.try_send(SessionEvent::Wakeup);
+                self.events.wake();
             }
             Event::Bell => {
-                let _ = self.events.try_send(SessionEvent::Bell);
+                self.events.try_send(SessionEvent::Bell);
             }
             Event::Title(t) => {
                 let clean: String = t.chars().filter(|c| !c.is_control()).collect();
-                let _ = self.events.try_send(SessionEvent::Title(clean));
+                self.events.try_send(SessionEvent::Title(clean));
             }
             // Untrusted output must not read or write the clipboard, or ask about colors/size.
             other => tracing::debug!(?other, "terminal event ignored"),
@@ -325,6 +348,8 @@ pub struct Session {
     term: Arc<Mutex<Term<Listener>>>,
     transport: Arc<dyn Transport>,
     events: Mutex<Receiver<SessionEvent>>,
+    /// A `Wakeup` waits in `events`.
+    woken: Arc<std::sync::atomic::AtomicBool>,
     palette: Mutex<Palette>,
     reader: Option<JoinHandle<()>>,
     zmodem: Arc<Mutex<Option<Arc<Progress>>>>,
@@ -456,7 +481,12 @@ impl Session {
     /// scrollback and palette of `config` are used.
     pub fn with_transport(transport: Arc<dyn Transport>, config: &SessionConfig) -> Result<Self> {
         let (cols, rows) = (config.cols.max(1), config.rows.max(1));
-        let (tx, events) = sync_channel(64);
+        let (to, events) = sync_channel(64);
+        let woken = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let tx = Events {
+            to,
+            woken: Arc::clone(&woken),
+        };
         let term_config = Config {
             scrolling_history: config.scrollback,
             osc52: Osc52::Disabled,
@@ -536,16 +566,16 @@ impl Session {
                                         {
                                             fast.advance(&mut parser, &mut *term, &placed);
                                             drop(term);
-                                            let _ = tx.try_send(SessionEvent::Wakeup);
+                                            tx.wake();
                                         }
                                         continue;
                                     }
                                 };
                                 for report in scanner.feed(chunk) {
-                                    let _ = tx.try_send(SessionEvent::Progress(report));
+                                    tx.try_send(SessionEvent::Progress(report));
                                 }
                                 for note in note_scanner.feed(chunk) {
-                                    let _ = tx.try_send(SessionEvent::Notify(note));
+                                    tx.try_send(SessionEvent::Notify(note));
                                 }
                                 let mut shown = chunk.len();
                                 let mut found = None;
@@ -599,9 +629,9 @@ impl Session {
                                 }
                                 drop(term);
                                 for (code, took) in done {
-                                    let _ = tx.try_send(SessionEvent::CommandDone { code, took });
+                                    tx.try_send(SessionEvent::CommandDone { code, took });
                                 }
-                                let _ = tx.try_send(SessionEvent::Wakeup);
+                                tx.wake();
                                 if let (Some(f), Some(dir)) = (trz_found, zmodem_dir.as_ref()) {
                                     let ended = run_trzsz(
                                         &reader_transport,
@@ -609,7 +639,7 @@ impl Session {
                                         dir,
                                         &reader_zmodem,
                                         &answer_rx,
-                                        &tx,
+                                        &tx.to,
                                     );
                                     if let Some(d) = trz_detector.as_mut() {
                                         *d = term_trzsz::Detector::new();
@@ -625,7 +655,7 @@ impl Session {
                                         dir,
                                         &reader_zmodem,
                                         &answer_rx,
-                                        &tx,
+                                        &tx.to,
                                     );
                                     if let Some(d) = detector.as_mut() {
                                         *d = Detector::new();
@@ -640,8 +670,8 @@ impl Session {
                 }
                 reader_mailbox.abandon();
                 let code = reader_transport.exit_code();
-                let _ = tx.send(SessionEvent::Wakeup);
-                let _ = tx.send(SessionEvent::Exited(code));
+                let _ = tx.to.send(SessionEvent::Wakeup);
+                let _ = tx.to.send(SessionEvent::Exited(code));
             })
             .map_err(|e| Error::Pty(e.to_string()))?;
 
@@ -649,6 +679,7 @@ impl Session {
             term,
             transport,
             events: Mutex::new(events),
+            woken,
             palette: Mutex::new(config.palette.clone()),
             reader: Some(handle),
             zmodem,
@@ -729,12 +760,23 @@ impl Session {
 
     /// The next pending event, if any.
     pub fn try_event(&self) -> Option<SessionEvent> {
-        self.events.lock().ok()?.try_recv().ok()
+        let event = self.events.lock().ok()?.try_recv().ok();
+        self.taken(event)
     }
 
     /// Waits up to `timeout` for the next event.
     pub fn wait_event(&self, timeout: std::time::Duration) -> Option<SessionEvent> {
-        self.events.lock().ok()?.recv_timeout(timeout).ok()
+        let event = self.events.lock().ok()?.recv_timeout(timeout).ok();
+        self.taken(event)
+    }
+
+    /// Output that comes after a `Wakeup` was read is told by the next one.
+    fn taken(&self, event: Option<SessionEvent>) -> Option<SessionEvent> {
+        if event == Some(SessionEvent::Wakeup) {
+            self.woken
+                .store(false, std::sync::atomic::Ordering::Release);
+        }
+        event
     }
 
     /// The text between two points, for copying a selection. Points are `(line, column)` where

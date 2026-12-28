@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use crate::press::button;
-use iced::widget::{Column, column, container, rich_text, row, text, text_input};
+use iced::widget::{Column, column, container, rich_text, row, text};
 use iced::{Background, Border, Element, Fill, Font, Theme};
 
 use crate::answer::Block;
@@ -346,14 +346,15 @@ impl Runbooks {
                     ))
                     .size(12),
                     row![
-                        button(text(crate::i18n::tr("Delete")).size(12))
-                            .padding([3, 10])
-                            .style(kit::secondary)
-                            .on_press(Msg::Confirmed),
+                        text("").width(Fill),
                         button(text(crate::i18n::tr("Cancel")).size(12))
                             .padding([3, 10])
-                            .style(kit::ghost)
+                            .style(kit::secondary)
                             .on_press(Msg::Keep),
+                        button(text(crate::i18n::tr("Delete")).size(12))
+                            .padding([3, 10])
+                            .style(kit::danger)
+                            .on_press(Msg::Confirmed),
                     ]
                     .spacing(8),
                 ]
@@ -395,7 +396,7 @@ impl Runbooks {
                     body = body.push(
                         row![
                             text(name.as_str()).size(12).width(90),
-                            text_input("", &doc.values[i])
+                            crate::kit::text_input("", &doc.values[i])
                                 .size(13)
                                 .padding([4, 8])
                                 .on_input(move |v| Msg::Value(i, v)),

@@ -355,7 +355,8 @@ impl App {
                         .width(Fill)
                         .style(crate::kit::card),
                 );
-                body = body.push(
+                body = body.push(row![
+                    text("").width(Fill),
                     button(text(crate::i18n::tr("Run it")).size(13))
                         .style(if careful {
                             crate::kit::danger
@@ -363,7 +364,7 @@ impl App {
                             crate::kit::primary
                         })
                         .on_press(send(Msg2::RunIt)),
-                );
+                ]);
             }
             State::Done(say) => body = body.push(text(say.clone()).size(13)),
             State::Failed(why) => {
@@ -415,6 +416,7 @@ impl App {
             );
         }
         let mut buttons = row![
+            text("").width(Fill),
             button(text(crate::i18n::tr("Close")).size(13))
                 .style(crate::kit::secondary)
                 .on_press(send(Msg2::Close))

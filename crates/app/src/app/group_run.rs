@@ -224,6 +224,7 @@ impl App {
         let ready = !run.command.trim().is_empty() && run.running.is_none();
         all = all.push(
             row![
+                text("").width(Fill),
                 button(text(tr("Close")).size(13))
                     .style(crate::kit::secondary)
                     .on_press(super::Msg::GroupRun(Msg3::Close)),

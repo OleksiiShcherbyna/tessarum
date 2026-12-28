@@ -728,7 +728,7 @@ pub(super) fn page_highlight<'a>(
                     "Text matching a regular expression is drawn in the colour you choose. The first rule that matches wins. Only the picture changes: copying and search see the original text.",
                     text(""),
                 ),
-                container(rules).padding(16).width(Fill).style(kit::card),
+                container(rules).padding([8, 0]).width(Fill).style(kit::card),
                 form,
             ]
             .spacing(12)
@@ -791,7 +791,7 @@ pub(super) fn page_workspaces<'a>(
                     "Save the tabs and splits you have open (with their profiles and folders) and bring them back later. Opening one replaces the tabs you have now.",
                     text(""),
                 ),
-                container(list).padding(16).width(Fill).style(kit::card),
+                container(list).padding([8, 0]).width(Fill).style(kit::card),
                 form,
             ]
             .spacing(12)

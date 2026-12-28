@@ -284,7 +284,30 @@ fn menu(theme: &Theme) -> iced::overlay::menu::Style {
     }
 }
 
-/// A raised row or panel of the page.
+/// The style of a box of several lines: that of a text field.
+pub fn editor(
+    theme: &Theme,
+    status: iced::widget::text_editor::Status,
+) -> iced::widget::text_editor::Style {
+    use iced::widget::text_editor::Status;
+    let t = tk(theme);
+    let line = match status {
+        Status::Active => t.border_default,
+        Status::Hovered => t.border_strong,
+        Status::Focused { .. } => t.accent,
+        Status::Disabled => t.border_subtle,
+    };
+    let mut style = iced::widget::text_editor::default(theme, status);
+    style.background = Background::Color(t.surface_2);
+    style.border = Border {
+        color: line,
+        width: 1.0,
+        radius: radius::MD.into(),
+    };
+    style
+}
+
+/// A row or panel of the page.
 pub fn card(_theme: &Theme) -> container::Style {
     // No panel and no frame: content sits on the page itself and is told apart by spacing
     // and thin lines, the way the system settings of the desktops do it.

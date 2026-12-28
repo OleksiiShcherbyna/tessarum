@@ -35,7 +35,7 @@ pub(super) fn page_agents<'a>(
     if !extras.answers.is_empty() {
         col = col.push(
             container(text(extras.answers.clone()).size(14))
-                .padding([12, 16])
+                .padding([12, 0])
                 .width(Fill)
                 .style(kit::card),
         );
@@ -95,7 +95,7 @@ pub(super) fn page_agents<'a>(
                 .spacing(12)
                 .align_y(iced::Center),
             )
-            .padding([10, 18])
+            .padding([10, 0])
             .width(Fill)
             .style(kit::card),
         );
@@ -402,7 +402,7 @@ pub(super) fn page_hotkeys<'a>(
                 .spacing(12)
                 .align_y(iced::Center),
             )
-            .padding([8, 18]),
+            .padding([8, 0]),
         );
     }
     col = col.push(container(table).width(Fill).style(kit::card));
@@ -611,13 +611,10 @@ pub(super) fn page_profiles<'a>(
         }
     }
     column![
-        container(top)
-            .padding([12, 18])
-            .width(Fill)
-            .style(kit::card),
+        container(top).padding([12, 0]).width(Fill).style(kit::card),
         bar,
         new_group,
-        container(list).padding(16).width(Fill).style(kit::card),
+        container(list).padding([8, 0]).width(Fill).style(kit::card),
         text(crate::i18n::tr(
             "Click a profile to edit it. Hosts from your SSH config are read-only here."
         ))
@@ -767,7 +764,7 @@ pub(super) fn page_vault<'a>(
                         );
         }
     }
-    col = col.push(container(body).padding(18).width(Fill).style(kit::card));
+    col = col.push(container(body).padding([8, 0]).width(Fill).style(kit::card));
     if let Some(i) = &f.info {
         col = col.push(text(i.as_str()).size(13).style(crate::kit::success_text));
     }
@@ -795,6 +792,8 @@ pub(super) fn page_config_file<'a>(state: &'a State, fg: Color) -> Element<'a, M
             .on_action(Msg::Edit)
             .font(Font::MONOSPACE)
             .size(13)
+            .padding([8, 10])
+            .style(kit::editor)
             .height(editor),
     );
     if let Some(e) = &state.raw_error {

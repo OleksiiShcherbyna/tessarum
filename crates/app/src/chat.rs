@@ -553,15 +553,20 @@ impl Chat {
                 None,
             )
         };
-        let head = row![
+        let mut head = row![
             text(crate::i18n::tr("AI chat")).size(14).width(Fill),
             tool(Icon::Plus, "New chat", Msg::New),
-            tool(Icon::Book, "Earlier chats", Msg::History),
-            tool(Icon::Trash, "Delete this chat", Msg::Clear),
-            tool(Icon::Close, "Close", Msg::Close),
         ]
         .spacing(6)
         .align_y(iced::Center);
+        // A button is there when it has something to do.
+        if !self.past.is_empty() {
+            head = head.push(tool(Icon::Book, "Earlier chats", Msg::History));
+        }
+        if !self.turns.is_empty() {
+            head = head.push(tool(Icon::Trash, "Delete this chat", Msg::Clear));
+        }
+        let head = head.push(tool(Icon::Close, "Close", Msg::Close));
         let choice = self.backend.map(|backend| {
             row![
                 kit::pick_list(self.backends.clone(), Some(backend), Msg::Pick)

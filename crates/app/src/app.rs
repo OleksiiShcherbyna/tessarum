@@ -435,8 +435,8 @@ enum Msg {
     AiScreen(PaneId, bool),
     /// Stop (or start) recording the pane.
     ToggleRecord(PaneId),
-    /// Time to look at the global shortcut.
-    QuakePoll,
+    /// The global shortcut with this number was pressed.
+    QuakePressed(u32),
     /// Running containers and pods were found.
     Containers(std::collections::BTreeMap<String, term_config::Profile>),
     AskGo,
@@ -635,6 +635,8 @@ struct Pane {
     /// How long the last change of size took.
     reflow: Duration,
     session: Arc<Session>,
+    /// It can be seen now. One that cannot is redrawn a few times a second at most.
+    seen: Arc<std::sync::atomic::AtomicBool>,
     snapshot: Snapshot,
     selection: Option<Selection>,
     /// The mouse was let go after selecting: the AI buttons may appear.

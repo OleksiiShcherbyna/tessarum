@@ -5,7 +5,13 @@ use super::*;
 pub(super) struct Watch {
     pub(super) pane: PaneId,
     pub(super) session: Arc<Session>,
+    /// Whether the pane can be seen.
+    pub(super) seen: Arc<std::sync::atomic::AtomicBool>,
 }
+
+/// How often a pane that cannot be seen says that it has new output. Each time the window is
+/// put together again, for nothing that shows.
+const UNSEEN: Duration = Duration::from_millis(250);
 
 impl Hash for Watch {
     fn hash<H: Hasher>(&self, state: &mut H) {
@@ -17,14 +23,37 @@ impl Hash for Watch {
 /// Forwards one pane's session events from a blocking thread into the iced runtime.
 pub(super) fn watch(w: &Watch) -> impl iced::futures::Stream<Item = Msg> + use<> {
     let session = Arc::clone(&w.session);
+    let seen = Arc::clone(&w.seen);
     let pane = w.pane;
     iced::stream::channel(32, async move |mut out| {
         let (tx, mut rx) = mpsc::unbounded();
         let spawned = std::thread::Builder::new()
             .name("tessarum-events".into())
             .spawn(move || {
+                // New output of an unseen pane, held until then. Everything else goes at once.
+                let mut held: Option<Instant> = None;
                 loop {
-                    if let Some(e) = session.wait_event(Duration::from_secs(1)) {
+                    let wait = held.map_or(Duration::from_secs(1), |at| {
+                        at.saturating_duration_since(Instant::now())
+                    });
+                    let event = session.wait_event(wait);
+                    if held.is_some_and(|at| at <= Instant::now()) {
+                        held = None;
+                        if tx.unbounded_send(SessionEvent::Wakeup).is_err() {
+                            break;
+                        }
+                    }
+                    if let Some(e) = event {
+                        if e == SessionEvent::Wakeup
+                            && !seen.load(std::sync::atomic::Ordering::Relaxed)
+                        {
+                            held.get_or_insert_with(|| Instant::now() + UNSEEN);
+                            continue;
+                        }
+                        // The last words of a program are drawn before its end is told.
+                        if matches!(e, SessionEvent::Exited(_)) && held.take().is_some() {
+                            let _ = tx.unbounded_send(SessionEvent::Wakeup);
+                        }
                         let done = matches!(e, SessionEvent::Exited(_));
                         if tx.unbounded_send(e).is_err() || done {
                             break;
@@ -37,9 +66,20 @@ pub(super) fn watch(w: &Watch) -> impl iced::futures::Stream<Item = Msg> + use<>
         if spawned.is_err() {
             return;
         }
-        while let Some(e) = rx.next().await {
-            if out.send(Msg::Session(pane, e)).await.is_err() {
-                break;
+        while let Some(first) = rx.next().await {
+            // Of several calls to draw that wait here, the last one is enough.
+            let mut waiting = vec![first];
+            while let Some(Some(e)) = iced::futures::FutureExt::now_or_never(rx.next()) {
+                waiting.push(e);
+            }
+            let last = waiting.iter().rposition(|e| *e == SessionEvent::Wakeup);
+            for (i, e) in waiting.into_iter().enumerate() {
+                if e == SessionEvent::Wakeup && Some(i) != last {
+                    continue;
+                }
+                if out.send(Msg::Session(pane, e)).await.is_err() {
+                    return;
+                }
             }
         }
     })
@@ -69,6 +109,32 @@ pub(super) fn config_events(w: &ConfigWatch) -> impl iced::futures::Stream<Item 
         };
         while rx.next().await.is_some() {
             if out.send(Msg::ConfigChanged).await.is_err() {
+                break;
+            }
+        }
+    })
+}
+
+/// The presses of the global shortcut, by its number.
+fn quake_presses() -> impl iced::futures::Stream<Item = Msg> {
+    iced::stream::channel(4, async move |mut out| {
+        let (tx, mut rx) = mpsc::unbounded();
+        let spawned = std::thread::Builder::new()
+            .name("tessarum-shortcut".into())
+            .spawn(move || {
+                while !tx.is_closed() {
+                    if let Some(id) = crate::quake::wait(Duration::from_millis(500))
+                        && tx.unbounded_send(id).is_err()
+                    {
+                        break;
+                    }
+                }
+            });
+        if spawned.is_err() {
+            return;
+        }
+        while let Some(id) = rx.next().await {
+            if out.send(Msg::QuakePressed(id)).await.is_err() {
                 break;
             }
         }
@@ -113,7 +179,7 @@ impl App {
                 _ => None,
             }),
         ];
-        // The global shortcut is looked at a few times a second, and only when one is set.
+        // A press of the global shortcut comes by itself: nothing runs while it is not pressed.
         if !self.secondary
             && self
                 .settings
@@ -123,7 +189,7 @@ impl App {
                 .as_deref()
                 .is_some_and(|k| !k.trim().is_empty())
         {
-            subs.push(iced::time::every(Duration::from_millis(150)).map(|_| Msg::QuakePoll));
+            subs.push(Subscription::run(quake_presses));
         }
         // Frames tick only while some pane has output waiting to be drawn; an idle window
         // does no work at all.
@@ -184,7 +250,7 @@ impl App {
         if self.settings.config.features.server_load {
             subs.push(iced::time::every(Duration::from_secs(5)).map(|_| Msg::PollLoad));
         }
-        if self.settings.config.terminal.cursor_blink {
+        if self.settings.config.terminal.cursor_blink && !self.away {
             subs.push(iced::time::every(Duration::from_millis(530)).map(|_| Msg::Blink));
         }
         if self
@@ -287,10 +353,56 @@ impl App {
                 Watch {
                     pane: *id,
                     session: Arc::clone(&pane.session),
+                    seen: Arc::clone(&pane.seen),
                 },
                 watch,
             ));
         }
         Subscription::batch(subs)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    #![allow(clippy::expect_used)]
+    use super::*;
+
+    /// How often a pane with a talkative program asks to be drawn, and whether its end is told.
+    fn drawn(seen: bool) -> (usize, bool) {
+        let session = Session::spawn(term_core::SessionConfig {
+            program: Some("/bin/sh".into()),
+            args: vec![
+                "-c".into(),
+                "i=0; while [ $i -lt 150 ]; do echo $i; sleep 0.01; i=$((i+1)); done".into(),
+            ],
+            ..Default::default()
+        })
+        .expect("sh");
+        let events = watch(&Watch {
+            pane: 1,
+            session: Arc::new(session),
+            seen: Arc::new(std::sync::atomic::AtomicBool::new(seen)),
+        });
+        iced::futures::executor::block_on(async move {
+            let mut events = Box::pin(events);
+            let (mut drawn, mut last) = (0, false);
+            while let Some(e) = events.next().await {
+                match e {
+                    Msg::Session(_, SessionEvent::Wakeup) => (drawn, last) = (drawn + 1, true),
+                    Msg::Session(_, SessionEvent::Exited(_)) => return (drawn, last),
+                    _ => {}
+                }
+            }
+            (drawn, false)
+        })
+    }
+
+    #[test]
+    fn a_pane_nobody_sees_asks_to_be_drawn_a_few_times_a_second() {
+        let (seen, _) = drawn(true);
+        let (unseen, told) = drawn(false);
+        println!("seen {seen}, unseen {unseen}");
+        assert!(told, "its last words come before its end");
+        assert!(unseen * 4 < seen, "{unseen} against {seen}");
     }
 }

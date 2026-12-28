@@ -56,17 +56,19 @@ impl Quake {
         Ok(())
     }
 
-    /// True when the shortcut was pressed since the last call.
-    pub fn pressed(&self) -> bool {
-        let Some((_, id)) = &self.registered else {
-            return false;
-        };
-        let mut hit = false;
-        while let Ok(e) = GlobalHotKeyEvent::receiver().try_recv() {
-            hit |= e.id() == *id && e.state() == HotKeyState::Pressed;
-        }
-        hit
+    /// Whether `id` is the shortcut registered now.
+    pub fn is(&self, id: u32) -> bool {
+        self.registered.as_ref().is_some_and(|(_, r)| *r == id)
     }
+}
+
+/// Waits up to `most` for a press of a registered shortcut and gives its id.
+pub fn wait(most: std::time::Duration) -> Option<u32> {
+    GlobalHotKeyEvent::receiver()
+        .recv_timeout(most)
+        .ok()
+        .filter(|e| e.state() == HotKeyState::Pressed)
+        .map(|e| e.id())
 }
 
 #[cfg(test)]
@@ -87,7 +89,7 @@ mod tests {
         let mut q = Quake::new();
         assert!(q.ensure(None).is_ok());
         assert!(q.ensure(Some("  ")).is_ok());
-        assert!(!q.pressed());
+        assert!(!q.is(0));
         assert!(q.ensure(Some("ctrl+nonsense")).is_err());
     }
 }

@@ -62,6 +62,8 @@ impl App {
         self.anim
             .aim(AnimKey::Dock, if self.sidebar_pinned { 1.0 } else { 0.0 });
         self.aim_groups();
+        self.keep_shortcut();
+        self.tell_seen();
         #[cfg(target_os = "macos")]
         {
             task = Task::batch([task, self.tell_screen_reader()]);
@@ -71,6 +73,40 @@ impl App {
             }
         }
         task
+    }
+
+    /// Makes the global shortcut the one in the settings, an emptied one given back to the system.
+    fn keep_shortcut(&mut self) {
+        if self.secondary {
+            return;
+        }
+        let wanted = self.settings.config.window.quake_hotkey.as_deref();
+        if let Err(e) = self.quake.ensure(wanted) {
+            // Said once: a shortcut that cannot be set is not asked for again.
+            self.settings.config.window.quake_hotkey = None;
+            self.notice = Some(crate::i18n::trf(
+                "Cannot set the global shortcut: {}",
+                &[&e],
+            ));
+        }
+    }
+
+    /// Tells each pane whether it can be seen; one that comes into sight is drawn as it is now.
+    pub(super) fn tell_seen(&mut self) {
+        let shown = match self.workspace.active_tab() {
+            Some(t) if !self.settings_active => t.root.panes(),
+            _ => Vec::new(),
+        };
+        let mut fresh = Vec::new();
+        for (id, p) in &self.panes {
+            let now = shown.contains(id);
+            if p.seen.swap(now, std::sync::atomic::Ordering::Relaxed) != now && now {
+                fresh.push(*id);
+            }
+        }
+        for id in fresh {
+            self.refresh(id);
+        }
     }
 
     pub(super) fn update_inner(&mut self, msg: Msg) -> Task<Msg> {
@@ -195,6 +231,7 @@ impl App {
             }
             Msg::Away(away) => {
                 self.away = away;
+                self.blink_on = true;
                 #[cfg(target_os = "macos")]
                 term_access::focused(!away);
             }
@@ -565,16 +602,8 @@ impl App {
                     }
                 }
             }
-            Msg::QuakePoll => {
-                let wanted = self.settings.config.window.quake_hotkey.clone();
-                if let Err(e) = self.quake.ensure(wanted.as_deref()) {
-                    // Said once: the poll stops asking for a shortcut that cannot be set.
-                    self.settings.config.window.quake_hotkey = None;
-                    self.notice = Some(crate::i18n::trf(
-                        "Cannot set the global shortcut: {}",
-                        &[&e],
-                    ));
-                } else if self.quake.pressed() {
+            Msg::QuakePressed(id) => {
+                if self.quake.is(id) {
                     self.quake.shown = !self.quake.shown;
                     let shown = self.quake.shown;
                     return window::oldest().then(move |id| {
@@ -888,17 +917,17 @@ impl App {
             }
             Msg::SearchClose => self.search = None,
             Msg::Escape => {
-                self.danger = None;
                 self.speaker.stop();
-                self.welcome = None;
                 // One press closes what is on top, and nothing else.
+                if self.danger.take().is_some() || self.welcome.take().is_some() {
+                    return Task::none();
+                }
                 if let Some(m) = self.pending_mcp.take() {
                     let _ = m.reply.send(Err("the person declined".to_string()));
                 } else {
                     let closed = self.close_keyboard_list()
-                        || std::mem::take(&mut self.chat.focused)
                         || self.server_agent.take().is_some()
-                        || self.browser.take().is_some()
+                        || self.browser_back()
                         || self.insight.take().is_some()
                         || self.rail_open.take().is_some()
                         || self.group_run.take().is_some()
@@ -913,6 +942,7 @@ impl App {
                             .and_then(|p| self.sftp.get_mut(&p))
                             .is_some_and(|p| p.conflict.take().is_some())
                         || self.unlock.take().is_some()
+                        || std::mem::take(&mut self.chat.focused)
                         || self.ai_follow.take().is_some()
                         || self.ai_detail.take().is_some()
                         || self.pane_more.take().is_some()

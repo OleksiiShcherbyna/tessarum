@@ -1374,7 +1374,7 @@ fn quick_page<'a>(state: &'a State, config: &'a Config, fg: Color) -> Element<'a
         // The form first: it is there without scrolling, and a pencil below fills it.
         form,
         container(categories)
-            .padding(12)
+            .padding([8, 0])
             .width(Fill)
             .style(kit::card),
     ]

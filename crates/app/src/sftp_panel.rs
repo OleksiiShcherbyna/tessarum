@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use crate::press::button;
-use iced::widget::{Column, Row, column, container, row, text, text_input};
+use iced::widget::{Column, Row, column, container, row, text};
 use iced::{Background, Border, Color, Element, Fill, Length, Theme};
 use term_sftp::{Entry, Progress, SftpClient, human_size};
 
@@ -538,13 +538,12 @@ fn change_box<'a>(change: &'a Change, fg: Color) -> Element<'a, Msg> {
     };
     row![
         text(crate::i18n::tr(title)).size(12).color(muted(fg)),
-        text_input("", &change.value)
+        crate::kit::text_input("", &change.value)
             .id(CHANGE_INPUT)
             .size(13)
             .on_input(Msg::ChangeInput)
             .on_submit(Msg::ChangeSubmit)
             .padding([4, 8])
-            .style(crate::kit::input)
             .width(Fill),
         small_button(Icon::Check, fg, Msg::ChangeSubmit),
         small_button(Icon::Close, fg, Msg::ChangeCancel),
@@ -1008,22 +1007,20 @@ pub fn view<'a>(
     let mut col = Column::new().spacing(8).height(Fill).push(header);
     if panel.filter_open {
         col = col.push(
-            text_input(crate::i18n::tr("Filter"), &panel.filter)
+            crate::kit::text_input(crate::i18n::tr("Filter"), &panel.filter)
                 .size(13)
                 .on_input(Msg::FilterInput)
-                .padding([5, 8])
-                .style(crate::kit::input),
+                .padding([5, 8]),
         );
     }
     if panel.new_folder_open {
         col = col.push(
             row![
-                text_input(crate::i18n::tr("New folder"), &panel.new_folder)
+                crate::kit::text_input(crate::i18n::tr("New folder"), &panel.new_folder)
                     .size(13)
                     .on_input(Msg::NewFolderInput)
                     .on_submit(Msg::NewFolder)
                     .padding([5, 8])
-                    .style(crate::kit::input)
                     .width(Fill),
                 small_button(Icon::Plus, fg, Msg::NewFolder),
             ]

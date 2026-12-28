@@ -3,7 +3,7 @@
 
 use crate::press::button;
 use iced::widget::text::Span;
-use iced::widget::{column, container, rich_text, row, span, text, text_input};
+use iced::widget::{column, container, rich_text, row, span, text};
 use iced::{Background, Border, Color, Element, Fill, Font, Length, Theme};
 use term_ui::workspace::PaneId;
 
@@ -400,7 +400,7 @@ pub fn view<'a, M: Clone + 'a>(
         // One button until it is wanted: an open field would take the keys from the terminal.
         card_column = card_column.push(match follow {
             Some(typed) => Element::from(
-                text_input(crate::i18n::tr("Ask a follow-up, then press Enter"), typed)
+                crate::kit::text_input(crate::i18n::tr("Ask a follow-up, then press Enter"), typed)
                     .id(iced::widget::Id::new("follow"))
                     .size(13)
                     .padding(8)
@@ -490,7 +490,7 @@ pub(crate) fn block_view<'a, M: Clone + 'a>(
                     }
                 }
             }
-            let part = |glyph: Icon, label: &'static str| -> Element<'a, M> {
+            let part = |glyph: Icon, label: &'static str| {
                 row![
                     icon(glyph, 11.0),
                     // A narrow panel keeps the words on one line.
@@ -500,40 +500,39 @@ pub(crate) fn block_view<'a, M: Clone + 'a>(
                 ]
                 .spacing(6)
                 .align_y(iced::Center)
-                .into()
             };
             let whole = if several { "Copy all" } else { "Copy" };
-            let mut parts = vec![(part(Icon::Copy, whole), on_copy(code.clone()))];
             // One command can be typed at the prompt; a longer piece is only copied.
             let one = code.lines().filter(|l| !l.trim().is_empty()).count() == 1;
-            let run = on_run.filter(|_| one).map(|run| {
-                button(
-                    row![
-                        icon(Icon::Play, 11.0),
-                        text(crate::i18n::tr("Run")).size(12)
-                    ]
-                    .spacing(6)
-                    .align_y(iced::Center),
-                )
-                .padding([4, 10])
-                .style(crate::kit::primary)
-                .on_press(run(code.trim().to_string()))
-            });
+            let ghost = |glyph, label, message| {
+                button(part(glyph, label))
+                    .padding([4, 8])
+                    .style(crate::kit::ghost)
+                    .on_press(message)
+            };
+            // The one wanted most comes last, at the edge, as in a runbook.
+            let mut actions = row![ghost(Icon::Copy, whole, on_copy(code.clone()))]
+                .spacing(4)
+                .align_y(iced::Center);
             if one {
-                parts.push((
-                    part(Icon::Terminal, "Type at prompt"),
-                    on_type(pane, code.trim().to_string()),
+                let command = code.trim().to_string();
+                actions = actions.push(ghost(
+                    Icon::Terminal,
+                    "Type at prompt",
+                    on_type(pane, command.clone()),
                 ));
+                if let Some(run) = on_run {
+                    actions = actions.push(
+                        button(part(Icon::Play, "Run"))
+                            .padding([4, 10])
+                            .style(crate::kit::primary)
+                            .on_press(run(command)),
+                    );
+                }
             }
-            let mut actions = column![row![
-                text("").width(Fill),
-                crate::segments::segmented(parts)
-            ]]
-            .spacing(6);
-            // On a line of its own: a narrow panel has no room beside the others.
-            if let Some(run) = run {
-                actions = actions.push(row![text("").width(Fill), run]);
-            }
+            // A panel too narrow for all of them has two lines.
+            let actions = container(actions.wrap().vertical_spacing(4).align_x(iced::Right))
+                .align_right(Fill);
             container(column![lines, actions].spacing(8))
                 .padding(10)
                 .width(Fill)

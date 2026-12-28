@@ -285,6 +285,7 @@ impl App {
                 wanted: None,
                 reflow: Duration::ZERO,
                 session: Arc::new(session),
+                seen: Arc::new(std::sync::atomic::AtomicBool::new(true)),
                 snapshot,
                 selection: None,
                 selection_done: false,
@@ -483,6 +484,20 @@ impl App {
         self.players.remove(&pane);
         self.sftp.remove(&pane);
         self.ports.remove(&pane);
+        // An agent or the chat waits for a command that will not end any more.
+        if let Some(reply) = self.agent_runs.remove(&pane) {
+            let _ = reply.send(Err("the terminal was closed".to_string()));
+        }
+        if let Some(send) = self.pending_mcp.take_if(|m| m.pane == pane) {
+            let _ = send.reply.send(Err("the terminal was closed".to_string()));
+        }
+        self.danger.take_if(|d| d.pane == pane);
+        self.pending_paste.take_if(|p| p.pane == pane);
+        self.quick_form.take_if(|f| f.pane == pane);
+        self.agent_facts.remove(&pane);
+        self.tools.remove(&pane);
+        self.failed.remove(&pane);
+        self.resuming.remove(&pane);
         self.agent_tunnels.retain(|(p, _), _| *p != pane);
         self.dirty.remove(&pane);
         self.load.remove(&pane);

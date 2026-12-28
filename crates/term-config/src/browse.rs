@@ -177,7 +177,10 @@ pub fn action_args(kind: Kind, action: Action, item: &Item) -> Option<Vec<String
             vec!["exec", "-it", "-n", space, name, "--", "sh", "-c", SHELL]
         }
         (Kind::Kubernetes, Action::Logs) => vec!["logs", "--tail=200", "-f", "-n", space, name],
-        (Kind::Kubernetes, Action::Delete) => vec!["delete", "pod", "-n", space, name],
+        (Kind::Kubernetes, Action::Delete) => {
+            // Its end can take longer than an answer is waited for; the list shows it going.
+            vec!["delete", "pod", "--wait=false", "-n", space, name]
+        }
         (Kind::Deployments, Action::Logs) => {
             vec!["logs", "--tail=200", "-f", "-n", space, &deployment]
         }
@@ -212,7 +215,7 @@ pub fn inside_args(item: &Item) -> Option<Vec<String>> {
             space,
             name,
             "-o",
-            "jsonpath={.spec.containers[*].name}{\"\\n\"}{.spec.containers[*].ports[*].containerPort}",
+            "jsonpath=names: {.spec.containers[*].name}{\"\\n\"}ports: {.spec.containers[*].ports[*].containerPort}",
             "--request-timeout=8s",
         ]
         .map(str::to_string)
@@ -222,17 +225,19 @@ pub fn inside_args(item: &Item) -> Option<Vec<String>> {
 
 /// The containers and the ports in what `inside_args` printed.
 pub fn inside(output: &str) -> (Vec<String>, Vec<u16>) {
-    let mut lines = output.lines();
-    let names = lines
-        .next()
-        .unwrap_or_default()
+    // A server may print a warning before or after.
+    let line = |sign: &str| {
+        output
+            .lines()
+            .find_map(|l| l.strip_prefix(sign))
+            .unwrap_or_default()
+    };
+    let names = line("names:")
         .split_whitespace()
         .filter(|n| crate::containers::clean(n))
         .map(str::to_string)
         .collect();
-    let ports = lines
-        .next()
-        .unwrap_or_default()
+    let ports = line("ports:")
         .split_whitespace()
         .filter_map(|p| p.parse().ok())
         .collect();
@@ -515,7 +520,7 @@ mod tests {
         let pod = parse(Kind::Kubernetes, "a  web  2/2  Running  0  1d").remove(0);
         assert!(inside_args(&pod).is_some());
         assert_eq!(
-            inside("app sidecar\n80 9090\n"),
+            inside("WARN[0000] cannot read k3s.yaml\nnames: app sidecar\nports: 80 9090\n"),
             (
                 vec!["app".to_string(), "sidecar".to_string()],
                 vec![80, 9090]

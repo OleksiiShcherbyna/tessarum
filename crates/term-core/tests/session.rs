@@ -722,3 +722,24 @@ fn marks_stay_with_their_letter() {
     assert_eq!(snap.row_text(0), "[\u{438}\u{306}] [e\u{301}]");
     assert_eq!(snap.marks_at(1), "\u{306}");
 }
+
+#[test]
+fn the_end_of_a_command_is_told_after_a_flood_nobody_read() {
+    let s = sh(
+        "printf '\\033]133;A\\007$ \\033]133;B\\007x\\r\\n\\033]133;C\\007'; \
+         i=0; while [ $i -lt 300 ]; do echo $i; sleep 0.002; i=$((i+1)); done; \
+         printf '\\033]133;D;4\\007'",
+    );
+    std::thread::sleep(Duration::from_secs(4));
+    let (mut done, mut woken) = (Vec::new(), 0);
+    loop {
+        match s.wait_event(Duration::from_secs(5)) {
+            Some(SessionEvent::CommandDone { code, .. }) => done.push(code),
+            Some(SessionEvent::Wakeup) => woken += 1,
+            Some(SessionEvent::Exited(_)) | None => break,
+            _ => {}
+        }
+    }
+    assert_eq!(done, vec![Some(4)]);
+    assert!(woken <= 3, "calls to draw are folded: {woken}");
+}

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::press::button;
-use iced::widget::{Column, column, container, row, slider, text, text_input};
+use iced::widget::{Column, column, container, row, slider, text};
 use iced::{Color, Element, Fill, Theme};
 use term_core::{Cast, Replay};
 
@@ -321,7 +321,7 @@ pub fn library_view<'a>(library: &'a Library, theme: &Theme) -> Element<'a, Msg>
     .align_y(iced::Center);
     column![
         head,
-        text_input(crate::i18n::tr("Search all recordings"), &library.query)
+        crate::kit::text_input(crate::i18n::tr("Search all recordings"), &library.query)
             .id(search_id())
             .size(13)
             .on_input(Msg::Query),
@@ -386,7 +386,7 @@ pub fn bar<'a>(pane: u64, player: &'a Player, width: f32, fg: Color) -> Element<
     .spacing(8)
     .align_y(iced::Center);
     if wide {
-        let mut input = text_input(crate::i18n::tr("Find"), &player.query)
+        let mut input = crate::kit::text_input(crate::i18n::tr("Find"), &player.query)
             .size(12)
             .padding([2, 8])
             .width(150)
@@ -394,7 +394,7 @@ pub fn bar<'a>(pane: u64, player: &'a Player, width: f32, fg: Color) -> Element<
             .on_submit(Msg::FindNext(pane));
         if player.missing {
             input = input.style(|theme: &Theme, status| {
-                let mut style = text_input::default(theme, status);
+                let mut style = crate::kit::input(theme, status);
                 style.border.color = crate::kit::tk(theme).danger;
                 style
             });

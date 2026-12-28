@@ -27,11 +27,7 @@ pub(super) fn detail_box(d: &AiDetail, width: f32) -> Element<'_, Msg> {
         ))
         .size(13)
         .height(78)
-        .style(|theme, status| {
-            let mut style = text_editor::default(theme, status);
-            style.border.radius = crate::tokens::radius::SM.into();
-            style
-        })
+        .style(crate::kit::editor)
         .on_action(Msg::AiDetailEdit)
         .key_binding(|press| {
             use text_editor::{Binding, KeyPress};
