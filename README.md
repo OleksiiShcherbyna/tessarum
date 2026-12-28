@@ -18,11 +18,25 @@
 
 <p align="center">
   <a href="#install"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-5b9dff?style=for-the-badge&logo=apple&logoColor=white"></a>
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.6.0/Tessarum-0.6.0-windows-x86_64.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-5b9dff?style=for-the-badge"></a>
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.6.0/tessarum_0.6.0_amd64.deb"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-5b9dff?style=for-the-badge&logo=linux&logoColor=white"></a>
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.7.0/Tessarum-0.7.0-windows-x86_64.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-5b9dff?style=for-the-badge"></a>
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.7.0/tessarum_0.7.0_amd64.deb"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-5b9dff?style=for-the-badge&logo=linux&logoColor=white"></a>
 </p>
 
-<p align="center"><b>On a Mac</b>, paste this line into the Terminal. macOS does not ask about the app, and the same line updates it:</p>
+<a id="install-with-one-line"></a>**Install with one line.** The same line updates it later. No administrator password, and the system does not ask about the app.
+
+**macOS** (Apple silicon), in the Terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/OleksiiShcherbyna/tessarum/main/install.sh | sh
+```
+
+**Windows**, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/OleksiiShcherbyna/tessarum/main/install.ps1 | iex
+```
+
+**Linux** (x86_64), in a terminal:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/OleksiiShcherbyna/tessarum/main/install.sh | sh
@@ -338,26 +352,24 @@ Point **Settings → Application** at a folder that Dropbox, iCloud Drive or Syn
 
 ## Install
 
-On a Mac:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/OleksiiShcherbyna/tessarum/main/install.sh | sh
-```
+[One line](#install-with-one-line) at the top of this page installs and updates it on every system. Or take the file yourself:
 
 | System | How |
 |---|---|
-| **macOS** (Apple silicon) | The line above, in the Terminal: no warning, nothing to allow, and the same line brings a newer version. Or the `.dmg`, [by hand](#macos-by-hand). |
-| **Windows** | Unzip and run `tessarum.exe`. |
-| **Linux** | `sudo apt install ./tessarum_0.6.0_amd64.deb`, or unpack the [`.tar.gz`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.6.0/Tessarum-0.6.0-linux-x86_64.tar.gz). |
+| **macOS** (Apple silicon) | The [`.dmg`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.7.0/Tessarum-0.7.0-macos-arm64.dmg): macOS asks about it, [see why](#macos-by-hand). |
+| **Windows** | Unzip the [`.zip`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.7.0/Tessarum-0.7.0-windows-x86_64.zip) and run `tessarum.exe`. If a blue window says that Windows protected your PC: **More info → Run anyway**. |
+| **Linux** | `sudo apt install ./tessarum_0.7.0_amd64.deb`, or unpack the [`.tar.gz`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.7.0/Tessarum-0.7.0-linux-x86_64.tar.gz). |
 
 <a id="macos-by-hand"></a>
 <details>
-<summary><b>macOS: by hand, and why there is a warning</b></summary>
+<summary><b>Why the system asks, and what the line does</b></summary>
 <br>
 
-Open the `.dmg` and drag Tessarum to Applications. The first time macOS refuses to open it: go to **System Settings → Privacy & Security**, scroll down and press **Open Anyway**. On macOS 14 and older, right click the app and choose **Open**.
+**macOS, by hand.** Open the `.dmg` and drag Tessarum to Applications. The first time macOS refuses to open it: go to **System Settings → Privacy & Security**, scroll down and press **Open Anyway**. On macOS 14 and older, right click the app and choose **Open**.
 
-A browser marks what it downloads, and macOS then asks for a check by Apple, which costs its developers a yearly fee; Tessarum has not paid for it. [The script](install.sh) downloads the same app from the same release without a browser, so there is no mark. It compares the file with the checksum of the release, switches no protection off and needs no administrator password. Like the app itself, it is only as trustworthy as this repository: read it first if you like.
+A browser marks what it downloads, and macOS and Windows then ask for a signature that costs its developers a yearly fee; Tessarum has not paid for one. The scripts ([macOS and Linux](install.sh), [Windows](install.ps1)) download the same program from the same release without a browser, so there is no mark. They compare the file with the checksum of the release, switch no protection off and need no administrator. A Windows with Smart App Control on may still refuse a program without a signature. Like the program itself, the scripts are only as trustworthy as this repository: read them first if you like.
+
+**Where it goes.** macOS: Applications. Windows: `%LOCALAPPDATA%\Programs\Tessarum`, with a shortcut in the Start menu. Linux: `~/.local/bin`, with an entry in the menu of applications; if the `.deb` is installed, go on with the `.deb`.
 
 </details>
 
