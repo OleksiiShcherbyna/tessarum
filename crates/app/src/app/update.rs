@@ -576,7 +576,13 @@ impl App {
             }
             Msg::UpdateInstalled(result) => {
                 self.update_state = match result {
-                    Ok(version) => settings_ui::Update::Installed(version),
+                    Ok(version) => {
+                        // Whoever went back to work while it was downloading hears of it too.
+                        if !self.settings_active {
+                            self.notice = Some(settings_ui::installed_words(&version));
+                        }
+                        settings_ui::Update::Installed(version)
+                    }
                     Err(why) => settings_ui::Update::Failed(why),
                 };
             }

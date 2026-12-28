@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Once an update is installed, the app says so plainly and asks you to restart it, also when the settings are already closed.
+
 ## 0.7.0 (2026-12-28)
 
 - The pictures of the README are drawn anew, all fourteen in one look: a see-through window over a background of light, with clear corners.

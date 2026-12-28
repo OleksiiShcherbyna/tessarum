@@ -928,9 +928,9 @@ const TABLE: &[(&str, &str, &str)] = &[
     ),
     ("Installing...", "Устанавливаю...", "Встановлюю..."),
     (
-        "Version {} is installed. It starts the next time you open Tessarum.",
-        "Версия {} установлена. Она запустится при следующем открытии Tessarum.",
-        "Версію {} встановлено. Вона запуститься, коли ви наступного разу відкриєте Tessarum.",
+        "Update {} is installed. Restart Tessarum to use the new version.",
+        "Обновление {} установлено. Перезапустите Tessarum, чтобы перейти на новую версию.",
+        "Оновлення {} встановлено. Перезапустіть Tessarum, щоб перейти на нову версію.",
     ),
     (
         "Version {} is out: install it in Settings, Application.",

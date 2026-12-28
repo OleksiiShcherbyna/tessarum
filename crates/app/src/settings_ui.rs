@@ -1479,6 +1479,14 @@ pub enum Update {
     Failed(String),
 }
 
+/// What is said once a newer version is in place.
+pub fn installed_words(version: &str) -> String {
+    crate::i18n::trf(
+        "Update {} is installed. Restart Tessarum to use the new version.",
+        &[version],
+    )
+}
+
 /// The words and the button for an [`Update`] state.
 fn update_row<'a>(state: &Update, fg: Color) -> Element<'a, Msg> {
     let tr = crate::i18n::tr;
@@ -1500,14 +1508,15 @@ fn update_row<'a>(state: &Update, fg: Color) -> Element<'a, Msg> {
             Some(Msg::InstallUpdate),
         ),
         Update::Installing => (String::new(), tr("Installing..."), None),
-        Update::Installed(version) => (
-            crate::i18n::trf(
-                "Version {} is installed. It starts the next time you open Tessarum.",
-                &[version],
-            ),
-            tr("Check for updates"),
-            None,
-        ),
+        // Nothing is left to press here: the rest is a restart.
+        Update::Installed(version) => {
+            return row![
+                container(icon(Icon::Check, 13.0)).padding(iced::Padding::ZERO.top(3)),
+                text(installed_words(version)).size(14).width(Fill)
+            ]
+            .spacing(8)
+            .into();
+        }
         Update::Failed(why) => (
             why.clone(),
             tr("Check for updates"),

@@ -176,6 +176,16 @@ fn scenes() -> Vec<Scene> {
                 current: None,
             });
         }),
+        ("update-installed", |app, _| {
+            app.open_settings();
+            if let Some(page) = app.settings_page.as_mut() {
+                page.section = settings_ui::Section::Application;
+            }
+            let _ = app.update(Msg::UpdateInstalled(Ok("0.8.0".into())));
+        }),
+        ("update-installed-away", |app, _| {
+            let _ = app.update(Msg::UpdateInstalled(Ok("0.8.0".into())));
+        }),
         ("rename", |app, _| {
             app.rename = Some(Rename {
                 index: 0,
