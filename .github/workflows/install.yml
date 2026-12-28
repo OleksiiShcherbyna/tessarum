@@ -32,26 +32,26 @@ jobs:
           test -z "$(ls -A /Applications | grep tessarum-install)"
 
   windows:
-    strategy:
-      fail-fast: false
-      matrix:
-        # What Windows comes with, and the newer one.
-        shell: [powershell, pwsh]
     runs-on: windows-latest
+    env:
+      # Installs, then installs again over a running copy.
+      CHECK: |
+        $ErrorActionPreference = 'Stop'
+        $exe = "$env:LOCALAPPDATA\Programs\Tessarum\tessarum.exe"
+        Get-Content install.ps1 -Raw | iex
+        if (Get-Item $exe -Stream Zone.Identifier -ErrorAction SilentlyContinue) { throw 'marked as downloaded' }
+        $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Tessarum.lnk'
+        if (-not (Test-Path $link)) { throw 'not in the Start menu' }
+        $run = Start-Process $exe -PassThru
+        Start-Sleep 5
+        Write-Host "PowerShell $($PSVersionTable.PSVersion); the program still runs: $(-not $run.HasExited)"
+        Get-Content install.ps1 -Raw | iex
+        if (-not (Test-Path $exe)) { throw 'gone after an update' }
+        if (-not $run.HasExited) { Stop-Process -Id $run.Id }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Install, then again over a running copy
-        shell: ${{ matrix.shell }} -ExecutionPolicy Bypass -File {0}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $exe = "$env:LOCALAPPDATA\Programs\Tessarum\tessarum.exe"
-          Get-Content install.ps1 -Raw | iex
-          if (Get-Item $exe -Stream Zone.Identifier -ErrorAction SilentlyContinue) { throw 'marked as downloaded' }
-          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Tessarum.lnk'
-          if (-not (Test-Path $link)) { throw 'not in the Start menu' }
-          $run = Start-Process $exe -PassThru
-          Start-Sleep 5
-          Write-Host "the program still runs: $(-not $run.HasExited)"
-          Get-Content install.ps1 -Raw | iex
-          if (-not (Test-Path $exe)) { throw 'gone after an update' }
-          if (-not $run.HasExited) { Stop-Process -Id $run.Id }
+      # What Windows comes with, and the newer one.
+      - shell: powershell
+        run: iex $env:CHECK
+      - shell: pwsh
+        run: iex $env:CHECK
