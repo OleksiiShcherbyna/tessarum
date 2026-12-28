@@ -390,6 +390,52 @@ pub fn fitted<'a, M: 'a>(
     .into()
 }
 
+/// One of the tabs over what they switch: the open one underlined, the others quiet.
+pub fn tab<'a, M: Clone + 'a>(label: String, on: bool, message: M) -> Element<'a, M> {
+    let words = iced::widget::text(label)
+        .size(13)
+        .wrapping(iced::widget::text::Wrapping::None);
+    let line = container(iced::widget::Space::new())
+        .width(Fill)
+        .height(2)
+        .style(move |theme: &Theme| container::Style {
+            background: on.then(|| Background::Color(tk(theme).accent)),
+            ..container::Style::default()
+        });
+    iced::widget::column![
+        crate::press::button(words)
+            .padding([5, 10])
+            .style(move |theme, status| {
+                let mut style = ghost(theme, status);
+                if on {
+                    style.text_color = tk(theme).text_primary;
+                }
+                style
+            })
+            .on_press(message),
+        line
+    ]
+    .width(iced::Length::Shrink)
+    .spacing(2)
+    .into()
+}
+
+/// A small round light beside a state said in words.
+pub fn dot<'a, M: 'a>(colour: fn(&Tokens) -> Color) -> Element<'a, M> {
+    container(iced::widget::Space::new())
+        .width(8)
+        .height(8)
+        .style(move |theme: &Theme| container::Style {
+            background: Some(Background::Color(colour(&tk(theme)))),
+            border: Border {
+                radius: 4.0.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
 /// A thin horizontal line across the width.
 pub fn hline<'a, M: 'a>() -> Element<'a, M> {
     container(iced::widget::Space::new())

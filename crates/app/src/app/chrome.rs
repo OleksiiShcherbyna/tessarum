@@ -251,7 +251,7 @@ impl App {
                 card,
                 crate::kit::tk(&self.theme()),
                 self.font,
-                TAB_BAR + 8.0,
+                self.answer_spot(card.pane),
                 Msg::CloseAnswer,
                 Msg::AiType,
                 Msg::AiCopy,
@@ -571,8 +571,13 @@ impl App {
         )
         .width(Fill)
         .height(density.pick(30, 44, 54))
-        // The star and the pencil lie inside the card, so the words stop before them.
-        .padding(iced::Padding::ZERO.left(14).right(ROW_ACTIONS))
+        // The star and the pencil come with the pointer, over the end of the words; the name
+        // has the room until then.
+        .padding(
+            iced::Padding::ZERO
+                .left(14)
+                .right(if favorite { 34.0 } else { 12.0 }),
+        )
         .style(move |_: &Theme, status| {
             let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
             // The current one: the accent fading out to the right, inside a thin line.
@@ -653,15 +658,47 @@ impl App {
                 "Edit",
                 None,
             ));
-        } else {
-            // The place of the pencil, so that the stars make one column.
-            actions = actions.push(container(text("")).width(26));
         }
+        // Solid, so that a long name does not show through the buttons.
+        let under = if current {
+            crate::tokens::mix(look.chrome, accent, 0.14)
+        } else {
+            crate::tokens::mix(look.chrome, fg, 0.08)
+        };
+        let actions = container(actions)
+            .padding(iced::Padding::ZERO.left(4))
+            .style(move |_: &Theme| container::Style {
+                background: Some(Background::Color(under)),
+                border: Border {
+                    radius: 6.0.into(),
+                    ..Border::default()
+                },
+                ..container::Style::default()
+            });
         let actions = container(actions)
             .align_right(Fill)
             .center_y(Fill)
-            .padding(iced::Padding::ZERO.right(8));
-        iced::widget::stack![open, actions].into()
+            // Beside the word PROD, which is never covered.
+            .padding(iced::Padding::ZERO.right(match (production, favorite) {
+                (true, true) => 70.0,
+                (true, false) => 48.0,
+                (false, _) => 8.0,
+            }));
+        // A favorite keeps its star in sight.
+        let marked: Element<'a, Msg> = if favorite {
+            let star = container(icon(Icon::StarFull, 12.0).style(|t: &Theme| {
+                iced::widget::text::Style {
+                    color: Some(crate::kit::tk(t).warning),
+                }
+            }))
+            .align_right(Fill)
+            .center_y(Fill)
+            .padding(iced::Padding::ZERO.right(14));
+            iced::widget::stack![open, star].into()
+        } else {
+            open.into()
+        };
+        iced::widget::hover(marked, actions)
     }
 
     /// The kept-open list folded into a strip: a button for each of your categories, which
@@ -1151,10 +1188,17 @@ impl App {
                     crate::tokens::vscroll(text(lines.join("\n")).size(13)).height(Length::Shrink)
                 )
                 .width(Fill),
+                self.notice_offer().map(|(label, act)| {
+                    button(text(crate::i18n::tr(label)).size(13))
+                        .padding([4, 12])
+                        .style(crate::kit::primary)
+                        .on_press(Msg::NoticeDo(act))
+                }),
                 button(icon(Icon::Close, 11.0).center())
                     .style(button::text)
                     .on_press(Msg::DismissNotice),
             ]
+            .align_y(iced::Center)
             .spacing(8),
         )
         .padding(10)
@@ -1852,9 +1896,6 @@ fn section_caption(section: &SidebarSection) -> String {
         .clone()
         .unwrap_or_else(|| crate::i18n::tr("Servers").to_string())
 }
-
-/// The room at the right end of a server's card: the star, the pencil and what is around them.
-const ROW_ACTIONS: f32 = 66.0;
 
 /// The height one button of the strip takes, its gap included.
 const RAIL_TILE: f32 = 46.0;

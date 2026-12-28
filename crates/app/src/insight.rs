@@ -23,6 +23,7 @@ pub(super) enum Insight {
 
 #[derive(Debug, Clone)]
 pub(super) enum Msg4 {
+    LocalNetwork,
     Close,
     /// A check is put at the prompt, without Enter.
     Type(String),
@@ -58,6 +59,42 @@ fn sanitize(text: &str, home: Option<&str>, names: &[String]) -> String {
         None => String::new(),
     }
 }
+
+/// The lines among the last of the screen that say a machine near by cannot be reached.
+pub(super) fn no_route(snap: &term_core::Snapshot) -> Vec<String> {
+    const SIGN: &str = "no route to host";
+    if snap.modes.alt_screen {
+        return Vec::new();
+    }
+    let row = |r: usize| &snap.cells[r * snap.cols..(r + 1) * snap.cols];
+    let used = |r: &usize| row(*r).iter().any(|c| !matches!(c.ch, ' ' | '\0'));
+    let Some(last) = (0..snap.rows).rev().find(used) else {
+        return Vec::new();
+    };
+    // Rows are put together without a break: a narrow pane folds the line anywhere.
+    let first = last.saturating_sub(8);
+    let text: String = (first..=last)
+        .flat_map(row)
+        .map(|c| if c.ch.is_ascii_graphic() { c.ch } else { ' ' })
+        .collect();
+    let lower = text.to_ascii_lowercase();
+    lower
+        .match_indices(SIGN)
+        .filter_map(|(at, _)| {
+            let line = text[at.saturating_sub(120)..at + SIGN.len()].trim();
+            let line = line.rsplit("  ").next().unwrap_or(line).to_string();
+            let far = line
+                .split(|c: char| !c.is_ascii_digit() && c != '.')
+                .filter_map(|w| w.trim_matches('.').parse::<std::net::Ipv4Addr>().ok())
+                .any(|ip| !ip.is_private() && !ip.is_link_local());
+            (!far).then_some(line)
+        })
+        .collect()
+}
+
+/// The page of the system's settings that lets an app into the local network.
+const LOCAL_NETWORK: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork";
 
 impl App {
     /// Says what the last known error on the screen of the pane in front means.
@@ -158,6 +195,7 @@ impl App {
     pub(super) fn on_insight(&mut self, m: Msg4) -> Task<Msg> {
         match m {
             Msg4::Close => self.insight = None,
+            Msg4::LocalNetwork => open_url(LOCAL_NETWORK),
             Msg4::Copy(t) => return clipboard::write(t),
             Msg4::Type(command) => {
                 self.insight = None;
@@ -247,9 +285,14 @@ impl App {
                         .align_y(iced::Center),
                     );
                 }
-                if self.settings.config.features.chat {
-                    all = all.push(plain("Ask the assistant", Msg4::Ask));
+                let mut more = row![].spacing(8);
+                if cfg!(target_os = "macos") && d.what == term_config::diagnose::NO_ROUTE {
+                    more = more.push(plain("Local network settings", Msg4::LocalNetwork));
                 }
+                if self.settings.config.features.chat {
+                    more = more.push(plain("Ask the assistant", Msg4::Ask));
+                }
+                all = all.push(more);
                 ("What went wrong", all.into())
             }
             Insight::Report {

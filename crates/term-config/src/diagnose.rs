@@ -23,6 +23,9 @@ struct Rule {
     checks: &'static [&'static str],
 }
 
+/// The heading of the rule about a machine with no way to it.
+pub const NO_ROUTE: &str = "There is no way to that machine";
+
 /// The more telling rules stand first: a line may fit several.
 const RULES: &[Rule] = &[
     Rule {
@@ -155,6 +158,16 @@ const RULES: &[Rule] = &[
             "An earlier copy of this one is still running.",
         ],
         checks: &["lsof -nP -iTCP:{port} -sTCP:LISTEN"],
+    },
+    Rule {
+        what: NO_ROUTE,
+        signs: &["no route to host"],
+        causes: &[
+            "The machine is off or the address is wrong.",
+            "It is in another network, or a VPN is on or off when it should not be.",
+            "On a Mac: the app is not allowed into the local network. After an update that may last a few seconds; the switch is in System Settings, Privacy & Security, Local Network.",
+        ],
+        checks: &["ping -c 3 {host}", "nc -vz {host} {port}"],
     },
     Rule {
         what: "Nothing listens at that address",

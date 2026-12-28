@@ -928,6 +928,46 @@ const TABLE: &[(&str, &str, &str)] = &[
     ),
     ("Installing...", "Устанавливаю...", "Встановлюю..."),
     (
+        "Restart Tessarum?",
+        "Перезапустить Tessarum?",
+        "Перезапустити Tessarum?",
+    ),
+    (
+        "Programs running in the tabs will be stopped. The tabs will open again.",
+        "Программы, запущенные во вкладках, остановятся. Сами вкладки откроются снова.",
+        "Програми, запущені у вкладках, зупиняться. Самі вкладки відкриються знову.",
+    ),
+    (
+        "Programs running in the tabs will be stopped. The tabs of this window will not come back.",
+        "Программы, запущенные во вкладках, остановятся. Вкладки этого окна не вернутся.",
+        "Програми, запущені у вкладках, зупиняться. Вкладки цього вікна не повернуться.",
+    ),
+    (
+        "No route to a machine in the local network. Right after an update macOS needs a few seconds to know Tessarum again: wait a little and repeat the command.",
+        "Нет пути к машине в локальной сети. Сразу после обновления macOS нужно несколько секунд, чтобы снова узнать Tessarum: подождите немного и повторите команду.",
+        "Немає шляху до машини в локальній мережі. Одразу після оновлення macOS потрібно кілька секунд, щоб знову впізнати Tessarum: зачекайте трохи й повторіть команду.",
+    ),
+    (
+        "Local network settings",
+        "Настройки локальной сети",
+        "Налаштування локальної мережі",
+    ),
+    (
+        "There is no way to that machine",
+        "К этой машине нет пути",
+        "До цієї машини немає шляху",
+    ),
+    (
+        "It is in another network, or a VPN is on or off when it should not be.",
+        "Она в другой сети, или VPN включён либо выключен не вовремя.",
+        "Вона в іншій мережі, або VPN увімкнено чи вимкнено невчасно.",
+    ),
+    (
+        "On a Mac: the app is not allowed into the local network. After an update that may last a few seconds; the switch is in System Settings, Privacy & Security, Local Network.",
+        "На Mac: программе не разрешён доступ к локальной сети. После обновления это может длиться несколько секунд; переключатель: Системные настройки, Конфиденциальность и безопасность, Локальная сеть.",
+        "На Mac: програмі не дозволено доступ до локальної мережі. Після оновлення це може тривати кілька секунд; перемикач: Системні параметри, Приватність і безпека, Локальна мережа.",
+    ),
+    (
         "Update {} is installed. Restart Tessarum to use the new version.",
         "Обновление {} установлено. Перезапустите Tessarum, чтобы перейти на новую версию.",
         "Оновлення {} встановлено. Перезапустіть Tessarum, щоб перейти на нову версію.",

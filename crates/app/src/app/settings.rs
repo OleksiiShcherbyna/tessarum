@@ -124,6 +124,7 @@ impl App {
                 self.sync_settings(*send);
                 Some(Task::none())
             }
+            settings_ui::Msg::Restart => Some(self.restart()),
             settings_ui::Msg::InstallUpdate => {
                 let settings_ui::Update::Available(found) = self.update_state.clone() else {
                     return Some(Task::none());
@@ -133,7 +134,7 @@ impl App {
                 Some(Task::perform(
                     blocking(move || {
                         let _guard = guard;
-                        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+                        let exe = own_exe().ok_or("the program cannot find its own file")?;
                         term_update::install(&found, &exe).map_err(|e| e.to_string())?;
                         Ok(found.version)
                     }),

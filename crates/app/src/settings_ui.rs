@@ -134,6 +134,8 @@ pub enum Msg {
     CheckAtStart(bool),
     CheckUpdates,
     InstallUpdate,
+    /// Start the installed update.
+    Restart,
     SyncFolder(String),
     SftpEditor(String),
     RunbooksDir(String),
@@ -457,6 +459,7 @@ pub fn change(config: &mut Config, msg: &Msg) -> bool {
         | Msg::CheckUpdates
         | Msg::SyncNow(_)
         | Msg::InstallUpdate
+        | Msg::Restart
         | Msg::ProfileX11(_)
         | Msg::ProfileProduction(_)
         | Msg::ProfilePersist(_)
@@ -1508,14 +1511,17 @@ fn update_row<'a>(state: &Update, fg: Color) -> Element<'a, Msg> {
             Some(Msg::InstallUpdate),
         ),
         Update::Installing => (String::new(), tr("Installing..."), None),
-        // Nothing is left to press here: the rest is a restart.
         Update::Installed(version) => {
-            return row![
+            let said = row![
                 container(icon(Icon::Check, 13.0)).padding(iced::Padding::ZERO.top(3)),
                 text(installed_words(version)).size(14).width(Fill)
             ]
-            .spacing(8)
-            .into();
+            .spacing(8);
+            let again = button(text(tr("Restart")).size(14))
+                .padding([8, 14])
+                .style(kit::primary)
+                .on_press(Msg::Restart);
+            return column![said, again].spacing(12).into();
         }
         Update::Failed(why) => (
             why.clone(),

@@ -342,7 +342,7 @@ pub fn view<'a, M: Clone + 'a>(
     card: &'a Card,
     tk: Tokens,
     mono: Font,
-    top: f32,
+    spot: Spot,
     on_close: M,
     on_type: impl Fn(PaneId, String) -> M,
     on_copy: impl Fn(String) -> M,
@@ -417,15 +417,80 @@ pub fn view<'a, M: Clone + 'a>(
     }
     let panel = container(card_column)
         .padding(16)
-        .max_width(560)
-        .max_height(460)
+        .width(spot.width)
+        .max_height(spot.height)
         .style(glass_panel);
-    container(panel)
-        .width(Fill)
-        .padding([top, 12.0])
-        .center_x(Fill)
-        .align_top(Fill)
+    iced::widget::pin(iced::widget::opaque(panel))
+        .x(spot.x)
+        .y(spot.y)
         .into()
+}
+
+/// Where the card stands: its corner, its width and the most height it may take.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spot {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// The lines a question was about, in the coordinates of the window.
+#[derive(Debug, Clone, Copy)]
+pub struct Asked {
+    pub top: f32,
+    pub bottom: f32,
+    /// Where the longest of them ends.
+    pub right: f32,
+}
+
+/// A place for the card in the pane `(x, y, width, height)` that leaves the lines asked about in
+/// view: under them, else beside them, else over what came before them.
+pub fn spot(pane: (f32, f32, f32, f32), asked: Option<Asked>) -> Spot {
+    const EDGE: f32 = 12.0;
+    const GAP: f32 = 8.0;
+    const WIDTH: f32 = 560.0;
+    const HEIGHT: f32 = 460.0;
+    let (px, py, pw, ph) = pane;
+    let (right, bottom) = (px + pw - EDGE, py + ph - EDGE);
+    let whole = (pw - 2.0 * EDGE).max(1.0);
+    let width = WIDTH.min(whole);
+    let anywhere = Spot {
+        x: right - width,
+        y: py + EDGE,
+        width,
+        height: HEIGHT.min((ph - 2.0 * EDGE).max(1.0)),
+    };
+    let Some(asked) = asked else {
+        return anywhere;
+    };
+    let under = bottom - asked.bottom - GAP;
+    if under >= 220.0 {
+        return Spot {
+            x: px + EDGE,
+            y: asked.bottom + GAP,
+            width,
+            height: HEIGHT.min(under),
+        };
+    }
+    let beside = right - asked.right - 2.0 * EDGE;
+    if beside >= 340.0 {
+        let width = WIDTH.min(beside);
+        return Spot {
+            x: right - width,
+            y: asked.top.min(bottom - anywhere.height).max(py + EDGE),
+            width,
+            ..anywhere
+        };
+    }
+    let over = asked.top - GAP - anywhere.y;
+    if over >= 140.0 {
+        return Spot {
+            height: HEIGHT.min(over),
+            ..anywhere
+        };
+    }
+    anywhere
 }
 
 pub(crate) fn block_view<'a, M: Clone + 'a>(
@@ -556,6 +621,29 @@ pub(crate) fn block_view<'a, M: Clone + 'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_card_leaves_the_lines_asked_about_in_view() {
+        let pane = (100.0, 60.0, 1100.0, 700.0);
+        let asked = |top, bottom, right| Some(Asked { top, bottom, right });
+        let covers = |s: Spot, a: Asked| {
+            s.y < a.bottom && s.y + s.height > a.top && s.x < a.right && s.x + s.width > 100.0
+        };
+        // High on the screen: under it. Low and short: beside it. Low and long: over older text.
+        for (a, x) in [
+            (asked(80.0, 200.0, 1100.0), 112.0),
+            (asked(500.0, 740.0, 600.0), 628.0),
+            (asked(500.0, 740.0, 1190.0), 628.0),
+        ] {
+            let s = spot(pane, a);
+            assert!(!covers(s, a.expect("lines")), "{s:?}");
+            assert_eq!(s.x, x);
+            assert!(s.y >= 60.0 && s.y + s.height <= 760.0, "{s:?}");
+        }
+        // The smallest pane still has a card inside it.
+        let s = spot((0.0, 0.0, 200.0, 120.0), asked(0.0, 110.0, 190.0));
+        assert!(s.width <= 200.0 && s.height <= 120.0);
+    }
 
     #[test]
     fn each_command_of_a_block_can_be_taken_alone() {

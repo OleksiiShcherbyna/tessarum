@@ -1314,3 +1314,98 @@ fn escape_goes_back_one_step_at_a_time() {
     let _ = app.update(Msg::Escape);
     assert!(app.browser.is_none());
 }
+
+#[test]
+fn an_installed_update_offers_a_restart_and_asks_when_something_runs() {
+    let (mut app, _) = App::boot();
+    app.paths = None;
+    let pane = app.workspace.active_pane().expect("pane");
+    let _ = app.update(Msg::UpdateInstalled(Ok("9.9.9".into())));
+    assert!(matches!(
+        app.notice_offer(),
+        Some(("Restart", Offer::Restart))
+    ));
+    // The offer goes with its words: another notice does not get the button.
+    let said = app.notice.replace("Saved.".into());
+    assert!(app.notice_offer().is_none());
+    app.notice = said;
+    // A command that has not ended: the shell marked its start and no end.
+    show(
+        &mut app,
+        pane,
+        (60, 8),
+        "\x1b]133;A\x07$ \x1b]133;B\x07sleep 9\r\n\x1b]133;C\x07",
+    );
+    let _ = app.update(Msg::NoticeDo(Offer::Restart));
+    assert!(matches!(app.pending_close, Some(Closing::Restart(_))));
+    let _ = app.update(Msg::CancelClose);
+    assert!(app.pending_close.is_none());
+    assert!(!START_AGAIN.load(std::sync::atomic::Ordering::Relaxed));
+}
+
+#[test]
+fn the_program_is_started_again_by_the_system_on_a_mac_and_by_itself_elsewhere() {
+    let words = |cmd: std::process::Command| -> Vec<String> {
+        std::iter::once(cmd.get_program())
+            .chain(cmd.get_args())
+            .map(|w| w.to_string_lossy().into_owned())
+            .collect()
+    };
+    let plain = std::path::Path::new("/opt/tessarum/tessarum");
+    assert_eq!(
+        words(again(plain, None)),
+        ["/opt/tessarum/tessarum", "--restarted"]
+    );
+    if cfg!(target_os = "macos") {
+        let exe = std::path::Path::new("/Applications/Tessarum Dev.app/Contents/MacOS/t");
+        assert_eq!(
+            words(again(exe, Some("/tmp/a b".as_ref()))),
+            [
+                "/usr/bin/open",
+                "-n",
+                "--env",
+                "TESSARUM_HOME=/tmp/a b",
+                "/Applications/Tessarum Dev.app",
+                "--args",
+                "--restarted"
+            ]
+        );
+    }
+}
+
+#[test]
+fn no_route_to_a_machine_near_by_is_explained_once() {
+    let (mut app, _) = App::boot();
+    app.paths = None;
+    app.notice = None;
+    let pane = app.workspace.active_pane().expect("pane");
+    let said = "shell failed: ssh connection failed: 'Failed to connect: No route to host'";
+    // A machine out in the world: the local network has no part in it.
+    show(
+        &mut app,
+        pane,
+        (100, 8),
+        "ssh: connect to host 93.184.216.34 port 22: No route to host\r\n$ ",
+    );
+    app.look_for_no_route(pane);
+    assert!(app.notice.is_none());
+    // Folded by a narrow pane.
+    show(
+        &mut app,
+        pane,
+        (30, 12),
+        &format!("\x1b[2J\x1b[H{said}\r\n$ "),
+    );
+    app.look_for_no_route(pane);
+    assert!(app.notice.take().is_some());
+    let Some((_, Offer::Why(line))) = app.offer.clone() else {
+        panic!("an explanation is offered");
+    };
+    assert_eq!(
+        term_config::diagnose::diagnose(&line).expect("known").what,
+        term_config::diagnose::NO_ROUTE
+    );
+    // The same line, drawn again.
+    app.look_for_no_route(pane);
+    assert!(app.notice.is_none());
+}

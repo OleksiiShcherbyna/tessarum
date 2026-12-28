@@ -5,6 +5,20 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 
+/// Whether any of `roots` has started a program that still runs.
+pub fn any_children(roots: &[u32]) -> bool {
+    if roots.is_empty() {
+        return false;
+    }
+    let Some(mut system) = System::new().ok() else {
+        return false;
+    };
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    system.processes().values().any(|p| {
+        p.thread_kind().is_none() && p.parent().is_some_and(|of| roots.contains(&of.as_u32()))
+    })
+}
+
 /// For each of `roots`, the ports its descendants listen on, lowest first. The root itself is
 /// left out: what an assistant opens for its own use is not news.
 pub fn listening_ports(roots: &[u32]) -> Vec<Vec<u16>> {

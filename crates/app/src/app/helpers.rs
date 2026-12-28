@@ -357,6 +357,147 @@ impl App {
         }
     }
 
+    /// Closes the program and starts it again, asking first when that would cut something off.
+    pub(super) fn restart(&mut self) -> Task<Msg> {
+        let back = !self.secondary && self.settings.config.window.restore_session != Some(false);
+        if !back || self.anything_running() {
+            self.settings_active = false;
+            self.pending_close = Some(Closing::Restart(back));
+            return Task::none();
+        }
+        self.restart_now()
+    }
+
+    pub(super) fn restart_now(&mut self) -> Task<Msg> {
+        START_AGAIN.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.quit()
+    }
+
+    /// Whether closing would stop a program: a command that has not ended, an agent, or a
+    /// connection that does not tell.
+    fn anything_running(&self) -> bool {
+        let mut shells = Vec::new();
+        for (id, p) in &self.panes {
+            if p.ended || self.players.contains_key(id) {
+                continue;
+            }
+            if self.agent_of(&p.profile).is_some() || p.snapshot.modes.alt_screen {
+                return true;
+            }
+            let marked = p.session.command_blocks().unwrap_or_default();
+            match (marked.last(), p.session.process_id()) {
+                (Some(last), _) if last.running => return true,
+                (Some(_), _) => {}
+                (None, Some(pid)) => shells.push(pid),
+                (None, None) => return true,
+            }
+        }
+        term_core::any_children(&shells)
+    }
+
+    /// What the notice on show offers to do, and the word for it.
+    pub(super) fn notice_offer(&self) -> Option<(&'static str, Offer)> {
+        let (words, offer) = self.offer.as_ref()?;
+        (self.notice.as_ref() == Some(words)).then(|| {
+            let label = match offer {
+                Offer::Restart => "Restart",
+                Offer::Why(_) => "Why?",
+            };
+            (label, offer.clone())
+        })
+    }
+
+    /// Says what "No route to host" may mean on a Mac, where the system keeps an app that is
+    /// new to it from the local network, and the program in the tab cannot know that.
+    pub(super) fn look_for_no_route(&mut self, pane: PaneId) {
+        let Some(p) = self
+            .panes
+            .get(&pane)
+            .filter(|p| p.kind == "local" && !self.players.contains_key(&pane))
+        else {
+            return;
+        };
+        let found = insight::no_route(&p.snapshot);
+        let before = self.no_route.insert(pane, found.len()).unwrap_or(0);
+        // Once in a while: a log may be full of them.
+        let lately = self
+            .no_route_at
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(300));
+        if found.len() <= before || lately {
+            return;
+        }
+        let Some(line) = found.into_iter().next_back() else {
+            return;
+        };
+        self.no_route_at = Some(std::time::Instant::now());
+        let said = crate::i18n::tr(
+            "No route to a machine in the local network. Right after an update macOS needs a few seconds to know Tessarum again: wait a little and repeat the command.",
+        )
+        .to_string();
+        self.offer = Some((said.clone(), Offer::Why(line)));
+        self.notice = Some(said);
+    }
+
+    /// Where a pane lies in the window, without its bar of buttons.
+    pub(super) fn pane_place(&self, pane: PaneId) -> Option<Rect> {
+        let tab = self.workspace.active_tab()?;
+        let area = self.area();
+        let r = if self.maximized == Some(pane) {
+            area
+        } else {
+            tab.root
+                .layout(area, GAP)
+                .iter()
+                .find(|(id, _)| *id == pane)?
+                .1
+        };
+        let bar = if self.panes.get(&pane)?.label.is_some() {
+            CONN_BAR
+        } else {
+            0.0
+        };
+        let (x, y) = self.origin();
+        Some(Rect::new(r.x + x, r.y + y + bar, r.w, (r.h - bar).max(1.0)))
+    }
+
+    /// Where the answer card stands: clear of what is selected, or else of the last lines.
+    pub(super) fn answer_spot(&self, pane: PaneId) -> crate::answer::Spot {
+        let r = self.pane_place(pane).unwrap_or_else(|| {
+            let ((x, y), area) = (self.origin(), self.area());
+            Rect::new(x, y, area.w, area.h)
+        });
+        let asked = self.panes.get(&pane).and_then(|p| {
+            let s = &p.snapshot;
+            let ends = |row: usize| {
+                (0..s.cols)
+                    .rev()
+                    .find(|&col| {
+                        s.cell(row, col)
+                            .is_some_and(|c| !matches!(c.ch, ' ' | '\0'))
+                    })
+                    .map_or(0, |col| col + 1)
+            };
+            let picked = p.selection.filter(|sel| !sel.is_empty()).map(|sel| {
+                let (a, b) = sel.ordered();
+                let row = |line: i32| {
+                    (line + s.display_offset as i32).clamp(0, s.rows as i32 - 1) as usize
+                };
+                (row(a.0), row(b.0))
+            });
+            let (first, last) = picked.or_else(|| {
+                let last = (0..s.rows).rev().find(|&row| ends(row) > 0)?;
+                Some((last.saturating_sub(7), last))
+            })?;
+            let (w, h) = (self.metrics.width, self.metrics.height);
+            Some(crate::answer::Asked {
+                top: r.y + first as f32 * h,
+                bottom: r.y + (last + 1) as f32 * h,
+                right: r.x + (first..=last).map(ends).max().unwrap_or(0) as f32 * w,
+            })
+        });
+        crate::answer::spot((r.x, r.y, r.w, r.h), asked)
+    }
+
     pub(super) fn quit(&mut self) -> Task<Msg> {
         self.save();
         iced::exit()

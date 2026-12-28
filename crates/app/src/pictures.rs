@@ -12,6 +12,11 @@ use super::*;
 type Scene = (&'static str, fn(&mut App, PaneId));
 
 fn shoot(app: &App, path: &std::path::Path) {
+    shoot_at(app, path, None);
+}
+
+/// The same with the pointer resting on `at`.
+fn shoot_at(app: &App, path: &std::path::Path, at: Option<Point>) {
     let font = include_bytes!("../assets/fonts/SourceSans3-Variable.ttf").as_slice();
     let symbols = include_bytes!("../assets/fonts/SymbolsNerdFontMono-Regular.ttf").as_slice();
     let settings = iced::Settings {
@@ -20,6 +25,9 @@ fn shoot(app: &App, path: &std::path::Path) {
         ..iced::Settings::default()
     };
     let mut ui = iced_test::Simulator::with_size(settings, app.window, app.view());
+    if let Some(at) = at {
+        ui.point_at(at);
+    }
     let shot = ui.snapshot(&app.theme()).expect("draw");
     assert!(shot.matches_image(path).expect("write"));
     let written = path.with_file_name(format!(
@@ -364,6 +372,48 @@ fn scenes() -> Vec<Scene> {
             app.fake_browser(rows, false);
             app.fake_detail(term_config::browse::View::Overview, "");
         }),
+        ("containers-log", |app, _| {
+            let rows = term_config::browse::parse(
+                term_config::browse::Kind::Docker,
+                "web\tnginx:1.27\trunning\tUp 2 hours (healthy)\t0.0.0.0:8080->80/tcp\n",
+            );
+            app.fake_browser(rows, false);
+            let log = format!(
+                "{CONTAINER_LOG}\n2026/12/28 09:20:11 [error] 7#7: connect() failed (111: Connection refused)"
+            );
+            app.fake_detail(term_config::browse::View::Logs, &log);
+        }),
+        ("restart-ask", |app, _| {
+            app.pending_close = Some(Closing::Restart(true));
+        }),
+        ("no-route", |app, pane| {
+            if let Some(p) = app.panes.get_mut(&pane) {
+                p.kind = "local".into();
+                p.label = None;
+            }
+            write_in(app, pane, "", &NO_ROUTE);
+            app.look_for_no_route(pane);
+        }),
+        ("no-route-why", |app, _| {
+            app.insight = term_config::diagnose::diagnose(NO_ROUTE[1]).map(insight::Insight::Why);
+        }),
+        ("ai-answer-low", |app, pane| {
+            let long: Vec<&str> = ON_WEB
+                .iter()
+                .chain(&ON_WEB)
+                .chain(&FAILED)
+                .copied()
+                .collect();
+            write_in(app, pane, "web-01", &long);
+            app.ai_answer = Some(crate::answer::Card {
+                ticket: 0,
+                pane,
+                title: None,
+                fix: true,
+                body: Some(Ok("```bash\nsudo ss -ltnp 'sport = :80'\n```".into())),
+                context: String::new(),
+            });
+        }),
         ("rail", |app, _| {
             sample_groups(app);
             app.sidebar_pinned = true;
@@ -540,6 +590,10 @@ fn pictures_of_every_page() {
             continue;
         }
         for (scene, set) in scenes() {
+            // PICTURE_ONLY=ai,docked draws the scenes whose names begin so.
+            if !wanted(scene) {
+                continue;
+            }
             let (mut app, pane) = fresh(size);
             crate::i18n::set(lang);
             set(&mut app, pane);
@@ -548,6 +602,9 @@ fn pictures_of_every_page() {
         }
         for (_, sections) in settings_ui::Section::GROUPS {
             for section in sections {
+                if !wanted("settings") {
+                    continue;
+                }
                 let (mut app, _) = fresh(size);
                 crate::i18n::set(lang);
                 app.open_settings();
@@ -593,6 +650,68 @@ fn click(app: &mut App, what: &str) {
     };
     for message in messages {
         let _ = app.update(message);
+    }
+}
+
+fn wanted(scene: &str) -> bool {
+    std::env::var("PICTURE_ONLY").map_or(true, |only| only.split(',').any(|o| scene.starts_with(o)))
+}
+
+/// The star and the pencil of a server come with the pointer, answer it, and do not open the
+/// server under them.
+#[test]
+fn a_server_shows_its_star_and_pencil_under_the_pointer() {
+    let (mut app, _) = fresh(Size::new(1280.0, 800.0));
+    crate::i18n::set(crate::i18n::Lang::En);
+    sample_groups(&mut app);
+    app.sidebar_pinned = true;
+    settle(&mut app);
+    // The two buttons end 48 from the edge of a production card, whose word PROD stays clear.
+    for (name, from_edge) in [("staging-01", 8.0), ("api-01", 48.0)] {
+        let press = |app: &App, right: f32| -> Vec<Msg> {
+            let mut ui =
+                iced_test::Simulator::with_size(iced::Settings::default(), app.window, app.view());
+            let row = ui.find(name).expect("the server").bounds();
+            // The card ends 23 before the list does.
+            let edge = app.dock() - 29.0;
+            ui.point_at(Point::new(edge - right, row.center_y() + 6.0));
+            let _ = ui.simulate(iced_test::simulator::click());
+            ui.into_messages()
+                .filter(|m| {
+                    matches!(
+                        m,
+                        Msg::SidebarFavorite(_) | Msg::SidebarEdit(_) | Msg::NewTabProfile(_)
+                    )
+                })
+                .collect()
+        };
+        let pencil = press(&app, from_edge + 13.0);
+        assert!(
+            matches!(&pencil[..], [Msg::SidebarEdit(n)] if n == name),
+            "{pencil:?}"
+        );
+        let star = press(&app, from_edge + 41.0);
+        assert!(
+            matches!(&star[..], [Msg::SidebarFavorite(n)] if n == name),
+            "{star:?}"
+        );
+        let open = press(&app, from_edge + 90.0);
+        assert!(
+            matches!(&open[..], [Msg::NewTabProfile(n)] if n == name),
+            "{open:?}"
+        );
+        if let Some(out) = std::env::var_os("GALLERY_OUT") {
+            let y = {
+                let mut ui = iced_test::Simulator::with_size(
+                    iced::Settings::default(),
+                    app.window,
+                    app.view(),
+                );
+                ui.find(name).expect("the server").bounds().center_y()
+            };
+            let path = std::path::Path::new(&out).join(format!("hover-{name}"));
+            shoot_at(&app, &path, Some(Point::new(70.0, y)));
+        }
     }
 }
 
@@ -771,6 +890,12 @@ const FAILED: [&str; 10] = [
     "nginx[2210]: bind() to 0.0.0.0:80 failed (98: \x1b[31mAddress already in use\x1b[0m)",
     "systemd[1]: nginx.service: \x1b[31mFailed\x1b[0m with result 'exit-code'.",
     "",
+    "$ ",
+];
+
+const NO_ROUTE: [&str; 3] = [
+    "$ multipass shell kubernetes",
+    "shell failed: ssh connection failed: 'Failed to connect: No route to host'",
     "$ ",
 ];
 

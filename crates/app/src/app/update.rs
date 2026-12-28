@@ -579,7 +579,9 @@ impl App {
                     Ok(version) => {
                         // Whoever went back to work while it was downloading hears of it too.
                         if !self.settings_active {
-                            self.notice = Some(settings_ui::installed_words(&version));
+                            let said = settings_ui::installed_words(&version);
+                            self.offer = Some((said.clone(), Offer::Restart));
+                            self.notice = Some(said);
                         }
                         settings_ui::Update::Installed(version)
                     }
@@ -970,6 +972,16 @@ impl App {
                 }
             }
             Msg::ConfigChanged => self.reload(),
+            Msg::NoticeDo(offer) => {
+                self.notice = None;
+                match offer {
+                    Offer::Restart => return self.restart(),
+                    Offer::Why(line) => {
+                        self.insight =
+                            term_config::diagnose::diagnose(&line).map(insight::Insight::Why);
+                    }
+                }
+            }
             Msg::DismissNotice => {
                 self.notice = None;
                 self.problems.clear();
@@ -1009,6 +1021,7 @@ impl App {
             Msg::CancelPaste => self.pending_paste = None,
             Msg::CancelClose => self.pending_close = None,
             Msg::ConfirmClose => match self.pending_close.take() {
+                Some(Closing::Restart(_)) => return self.restart_now(),
                 Some(Closing::Pane(pane)) => {
                     if self.close_pane(pane) {
                         return self.quit();

@@ -283,7 +283,7 @@ pub fn use_scheme(bg: Color, fg: Color, accent: Color) {
     }
 }
 
-fn mix(a: Color, b: Color, t: f32) -> Color {
+pub fn mix(a: Color, b: Color, t: f32) -> Color {
     Color {
         r: a.r + (b.r - a.r) * t,
         g: a.g + (b.g - a.g) * t,

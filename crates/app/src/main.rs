@@ -20,6 +20,7 @@ mod history;
 mod i18n;
 mod icons;
 mod kit;
+mod log_lines;
 #[cfg(target_os = "macos")]
 mod mac;
 mod models;
@@ -140,7 +141,9 @@ fn main() -> iced::Result {
         let code = import(args.get(i + 1).map(String::as_str));
         std::process::exit(code);
     }
-    app::run()
+    let ended = app::run();
+    app::start_again();
+    ended
 }
 
 /// `tessarum mcp`: what an AI agent runs as its MCP server. It connects the agent's standard

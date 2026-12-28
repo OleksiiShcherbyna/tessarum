@@ -482,6 +482,15 @@ impl App {
             Msg3::Listed(turn, result) => {
                 if turn == b.turn {
                     b.asked = None;
+                    // The item looked at may have been stopped or started meanwhile.
+                    if let (Some((open, ..)), Ok(l)) = (&mut b.open, &result)
+                        && let Some(now) = l
+                            .rows
+                            .iter()
+                            .find(|i| i.space == open.space && i.name == open.name)
+                    {
+                        *open = now.clone();
+                    }
                     b.rows = Some(result.map(|l| {
                         b.context = l.context;
                         b.contexts = l.contexts;
@@ -658,8 +667,12 @@ impl App {
             false,
             Msg3::Refresh,
         ));
-        let mut all = column![head, picks].spacing(10);
-        if b.kind.cluster() {
+        let mut all = column![head].spacing(10);
+        // One item is looked at: what picks another place waits behind "Back".
+        if b.open.is_none() {
+            all = all.push(picks);
+        }
+        if b.kind.cluster() && b.open.is_none() {
             let mut line = Row::new().spacing(4);
             for (kind, name) in [
                 (Kind::Kubernetes, "Pods"),
@@ -674,7 +687,7 @@ impl App {
             }
             all = all.push(line.wrap());
         }
-        if b.server.is_none() {
+        if b.server.is_none() && b.open.is_none() {
             all = all.push(
                 text(crate::i18n::tr(
                     "These are of this computer. For a server's, open a tab to it and come here from there.",
@@ -930,18 +943,7 @@ impl App {
                 .wrapping(text::Wrapping::None),
         ];
         // The state in words, the colour only helps.
-        let state =
-            text(state_word(&item.state))
-                .size(12)
-                .width(88)
-                .style(if kind == Kind::Services {
-                    // A kind of service is neither good nor bad.
-                    crate::kit::muted
-                } else if running {
-                    crate::kit::success_text
-                } else {
-                    crate::kit::warning_text
-                });
+        let state = container(state_mark(kind, item)).width(104);
         let actions: &[Action] = match (kind, running) {
             (Kind::Docker, true) => &[Action::Shell, Action::Logs, Action::Restart, Action::Stop],
             (Kind::Docker, false) => &[Action::Logs, Action::Start],
@@ -967,8 +969,8 @@ impl App {
         for action in actions {
             buttons = buttons.push(
                 button(text(crate::i18n::tr(label(*action))).size(12))
-                    .padding([3, 8])
-                    .style(crate::kit::secondary)
+                    .padding([4, 8])
+                    .style(crate::kit::ghost)
                     .on_press(Msg::Browser(Msg3::Act(*action, item.clone()))),
             );
         }
@@ -1002,12 +1004,7 @@ impl App {
         let tr = crate::i18n::tr;
         let send = Msg::Browser;
         let kind = b.kind;
-        let mut tabs = Row::new().spacing(4).push(
-            button(text(tr("Back")).size(12))
-                .padding([3, 8])
-                .style(crate::kit::secondary)
-                .on_press(send(Msg3::Shut)),
-        );
+        let mut tabs = Row::new().spacing(4);
         let views: &[(View, &str)] = match kind {
             Kind::Docker => &[
                 (View::Overview, "Overview"),
@@ -1034,16 +1031,11 @@ impl App {
             ],
         };
         for (v, name) in views {
-            tabs = tabs.push(
-                button(text(tr(name)).size(12))
-                    .padding([3, 8])
-                    .style(if *v == view {
-                        crate::kit::primary
-                    } else {
-                        crate::kit::secondary
-                    })
-                    .on_press(send(Msg3::Open(item.clone(), *v))),
-            );
+            tabs = tabs.push(crate::kit::tab(
+                tr(name).to_string(),
+                *v == view,
+                send(Msg3::Open(item.clone(), *v)),
+            ));
         }
         let body: Element<'a, Msg> = if view == View::Overview {
             let [detail, note, extra] = match kind {
@@ -1091,15 +1083,24 @@ impl App {
                 Some(Ok(t)) => (t.clone(), text::default),
                 Some(Err(why)) => (why.clone(), crate::kit::danger_text),
             };
-            container(
-                crate::tokens::vscroll(text(said).size(12).font(self.font).style(style))
-                    .height(Length::Shrink),
-            )
-            .max_height(room)
-            .padding(8)
-            .width(Fill)
-            .style(crate::kit::card)
-            .into()
+            let told = matches!(view, View::Logs | View::Previous | View::Events)
+                && matches!(read, Some(Ok(t)) if !t.trim().is_empty());
+            let words: Element<'a, Msg> = if told {
+                crate::log_lines::view(&said, crate::kit::tk(&self.theme()), self.font)
+            } else {
+                text(said).size(12).font(self.font).style(style).into()
+            };
+            let mut words = crate::tokens::vscroll(container(words).width(Fill));
+            // The newest lines of a log are its last.
+            if matches!(view, View::Logs | View::Previous) {
+                words = words.anchor_bottom();
+            }
+            container(words.height(Length::Shrink))
+                .max_height(room)
+                .padding(8)
+                .width(Fill)
+                .style(crate::kit::card)
+                .into()
         };
         let small = |label: String, on: bool, m: Msg3| {
             button(text(label).size(12))
@@ -1111,7 +1112,7 @@ impl App {
                 })
                 .on_press(send(m))
         };
-        let mut all = column![tabs.wrap()].spacing(8);
+        let mut all = Column::new().spacing(8);
         // With several containers, the log and the shell are of the one chosen.
         if b.inside.0.len() > 1 {
             let chosen = b.container.as_ref().or(b.inside.0.first());
@@ -1132,7 +1133,7 @@ impl App {
             Kind::Services => browse::service_ports(&item.note),
             _ => b.inside.1.clone(),
         };
-        let mut does = Row::new().spacing(4);
+        let mut does = Row::new().spacing(6);
         let shell: &[Action] = match kind {
             Kind::Kubernetes => &[Action::Shell, Action::Logs],
             Kind::Docker if item.running() => &[Action::Shell, Action::Logs],
@@ -1161,8 +1162,58 @@ impl App {
                 Msg3::Act(Action::Forward(port), item.clone()),
             ));
         }
-        all.push(does.wrap()).push(body).into()
+        // What can be done to it in the list can be done here too.
+        let more: &[Action] = match kind {
+            Kind::Docker if item.running() => &[Action::Restart, Action::Stop],
+            Kind::Docker => &[Action::Start],
+            Kind::Deployments => &[Action::Restart],
+            _ => &[],
+        };
+        for action in more {
+            does = does.push(small(
+                tr(label(*action)).to_string(),
+                false,
+                Msg3::Act(*action, item.clone()),
+            ));
+        }
+        let name = row![
+            button(
+                row![icon(Icon::ChevronLeft, 12.0), text(tr("Back")).size(13)]
+                    .spacing(4)
+                    .align_y(iced::Center)
+            )
+            .padding([4, 8])
+            .style(crate::kit::ghost)
+            .on_press(send(Msg3::Shut)),
+            crate::kit::fitted(full_name(kind, item), 16.0, text::default),
+            state_mark(kind, item),
+        ]
+        .spacing(10)
+        .align_y(iced::Center);
+        let tabs = column![tabs.wrap(), crate::kit::hline()];
+        column![name, does.wrap(), tabs, all.push(body)]
+            .spacing(10)
+            .into()
     }
+}
+
+/// The state of an item: a light and the word, for the colour alone does not tell everyone.
+fn state_mark<'a>(kind: Kind, item: &Item) -> Element<'a, Msg> {
+    let word = state_word(&item.state);
+    // A kind of service is neither good nor bad.
+    if kind == Kind::Services {
+        return text(word).size(12).style(crate::kit::muted).into();
+    }
+    let (light, style): (Element<'a, Msg>, fn(&Theme) -> iced::widget::text::Style) =
+        if item.running() {
+            (crate::kit::dot(|t| t.success), crate::kit::success_text)
+        } else {
+            (crate::kit::dot(|t| t.warning), crate::kit::warning_text)
+        };
+    row![light, text(word).size(12).style(style)]
+        .spacing(6)
+        .align_y(iced::Center)
+        .into()
 }
 
 fn label(action: Action) -> &'static str {

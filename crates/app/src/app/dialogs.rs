@@ -625,9 +625,12 @@ pub(super) fn quick_dialog(f: &QuickForm) -> Element<'_, Msg> {
 }
 
 pub(super) fn close_dialog(c: &Closing, picked: bool) -> Element<'_, Msg> {
+    if let Closing::Restart(back) = c {
+        return restart_dialog(*back, picked);
+    }
     let mut many = false;
     let what = match c {
-        Closing::Pane(_) => crate::i18n::tr("Close this pane?").to_string(),
+        Closing::Pane(_) | Closing::Restart(_) => crate::i18n::tr("Close this pane?").to_string(),
         Closing::Tabs(list) if list.len() == 1 => crate::i18n::tr("Close this tab?").to_string(),
         Closing::Tabs(list) => {
             many = true;
@@ -650,6 +653,34 @@ pub(super) fn close_dialog(c: &Closing, picked: bool) -> Element<'_, Msg> {
                     .into(),
                 button(text(crate::i18n::tr("Close")))
                     .style(crate::kit::ringed(crate::kit::danger, picked))
+                    .on_press(Msg::ConfirmClose)
+                    .into(),
+            ),
+        ]
+        .spacing(12),
+        DIALOG,
+    )
+}
+
+/// Asked before the program starts again while something runs in it.
+fn restart_dialog<'a>(back: bool, picked: bool) -> Element<'a, Msg> {
+    let tr = crate::i18n::tr;
+    modal(
+        column![
+            text(tr("Restart Tessarum?")).size(18),
+            text(tr(if back {
+                "Programs running in the tabs will be stopped. The tabs will open again."
+            } else {
+                "Programs running in the tabs will be stopped. The tabs of this window will not come back."
+            }))
+            .size(13),
+            actions(
+                button(text(tr("Cancel")))
+                    .style(crate::kit::ringed(crate::kit::secondary, !picked))
+                    .on_press(Msg::CancelClose)
+                    .into(),
+                button(text(tr("Restart")))
+                    .style(crate::kit::ringed(crate::kit::primary, picked))
                     .on_press(Msg::ConfirmClose)
                     .into(),
             ),

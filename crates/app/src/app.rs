@@ -309,6 +309,7 @@ fn reveal_in_file_manager(path: &std::path::Path) {
 }
 
 pub fn run() -> iced::Result {
+    let _ = own_exe();
     crate::fonts::warm_up();
     // SSH and SFTP speak the language of the window.
     term_api::i18n::set_translator(crate::i18n::tr);
@@ -605,6 +606,7 @@ enum Msg {
     // Housekeeping
     ConfigChanged,
     DismissNotice,
+    NoticeDo(Offer),
     Autosave,
     CloseRequested,
 }
@@ -686,6 +688,16 @@ enum Closing {
     Pane(PaneId),
     /// By id, not by place: a tab whose shell ends while the question is open moves the others.
     Tabs(Vec<term_ui::workspace::TabId>),
+    /// Of the whole program, which then starts again. Whether the tabs come back with it.
+    Restart(bool),
+}
+
+/// What a notice offers to do.
+#[derive(Debug, Clone)]
+enum Offer {
+    Restart,
+    /// Tells more about the error on this line.
+    Why(String),
 }
 
 struct PendingPaste {
@@ -1148,6 +1160,11 @@ struct App {
     title: String,
     pending_paste: Option<PendingPaste>,
     pending_close: Option<Closing>,
+    /// What the notice with these words offers; another notice has nothing to do with it.
+    offer: Option<(String, Offer)>,
+    /// How many "No route to host" each pane showed last, and when one was explained.
+    no_route: BTreeMap<PaneId, usize>,
+    no_route_at: Option<std::time::Instant>,
     /// Kept connections that dropped: how many tries in a row, and when the last began.
     reconnects: std::collections::HashMap<PaneId, (u32, std::time::Instant)>,
     /// tmux connections: each shows new tmux panes as new tabs of the profile it was opened from.
@@ -1347,6 +1364,69 @@ fn server_system(answer: &str) -> Option<String> {
     (!clean.trim().is_empty()).then(|| clean.trim().to_string())
 }
 
+/// This program's file, as it was at the start: once an update has put a newer one in its
+/// place, Linux names the old one "(deleted)".
+fn own_exe() -> Option<PathBuf> {
+    static EXE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    EXE.get_or_init(|| std::env::current_exe().ok()).clone()
+}
+
+/// Said to the copy that takes over from this one: it waits for the settings folder.
+const RESTARTED: &str = "--restarted";
+static START_AGAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Starts the program anew if that was asked for. Called when the window is gone and the tabs
+/// are written down.
+pub fn start_again() {
+    if !START_AGAIN.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    let Some(exe) = own_exe() else {
+        return;
+    };
+    let mut cmd = again(&exe, std::env::var_os("TESSARUM_HOME").as_deref());
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    if let Err(e) = cmd.spawn() {
+        tracing::error!(%e, "cannot start again");
+    }
+}
+
+/// The command that starts `exe` anew. On a Mac the system starts the app, as from the Dock: a
+/// child of the old copy would be judged by the old copy's permissions.
+fn again(exe: &std::path::Path, home: Option<&std::ffi::OsStr>) -> std::process::Command {
+    let bundle = exe
+        .ancestors()
+        .find(|p| cfg!(target_os = "macos") && p.extension().is_some_and(|e| e == "app"));
+    let Some(bundle) = bundle else {
+        let mut cmd = std::process::Command::new(exe);
+        cmd.arg(RESTARTED);
+        return cmd;
+    };
+    let mut cmd = std::process::Command::new("/usr/bin/open");
+    cmd.arg("-n");
+    if let Some(home) = home {
+        let mut set = std::ffi::OsString::from("TESSARUM_HOME=");
+        set.push(home);
+        cmd.arg("--env").arg(set);
+    }
+    cmd.arg(bundle).args(["--args", RESTARTED]);
+    cmd
+}
+
+/// [`first_window`], for a copy that takes over: the one before it needs a moment to end.
+fn first_window_after(root: &std::path::Path, restarted: bool) -> Option<std::fs::File> {
+    let start = std::time::Instant::now();
+    loop {
+        let lock = first_window(root);
+        if lock.is_some() || !restarted || start.elapsed() > Duration::from_secs(5) {
+            return lock;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// The lock of the settings folder, or `None` while another program holds it.
 fn first_window(root: &std::path::Path) -> Option<std::fs::File> {
     let file = std::fs::OpenOptions::new()
@@ -1471,6 +1551,9 @@ impl App {
             page: Vec::new(),
             pending_paste: None,
             pending_close: None,
+            offer: None,
+            no_route: BTreeMap::new(),
+            no_route_at: None,
             reconnects: std::collections::HashMap::new(),
             tmux: Vec::new(),
             pending_mcp: None,
@@ -1580,7 +1663,8 @@ impl App {
         // A second program started by hand is a second window, not a second owner of the
         // tabs: both would write them down, the last one winning.
         if let Some(paths) = paths.as_ref().filter(|_| !app.secondary && !cfg!(test)) {
-            match first_window(paths.root()) {
+            let restarted = std::env::args().any(|a| a == RESTARTED);
+            match first_window_after(paths.root(), restarted) {
                 Some(lock) => app.lock = Some(lock),
                 None => app.secondary = true,
             }
@@ -1882,6 +1966,8 @@ impl App {
             }
             p.snapshot = s;
         }
+        #[cfg(target_os = "macos")]
+        self.look_for_no_route(pane);
         if let Some(p) = self.panes.get_mut(&pane) {
             p.suggestion =
                 if self.settings.config.terminal.suggest_commands && !p.snapshot.modes.alt_screen {
@@ -2185,7 +2271,10 @@ impl App {
         };
         match &self.notice_seen {
             Some((seen, at)) if *seen == text => {
-                if at.elapsed() >= Duration::from_secs(5) && !notice_is_error(&text) {
+                if at.elapsed() >= Duration::from_secs(5)
+                    && !notice_is_error(&text)
+                    && self.notice_offer().is_none()
+                {
                     self.notice = None;
                     self.notice_seen = None;
                 }
@@ -2699,7 +2788,7 @@ fn cli_program(cli: crate::ai_ask::Cli, agents: &[term_config::Agent]) -> Option
 /// Opens another window: the same program started again, with its own tabs. It starts with one
 /// tab, in `profile` and `cwd` when given, and leaves the saved session of the first window alone.
 fn open_window(profile: Option<&str>, cwd: Option<&std::path::Path>) {
-    let Ok(exe) = std::env::current_exe() else {
+    let Some(exe) = own_exe() else {
         return;
     };
     let mut cmd = std::process::Command::new(exe);

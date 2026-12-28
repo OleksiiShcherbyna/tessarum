@@ -106,6 +106,7 @@ fn plist(version: &str, flavor: &Flavor) -> String {
   <key>CFBundleExecutable</key><string>{exe}</string>
   <key>CFBundleIconFile</key><string>Tessarum</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>To reach the servers and virtual machines of your own network from the terminal.</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>{version}</string>
