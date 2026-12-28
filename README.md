@@ -18,8 +18,8 @@
 
 <p align="center">
   <a href="#install"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-5b9dff?style=for-the-badge&logo=apple&logoColor=white"></a>
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.7.0/Tessarum-0.7.0-windows-x86_64.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-5b9dff?style=for-the-badge"></a>
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.7.0/tessarum_0.7.0_amd64.deb"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-5b9dff?style=for-the-badge&logo=linux&logoColor=white"></a>
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.7.1/Tessarum-0.7.1-windows-x86_64.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-5b9dff?style=for-the-badge"></a>
+  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.7.1/tessarum_0.7.1_amd64.deb"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-5b9dff?style=for-the-badge&logo=linux&logoColor=white"></a>
 </p>
 
 <a id="install-with-one-line"></a>**Install with one line.** The same line updates it later. No administrator password, and the system does not ask about the app.
@@ -356,9 +356,9 @@ Point **Settings → Application** at a folder that Dropbox, iCloud Drive or Syn
 
 | System | How |
 |---|---|
-| **macOS** (Apple silicon) | The [`.dmg`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.7.0/Tessarum-0.7.0-macos-arm64.dmg): macOS asks about it, [see why](#macos-by-hand). |
-| **Windows** | Unzip the [`.zip`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.7.0/Tessarum-0.7.0-windows-x86_64.zip) and run `tessarum.exe`. If a blue window says that Windows protected your PC: **More info → Run anyway**. |
-| **Linux** | `sudo apt install ./tessarum_0.7.0_amd64.deb`, or unpack the [`.tar.gz`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.7.0/Tessarum-0.7.0-linux-x86_64.tar.gz). |
+| **macOS** (Apple silicon) | The [`.dmg`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.7.1/Tessarum-0.7.1-macos-arm64.dmg): macOS asks about it, [see why](#macos-by-hand). |
+| **Windows** | Unzip the [`.zip`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.7.1/Tessarum-0.7.1-windows-x86_64.zip) and run `tessarum.exe`. If a blue window says that Windows protected your PC: **More info → Run anyway**. |
+| **Linux** | `sudo apt install ./tessarum_0.7.1_amd64.deb`, or unpack the [`.tar.gz`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.7.1/Tessarum-0.7.1-linux-x86_64.tar.gz). |
 
 <a id="macos-by-hand"></a>
 <details>
