@@ -81,11 +81,16 @@ jobs:
       - name: Other platforms
         if: runner.os != 'macOS'
         run: cargo build --release --locked -p tessarum
+      - name: Installer
+        run: cargo build --release --locked -p tessarum-get ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
       - name: Pack
         shell: bash
         run: |
           mkdir -p out
           v=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          built="target/${{ matrix.target }}/release"
+          ext="${{ runner.os == 'Windows' && '.exe' || '' }}"
+          cp "$built/tessarum-get$ext" "out/tessarum-get-${{ matrix.name }}$ext"
           case "${{ runner.os }}" in
             macOS) cp dist/Tessarum-*-macos-*.dmg out/ && tar czf "out/Tessarum-$v-${{ matrix.name }}.app.tar.gz" -C dist Tessarum.app ;;
             Windows) 7z a "out/Tessarum-$v-${{ matrix.name }}.zip" ./target/release/tessarum.exe && cp target/release/tessarum.exe "out/Tessarum-$v-${{ matrix.name }}.exe" ;;
@@ -125,7 +130,10 @@ jobs:
           notes=$(awk '/^## /{n++} n==2{exit} n==1{print}' CHANGELOG.md | tail -n +2)
           notes="${notes:-See CHANGELOG.md}"
           # The lines of the README: the same files, without the question about a download.
-          raw="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main"
-          lines=$(printf '**Install or update with one line.** macOS and Linux, in a terminal:\n\n```sh\ncurl -fsSL %s/install.sh | sh\n```\n\nWindows, in PowerShell:\n\n```powershell\nirm %s/install.ps1 | iex\n```' "$raw" "$raw")
+          from="https://github.com/$GITHUB_REPOSITORY/releases/latest/download"
+          mac=$(printf 'f=$(mktemp) && curl -fsSL %s/tessarum-get-macos-arm64 -o "$f" && chmod +x "$f" && "$f"' "$from")
+          linux=${mac/macos-arm64/linux-x86_64}
+          windows=$(printf 'curl.exe -fsSLo "$env:TEMP\\tessarum-get.exe" %s/tessarum-get-windows-x86_64.exe; & "$env:TEMP\\tessarum-get.exe"' "$from")
+          lines=$(printf '**Install or update with one line.** macOS:\n\n```sh\n%s\n```\n\nLinux:\n\n```sh\n%s\n```\n\nWindows, in PowerShell:\n\n```powershell\n%s\n```' "$mac" "$linux" "$windows")
           notes=$(printf '%s\n\n%s' "$lines" "$notes")
           gh release create "$tag" files/* --title "Tessarum $v" --notes "$notes" --target "$GITHUB_SHA" $flag

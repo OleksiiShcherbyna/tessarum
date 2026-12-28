@@ -1,5 +1,6 @@
 //! `cargo xtask packages VERSION`: writes the Homebrew cask and the winget manifests of a
-//! published release, from the checksums it was published with. Publishes nothing.
+//! published release, from the checksums it was published with. Publishes nothing. The cask goes
+//! to `dist/`, the manifests to `packaging/`.
 
 use std::fs;
 use std::process::Command;
@@ -22,7 +23,7 @@ fn sum<'a>(sums: &'a str, name: &str) -> Result<&'a str> {
         .ok_or_else(|| format!("no checksum of {name} in the release").into())
 }
 
-/// The files to write, by their place under `packaging`.
+/// The files to write, by their place in the workspace.
 fn files(version: &str, sums: &str) -> Result<[(String, String); 4]> {
     let base = format!("https://github.com/{REPO}/releases/download/v{version}");
     let mac = sum(sums, &format!("Tessarum-{version}-macos-arm64.dmg"))?;
@@ -47,7 +48,7 @@ fn files(version: &str, sums: &str) -> Result<[(String, String); 4]> {
   caveats <<~EOS
     Tessarum is not notarized by Apple yet, so macOS may ask about it the first time:
     System Settings, Privacy & Security, Open Anyway. Without that question it is installed by
-      curl -fsSL https://raw.githubusercontent.com/{REPO}/main/install.sh | sh
+      f=$(mktemp) && curl -fsSL https://github.com/{REPO}/releases/latest/download/tessarum-get-macos-arm64 -o "$f" && chmod +x "$f" && "$f"
   EOS
 end
 "##
@@ -94,10 +95,10 @@ ManifestVersion: 1.6.0
         head("defaultLocale")
     );
     Ok([
-        ("homebrew/tessarum.rb".into(), cask),
-        (format!("winget/{ID}.yaml"), root),
-        (format!("winget/{ID}.installer.yaml"), installer),
-        (format!("winget/{ID}.locale.en-US.yaml"), locale),
+        ("dist/homebrew/tessarum.rb".into(), cask),
+        (format!("packaging/winget/{ID}.yaml"), root),
+        (format!("packaging/winget/{ID}.installer.yaml"), installer),
+        (format!("packaging/winget/{ID}.locale.en-US.yaml"), locale),
     ])
 }
 
@@ -108,10 +109,14 @@ pub fn command(version: &str) -> Result<()> {
     if !out.status.success() {
         return Err(format!("cannot read {url}").into());
     }
-    let dir = super::root()?.join("packaging");
+    let dir = super::root()?;
     for (name, text) in files(version, &String::from_utf8(out.stdout)?)? {
-        fs::write(dir.join(&name), text)?;
-        println!("written: packaging/{name}");
+        let path = dir.join(&name);
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        fs::write(path, text)?;
+        println!("written: {name}");
     }
     Ok(())
 }

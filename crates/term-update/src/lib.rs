@@ -13,7 +13,7 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-pub use install::{Found, check, clean_up, install, platform};
+pub use install::{Found, check, clean_up, find, install, platform, put};
 
 /// Why an update was refused.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]

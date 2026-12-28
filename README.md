@@ -27,19 +27,19 @@
 **macOS** (Apple silicon), in the Terminal:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/OleksiiShcherbyna/tessarum/main/install.sh | sh
+f=$(mktemp) && curl -fsSL https://github.com/OleksiiShcherbyna/tessarum/releases/latest/download/tessarum-get-macos-arm64 -o "$f" && chmod +x "$f" && "$f"
 ```
 
 **Windows**, in PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/OleksiiShcherbyna/tessarum/main/install.ps1 | iex
+curl.exe -fsSLo "$env:TEMP\tessarum-get.exe" https://github.com/OleksiiShcherbyna/tessarum/releases/latest/download/tessarum-get-windows-x86_64.exe; & "$env:TEMP\tessarum-get.exe"
 ```
 
 **Linux** (x86_64), in a terminal:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/OleksiiShcherbyna/tessarum/main/install.sh | sh
+f=$(mktemp) && curl -fsSL https://github.com/OleksiiShcherbyna/tessarum/releases/latest/download/tessarum-get-linux-x86_64 -o "$f" && chmod +x "$f" && "$f"
 ```
 
 <p align="center">
@@ -367,7 +367,7 @@ Point **Settings → Application** at a folder that Dropbox, iCloud Drive or Syn
 
 **macOS, by hand.** Open the `.dmg` and drag Tessarum to Applications. The first time macOS refuses to open it: go to **System Settings → Privacy & Security**, scroll down and press **Open Anyway**. On macOS 14 and older, right click the app and choose **Open**.
 
-A browser marks what it downloads, and macOS and Windows then ask for a signature that costs its developers a yearly fee; Tessarum has not paid for one. The scripts ([macOS and Linux](install.sh), [Windows](install.ps1)) download the same program from the same release without a browser, so there is no mark. They compare the file with the checksum of the release, switch no protection off and need no administrator. A Windows with Smart App Control on may still refuse a program without a signature. Like the program itself, the scripts are only as trustworthy as this repository: read them first if you like.
+A browser marks what it downloads, and macOS and Windows then ask for a signature that costs its developers a yearly fee; Tessarum has not paid for one. The line downloads a small installer written in Rust ([its source](crates/get/src/main.rs)) without a browser, so there is no mark. The installer takes the same program from the same release, checks the signature of the release and the checksum of the file, switches no protection off and needs no administrator. A Windows with Smart App Control on may still refuse a program without a signature. Like the program itself, the line is only as trustworthy as this repository.
 
 **Where it goes.** macOS: Applications. Windows: `%LOCALAPPDATA%\Programs\Tessarum`, with a shortcut in the Start menu. Linux: `~/.local/bin`, with an entry in the menu of applications; if the `.deb` is installed, go on with the `.deb`.
 

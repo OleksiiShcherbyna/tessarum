@@ -1,0 +1,19 @@
+[package]
+name = "tessarum-get"
+description = "Installs Tessarum, or brings it up to date"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+dirs.workspace = true
+tempfile.workspace = true
+term-update = { path = "../term-update" }
+
+[target.'cfg(windows)'.dependencies]
+mslnk = "0.1"

@@ -1,24 +1,27 @@
 name: Install
-# Runs the lines of the README that install the program, on each system, with the latest release.
+# Builds the installer and runs it, on each system, against the latest release.
 on:
   push:
-    paths: [install.sh, install.ps1, .github/workflows/install.yml]
+    paths: ['crates/get/**', 'crates/term-update/**', .github/workflows/install.yml]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  unix:
+  install:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest]
+        os: [ubuntu-24.04, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       # Twice: the second time over the first, as an update.
-      - run: cat install.sh | sh && cat install.sh | sh
+      - run: cargo run --release --locked -p tessarum-get
+      - run: cargo run --release --locked -p tessarum-get
       - if: runner.os == 'Linux'
         run: |
           "$HOME/.local/bin/tessarum" --version
@@ -30,28 +33,12 @@ jobs:
           "$app/Contents/MacOS/tessarum" --version
           ! xattr -r "$app" | grep quarantine
           test -z "$(ls -A /Applications | grep tessarum-install)"
-
-  windows:
-    runs-on: windows-latest
-    env:
-      # Installs, then installs again over a running copy.
-      CHECK: |
-        $ErrorActionPreference = 'Stop'
-        $exe = "$env:LOCALAPPDATA\Programs\Tessarum\tessarum.exe"
-        Get-Content install.ps1 -Raw | iex
-        if (Get-Item $exe -Stream Zone.Identifier -ErrorAction SilentlyContinue) { throw 'marked as downloaded' }
-        $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Tessarum.lnk'
-        if (-not (Test-Path $link)) { throw 'not in the Start menu' }
-        $run = Start-Process $exe -PassThru
-        Start-Sleep 5
-        Write-Host "PowerShell $($PSVersionTable.PSVersion); the program still runs: $(-not $run.HasExited)"
-        Get-Content install.ps1 -Raw | iex
-        if (-not (Test-Path $exe)) { throw 'gone after an update' }
-        if (-not $run.HasExited) { Stop-Process -Id $run.Id }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      # What Windows comes with, and the newer one.
-      - shell: powershell
-        run: iex $env:CHECK
-      - shell: pwsh
-        run: iex $env:CHECK
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = "$env:LOCALAPPDATA\Programs\Tessarum\tessarum.exe"
+          if (-not (Test-Path $exe)) { throw 'not installed' }
+          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Tessarum.lnk'
+          if (-not (Test-Path $link)) { throw 'not in the Start menu' }
+          $to = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
+          if ($to -ne $exe) { throw "the shortcut leads to $to" }

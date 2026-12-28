@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use crate::{Error, File, verify_file, verify_manifest};
 
-/// Where the newest release's files are.
-const LATEST: &str = "https://github.com/OleksiiShcherbyna/tessarum/releases/latest/download";
+/// Where the releases' files are.
+const RELEASES: &str = "https://github.com/OleksiiShcherbyna/tessarum/releases";
 
 /// The public half of the key releases are signed with.
 const PUBLIC_KEY: [u8; 32] = [
@@ -65,17 +65,30 @@ fn download(url: &str, limit: u64) -> Result<Vec<u8>, Error> {
 
 /// Is there a version newer than `running` for this computer? Blocks.
 pub fn check(running: &str) -> Result<Option<Found>, Error> {
-    check_with(running, &PUBLIC_KEY, &platform(), download)
+    check_with(&latest(), running, &PUBLIC_KEY, &platform(), download)
+}
+
+/// The release to install where there is no program yet: the one of `tag` (such as `v0.7.0`), or
+/// the newest. Its description is checked as that of an update is. Blocks.
+pub fn find(tag: Option<&str>) -> Result<Found, Error> {
+    let from = tag.map_or_else(latest, |tag| format!("{RELEASES}/download/{tag}"));
+    check_with(&from, "0.0.0", &PUBLIC_KEY, &platform(), download)?
+        .ok_or_else(|| Error::NoFile(platform()))
+}
+
+fn latest() -> String {
+    format!("{RELEASES}/latest/download")
 }
 
 fn check_with(
+    from: &str,
     running: &str,
     key: &[u8; 32],
     platform: &str,
     fetch: impl Fn(&str, u64) -> Result<Vec<u8>, Error>,
 ) -> Result<Option<Found>, Error> {
-    let manifest = fetch(&format!("{LATEST}/latest.json"), 64 * 1024)?;
-    let signature = fetch(&format!("{LATEST}/latest.json.sig"), 1024)?;
+    let manifest = fetch(&format!("{from}/latest.json"), 64 * 1024)?;
+    let signature = fetch(&format!("{from}/latest.json.sig"), 1024)?;
     match verify_manifest(&manifest, &signature, key, running) {
         Ok(m) => Ok(Some(Found {
             file: m.file_for(platform)?.clone(),
@@ -136,7 +149,13 @@ fn install_with(
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)).map_err(io)?;
     }
-    swap(&new, target, app.is_some() || cfg!(windows)).map_err(io)
+    put(&new, target).map_err(io)
+}
+
+/// Puts the program or bundle `new` at `target`, over the one that is there, if any.
+pub fn put(new: &Path, target: &Path) -> std::io::Result<()> {
+    let move_aside = target.exists() && (target.is_dir() || cfg!(windows));
+    swap(new, target, move_aside)
 }
 
 fn io_other(e: Error) -> std::io::Error {
@@ -216,11 +235,11 @@ mod tests {
     #[test]
     fn a_newer_release_is_found_and_replaces_the_program() {
         let fetch = release("1.2.0", b"new program");
-        let found = check_with("1.1.0", &key(), "test", &fetch)
+        let found = check_with("", "1.1.0", &key(), "test", &fetch)
             .expect("check")
             .expect("newer");
         assert_eq!(found.version, "1.2.0");
-        assert_eq!(check_with("1.2.0", &key(), "test", &fetch), Ok(None));
+        assert_eq!(check_with("", "1.2.0", &key(), "test", &fetch), Ok(None));
         let dir = tempfile::tempdir().expect("dir");
         let exe = dir.path().join("tessarum");
         std::fs::write(&exe, b"old program").expect("write");
@@ -231,7 +250,7 @@ mod tests {
 
     #[test]
     fn a_file_that_is_not_the_signed_one_is_not_installed() {
-        let found = check_with("1.1.0", &key(), "test", release("1.2.0", b"signed"))
+        let found = check_with("", "1.1.0", &key(), "test", release("1.2.0", b"signed"))
             .expect("check")
             .expect("newer");
         let dir = tempfile::tempdir().expect("dir");
@@ -240,6 +259,19 @@ mod tests {
         let other = |_: &str, _: u64| Ok(b"something else".to_vec());
         assert_eq!(install_with(&found, &exe, other), Err(Error::BadChecksum));
         assert_eq!(std::fs::read(&exe).expect("read"), b"old program");
+    }
+
+    #[test]
+    fn a_program_is_put_where_there_is_none_and_over_one() {
+        let dir = tempfile::tempdir().expect("dir");
+        let target = dir.path().join("tessarum");
+        for content in ["first", "second"] {
+            let new = dir.path().join("new");
+            std::fs::write(&new, content).expect("write");
+            put(&new, &target).expect("put");
+            assert_eq!(std::fs::read_to_string(&target).expect("read"), content);
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 1);
     }
 
     #[test]

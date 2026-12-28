@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The installer is a small program in Rust (`tessarum-get`) in place of `install.sh` and `install.ps1`, so the lines that install Tessarum are new; it also checks the signature of the release. The repository holds no code in other languages.
 - Once an update is installed, the app says so plainly and asks you to restart it, also when the settings are already closed A button restarts it: the tabs open again, and it asks first if a program is still running.
 - The answer of the AI stands under the lines it is about, or beside them, and no longer covers the error it explains.
 - Server list: names and addresses have the whole width. The star and the pencil come with the pointer; a favorite keeps its star.
