@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.6.0/Tessarum-0.6.0-macos-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-5b9dff?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="#install"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-5b9dff?style=for-the-badge&logo=apple&logoColor=white"></a>
   <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.6.0/Tessarum-0.6.0-windows-x86_64.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-5b9dff?style=for-the-badge"></a>
   <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.6.0/tessarum_0.6.0_amd64.deb"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-5b9dff?style=for-the-badge&logo=linux&logoColor=white"></a>
 </p>
@@ -80,7 +80,7 @@ Text leaves your computer only when you ask, with passwords, keys and tokens in 
 </tr>
 </table>
 
-**A chat beside the terminal**. A panel on the right with Claude Code, Codex or a provider whose key you stored, and the model you pick. What you type there is sent, with what you attach; switch on **Send the screen with each question** and it sees the active terminal too, with secrets blanked out. A one-line command in an answer can be run from the chat: you read it and say yes, and what it prints goes back so the answer can go on. Earlier conversations are kept.
+**A chat beside the terminal.** A panel on the right with Claude Code, Codex or a provider whose key you stored, and the model you pick. What you type there is sent, with what you attach; switch on **Send the screen with each question** and it sees the active terminal too, with secrets blanked out. A one-line command in an answer can be run from the chat: you read it and say yes, and what it prints goes back so the answer can go on. Earlier conversations are kept.
 
 <p align="center">
   <img src="assets/readme/chat.png" width="920" alt="The AI chat panel beside the terminal">
@@ -220,7 +220,7 @@ The status bar (Settings, Window) says where you are: folder, Git branch, Kubern
   <img src="assets/readme/find-all.png" width="760" alt="Lines that match a word, from all tabs">
 </p>
 
-**Commands by category**. Kubernetes, Docker, Linux, Ansible, AWS, Azure, Google Cloud and Git, each with ready commands that only look and change nothing. Add your own categories, rename or remove any of them, change any command.
+**Commands by category.** Kubernetes, Docker, Linux, Ansible, AWS, Azure, Google Cloud and Git, each with ready commands that only look and change nothing. Add your own categories, rename or remove any of them, change any command.
 
 **Save the commands you keep retyping.** Run them with a click. Write `{?name}` where something changes, and Tessarum asks for it first and shows what will be typed.
 
@@ -232,19 +232,19 @@ The status bar (Settings, Window) says where you are: folder, Git branch, Kubern
   <img src="assets/readme/commands.png" width="920" alt="The commands menu by category">
 </p>
 
-**What did the agent change?**. A panel on the right lists what differs from the last commit in the folder of the tab, on this computer or on the server of an SSH tab, new files included, with the lines added and removed. It keeps up with an agent at work and only reads.
+**What did the agent change?** A panel on the right lists what differs from the last commit in the folder of the tab, on this computer or on the server of an SSH tab, new files included, with the lines added and removed. It keeps up with an agent at work and only reads.
 
-**Passwords from your manager**. In a profile write `op://Work/web/password` (1Password) or `bw:web server` (Bitwarden) where a vault entry would go. The password is asked from `op` or `bw` only when the server wants it, and is not stored. Bitwarden needs an unlocked session: `BW_SESSION` in the environment, or in the vault under `bw_session`.
+**Passwords from your manager.** In a profile write `op://Work/web/password` (1Password) or `bw:web server` (Bitwarden) where a vault entry would go. The password is asked from `op` or `bw` only when the server wants it, and is not stored. Bitwarden needs an unlocked session: `BW_SESSION` in the environment, or in the vault under `bw_session`.
 
 **What changed between servers?** Put them side by side in one tab and choose **Compare the servers of this tab**: each is read, nothing is changed, and your model says what differs.
 
-**Branch and ports at a glance**. An agent's tab says which git branch it works on and which ports its programs listen on, so you know where the development server came up.
+**Branch and ports at a glance.** An agent's tab says which git branch it works on and which ports its programs listen on, so you know where the development server came up.
 
-**Conversations survive a restart**. An agent tab brought back at launch goes on where it was: Claude Code, Codex and opencode are resumed in their folder.
+**Conversations survive a restart.** An agent tab brought back at launch goes on where it was: Claude Code, Codex and opencode are resumed in their folder.
 
-**Session player**. The recordings of your sessions play back in a tab, with long pauses cut short: space pauses, arrows step, up to 16x; speed, the longest pause and the folder are set in Settings, and the player can be switched off there. Search all of them for a command or an error and start playing at that line. One button asks your model what was done on the machine; secrets are blanked out before anything is sent.
+**Session player.** The recordings of your sessions play back in a tab, with long pauses cut short: space pauses, arrows step, up to 16x; speed, the longest pause and the folder are set in Settings, and the player can be switched off there. Search all of them for a command or an error and start playing at that line. One button asks your model what was done on the machine; secrets are blanked out before anything is sent.
 
-**Runbooks**. **Make a runbook from this session** saves the commands that worked, without secrets. Keep the steps of a task in a Markdown file: the panel on the right shows its words, and every command gets a button to run it or to type it at your prompt. The pencil edits the file, the bin removes it (it asks first). A blank like `{?service}` is asked once. Point the folder at a repository and the whole team has the same steps. Production servers still ask before a command that changes things.
+**Runbooks.** **Make a runbook from this session** saves the commands that worked, without secrets. Keep the steps of a task in a Markdown file: the panel on the right shows its words, and every command gets a button to run it or to type it at your prompt. The pencil edits the file, the bin removes it (it asks first). A blank like `{?service}` is asked once. Point the folder at a repository and the whole team has the same steps. Production servers still ask before a command that changes things.
 
 ## A complete terminal
 
@@ -332,11 +332,28 @@ Point **Settings → Application** at a folder that Dropbox, iCloud Drive or Syn
 
 ## Install
 
+On a Mac:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/OleksiiShcherbyna/tessarum/main/install.sh | sh
+```
+
 | System | How |
 |---|---|
-| **macOS** (Apple silicon) | Open the `.dmg` and drag Tessarum to Applications. The app is not notarized by Apple yet, so the first time macOS refuses to open it: go to **System Settings → Privacy & Security**, scroll down and press **Open Anyway**. On macOS 14 and older, right click the app and choose **Open**. |
+| **macOS** (Apple silicon) | The line above, in the Terminal: no warning, nothing to allow, and the same line brings a newer version. Or the `.dmg`, [by hand](#macos-by-hand). |
 | **Windows** | Unzip and run `tessarum.exe`. |
 | **Linux** | `sudo apt install ./tessarum_0.6.0_amd64.deb`, or unpack the [`.tar.gz`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.6.0/Tessarum-0.6.0-linux-x86_64.tar.gz). |
+
+<a id="macos-by-hand"></a>
+<details>
+<summary><b>macOS: by hand, and why there is a warning</b></summary>
+<br>
+
+Open the `.dmg` and drag Tessarum to Applications. The first time macOS refuses to open it: go to **System Settings → Privacy & Security**, scroll down and press **Open Anyway**. On macOS 14 and older, right click the app and choose **Open**.
+
+A browser marks what it downloads, and macOS then asks for a check by Apple, which costs its developers a yearly fee; Tessarum has not paid for it. [The script](install.sh) downloads the same app from the same release without a browser, so there is no mark. It compares the file with the checksum of the release, switches no protection off and needs no administrator password. Like the app itself, it is only as trustworthy as this repository: read it first if you like.
+
+</details>
 
 For AI help, sign in to [Claude Code](https://claude.com/claude-code) or Codex (`codex login`), or add an API key in **Settings → AI agents**.
 

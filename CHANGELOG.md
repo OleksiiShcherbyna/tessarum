@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- macOS: one line in the Terminal installs Tessarum, or brings a newer version, without the warning of the system and without a visit to its settings (`install.sh`).
+- A tab you do not see no longer makes the whole window redraw at full speed while its program prints; it catches up the moment you open it. The global shortcut and the blinking cursor do no work while they are not needed.
+- After a flood of output the end of a command is always told, to you and to an agent that waits for it. Closing a tab answers an agent or the chat that waited for a command there.
+- Containers: a slow cluster is waited for instead of being asked again every ten seconds, the outcome of an action is not lost, and deleting a pod no longer reports "no answer" while the pod is ending. The window keeps its size while lists change.
+- `Escape` closes one thing at a time: from a container's log it goes back to the list, and a question about a command closes alone.
+- Emptying the global shortcut gives the keys back to the system at once.
+- Buttons stand in one order everywhere, Cancel before the action at the right edge. The buttons of a command in the chat are on one line, and text boxes and settings rows line up.
 - Linux: a flaw in the D-Bus library (RUSTSEC-2026-0724), by which another program could cut Tessarum off from the bus, is gone with the library. Passwords saved in the system keychain stay where they were.
 - A package for the Microsoft Store can be built (Actions, MSIX). Installed from there, the program leaves updates to the Store.
 - The containers window is wider and reads its list again every ten seconds.
