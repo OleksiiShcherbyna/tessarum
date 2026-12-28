@@ -5,6 +5,7 @@
 - Once an update is installed, the app says so plainly and asks you to restart it, also when the settings are already closed A button restarts it: the tabs open again, and it asks first if a program is still running.
 - The answer of the AI stands under the lines it is about, or beside them, and no longer covers the error it explains.
 - Server list: names and addresses have the whole width. The star and the pencil come with the pointer; a favorite keeps its star.
+- The bar of a production server is tinted red and carries the word in a badge. The red line that ran into the line of the open tab is gone.
 - Containers: one container or pod has its own heading with "Back", its name and state; the tabs, what can be done and the text are apart. Failures and warnings in a log are in colour, and a log opens at its newest lines. A container can be restarted, stopped or started from there.
 - macOS: when a program in a tab meets "No route to host" in the local network, the app says that the system may not know it yet after an update, and leads to the setting. "Explain the last error" knows this error on every system.
 

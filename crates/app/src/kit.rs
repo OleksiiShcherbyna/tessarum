@@ -465,6 +465,7 @@ pub fn badge<'a, M: 'a>(label: String, tone: Tone) -> Element<'a, M> {
                 Tone::Warn => t.warning,
                 Tone::Info => t.accent,
                 Tone::Quiet => t.text_muted,
+                Tone::Bad => t.danger,
             };
             container::Style {
                 background: Some(Background::Color(fade(c, 0.14))),
@@ -487,4 +488,5 @@ pub enum Tone {
     Warn,
     Info,
     Quiet,
+    Bad,
 }

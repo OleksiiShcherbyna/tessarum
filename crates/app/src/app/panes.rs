@@ -423,15 +423,12 @@ impl App {
             ));
         }
         if !tiny && self.is_production(id) {
-            r = r.push(
-                text(if cramped {
-                    "PROD"
-                } else {
-                    crate::i18n::tr("PRODUCTION")
-                })
-                .size(11)
-                .style(crate::kit::danger_text),
-            );
+            let word = if cramped {
+                "PROD"
+            } else {
+                crate::i18n::tr("PRODUCTION")
+            };
+            r = r.push(crate::kit::badge(word.to_string(), crate::kit::Tone::Bad));
         }
         if p.kind == "ssh" && !p.ended && !cramped {
             r = r.push(crate::kit::hint(
@@ -546,26 +543,31 @@ impl App {
                 crate::kit::hint(more, "More", Some("Other things to do with this pane"))
             }
         });
-        // A red line along the top of a production server's pane: seen without reading.
-        let line = self.is_production(id).then(|| {
-            container(text(""))
-                .width(Fill)
-                .height(2)
-                .style(|t: &Theme| container::Style {
-                    background: Some(Background::Color(crate::kit::tk(t).danger)),
-                    ..container::Style::default()
-                })
-        });
-        let inside = Column::new()
-            .push(line)
-            .push(container(r).padding([0, 12]).center_y(Fill));
-        container(inside)
+        // The bar of a production server is tinted red: seen without reading, in each pane of a
+        // split, and clear of the line under the tab.
+        let production = self.is_production(id);
+        container(container(r).padding([0, 12]).center_y(Fill))
             .width(Length::Fixed(width))
             .height(Length::Fixed(CONN_BAR))
             .align_y(iced::Center)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(chrome)),
-                ..container::Style::default()
+            .style(move |t: &Theme| {
+                let tint = |share: f32| Color {
+                    a: chrome.a,
+                    ..crate::tokens::mix(chrome, crate::kit::tk(t).danger, share)
+                };
+                container::Style {
+                    background: Some(if production {
+                        Background::Gradient(
+                            iced::gradient::Linear::new(iced::Radians(std::f32::consts::FRAC_PI_2))
+                                .add_stop(0.0, tint(0.20))
+                                .add_stop(1.0, tint(0.08))
+                                .into(),
+                        )
+                    } else {
+                        Background::Color(chrome)
+                    }),
+                    ..container::Style::default()
+                }
             })
             .into()
     }

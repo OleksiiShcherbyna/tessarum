@@ -378,10 +378,7 @@ fn scenes() -> Vec<Scene> {
                 "web\tnginx:1.27\trunning\tUp 2 hours (healthy)\t0.0.0.0:8080->80/tcp\n",
             );
             app.fake_browser(rows, false);
-            let log = format!(
-                "{CONTAINER_LOG}\n2026/12/28 09:20:11 [error] 7#7: connect() failed (111: Connection refused)"
-            );
-            app.fake_detail(term_config::browse::View::Logs, &log);
+            app.fake_detail(term_config::browse::View::Logs, CONTAINER_LOG);
         }),
         ("restart-ask", |app, _| {
             app.pending_close = Some(Closing::Restart(true));
@@ -933,7 +930,8 @@ const CONTAINER_LOG: &str = "\
 10.0.0.14 - \"GET /health HTTP/1.1\" 200 2
 10.0.0.21 - \"POST /checkout HTTP/1.1\" 200 230
 10.0.0.40 - \"GET / HTTP/1.1\" 304 0
-10.0.0.14 - \"GET /health HTTP/1.1\" 200 2";
+10.0.0.14 - \"GET /health HTTP/1.1\" 200 2
+2026/12/28 09:20:11 [error] 7#7: connect() to 10.0.0.52:9000 failed (111: Connection refused)";
 
 /// The window of a README picture: one server with a short name, and nothing that looks at the
 /// computer it is drawn on.

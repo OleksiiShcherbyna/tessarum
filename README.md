@@ -141,7 +141,7 @@ One button reads load, disks, memory, failed services and recent errors, and the
 <td valign="top">
 
 **Careful on production**<br>
-A marked server is red, with a red line along its pane, and a command that deletes, stops or restarts is asked about first. It reads the line you are on, so a script or an alias gets past it.
+A marked server is red in the list, the bar over its pane is tinted red and says PRODUCTION, and a command that deletes, stops or restarts is asked about first. It reads the line you are on, so a script or an alias gets past it.
 
 </td>
 </tr>
