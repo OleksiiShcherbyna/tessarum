@@ -728,9 +728,19 @@ fn the_end_of_a_command_is_told_after_a_flood_nobody_read() {
     let s = sh(
         "printf '\\033]133;A\\007$ \\033]133;B\\007x\\r\\n\\033]133;C\\007'; \
          i=0; while [ $i -lt 300 ]; do echo $i; sleep 0.002; i=$((i+1)); done; \
-         printf '\\033]133;D;4\\007'",
+         printf '\\033]133;D;4\\007all told'",
     );
-    std::thread::sleep(Duration::from_secs(4));
+    // Until all of it is on the screen, however slow the computer is; no event is read.
+    let end = Instant::now() + Duration::from_secs(60);
+    while !(0..6).any(|r| {
+        s.snapshot()
+            .expect("snapshot")
+            .row_text(r)
+            .contains("all told")
+    }) {
+        assert!(Instant::now() < end, "the flood never ended");
+        std::thread::sleep(Duration::from_millis(50));
+    }
     let (mut done, mut woken) = (Vec::new(), 0);
     loop {
         match s.wait_event(Duration::from_secs(5)) {
