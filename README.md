@@ -22,6 +22,12 @@
   <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.6.0/tessarum_0.6.0_amd64.deb"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-5b9dff?style=for-the-badge&logo=linux&logoColor=white"></a>
 </p>
 
+<p align="center"><b>On a Mac</b>, paste this line into the Terminal. macOS does not ask about the app, and the same line updates it:</p>
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/OleksiiShcherbyna/tessarum/main/install.sh | sh
+```
+
 <p align="center">
   <img src="assets/readme/window.png" width="920" alt="Tessarum: the server list with categories beside two panes on a production server">
 </p>
