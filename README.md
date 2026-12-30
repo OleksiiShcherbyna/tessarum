@@ -10,16 +10,16 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/OleksiiShcherbyna/tessarum?style=flat-square&color=5b9dff&label=release"></a>
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/actions/workflows/ci.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/OleksiiShcherbyna/tessarum/ci.yml?branch=main&style=flat-square&label=build"></a>
+  <a href="https://github.com/Pitchfork-us/tessarum/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Pitchfork-us/tessarum?style=flat-square&color=5b9dff&label=release"></a>
+  <a href="https://github.com/Pitchfork-us/tessarum/actions/workflows/ci.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/Pitchfork-us/tessarum/ci.yml?branch=main&style=flat-square&label=build"></a>
   <img alt="Written in Rust, no browser inside" src="https://img.shields.io/badge/Rust-no%20browser%20inside-e8833a?style=flat-square&logo=rust&logoColor=white">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3fb87f?style=flat-square">
 </p>
 
 <p align="center">
   <a href="#install"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-5b9dff?style=for-the-badge&logo=apple&logoColor=white"></a>
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.7.1/Tessarum-0.7.1-windows-x86_64.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-5b9dff?style=for-the-badge"></a>
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.7.1/tessarum_0.7.1_amd64.deb"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-5b9dff?style=for-the-badge&logo=linux&logoColor=white"></a>
+  <a href="https://github.com/Pitchfork-us/tessarum/releases/download/v0.7.1/Tessarum-0.7.1-windows-x86_64.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-5b9dff?style=for-the-badge"></a>
+  <a href="https://github.com/Pitchfork-us/tessarum/releases/download/v0.7.1/tessarum_0.7.1_amd64.deb"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-5b9dff?style=for-the-badge&logo=linux&logoColor=white"></a>
 </p>
 
 <a id="install-with-one-line"></a>**Install with one line.** The same line updates it later. No administrator password, and the system does not ask about the app.
@@ -27,19 +27,19 @@
 **macOS** (Apple silicon), in the Terminal:
 
 ```sh
-f=$(mktemp) && curl -fsSL https://github.com/OleksiiShcherbyna/tessarum/releases/latest/download/tessarum-get-macos-arm64 -o "$f" && chmod +x "$f" && "$f"
+f=$(mktemp) && curl -fsSL https://github.com/Pitchfork-us/tessarum/releases/latest/download/tessarum-get-macos-arm64 -o "$f" && chmod +x "$f" && "$f"
 ```
 
 **Windows**, in PowerShell:
 
 ```powershell
-curl.exe -fsSLo "$env:TEMP\tessarum-get.exe" https://github.com/OleksiiShcherbyna/tessarum/releases/latest/download/tessarum-get-windows-x86_64.exe; & "$env:TEMP\tessarum-get.exe"
+curl.exe -fsSLo "$env:TEMP\tessarum-get.exe" https://github.com/Pitchfork-us/tessarum/releases/latest/download/tessarum-get-windows-x86_64.exe; & "$env:TEMP\tessarum-get.exe"
 ```
 
 **Linux** (x86_64), in a terminal:
 
 ```sh
-f=$(mktemp) && curl -fsSL https://github.com/OleksiiShcherbyna/tessarum/releases/latest/download/tessarum-get-linux-x86_64 -o "$f" && chmod +x "$f" && "$f"
+f=$(mktemp) && curl -fsSL https://github.com/Pitchfork-us/tessarum/releases/latest/download/tessarum-get-linux-x86_64 -o "$f" && chmod +x "$f" && "$f"
 ```
 
 <p align="center">
@@ -356,9 +356,9 @@ Point **Settings → Application** at a folder that Dropbox, iCloud Drive or Syn
 
 | System | How |
 |---|---|
-| **macOS** (Apple silicon) | The [`.dmg`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.7.1/Tessarum-0.7.1-macos-arm64.dmg): macOS asks about it, [see why](#macos-by-hand). |
-| **Windows** | Unzip the [`.zip`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.7.1/Tessarum-0.7.1-windows-x86_64.zip) and run `tessarum.exe`. If a blue window says that Windows protected your PC: **More info → Run anyway**. |
-| **Linux** | `sudo apt install ./tessarum_0.7.1_amd64.deb`, or unpack the [`.tar.gz`](https://github.com/OleksiiShcherbyna/tessarum/releases/download/v0.7.1/Tessarum-0.7.1-linux-x86_64.tar.gz). |
+| **macOS** (Apple silicon) | The [`.dmg`](https://github.com/Pitchfork-us/tessarum/releases/download/v0.7.1/Tessarum-0.7.1-macos-arm64.dmg): macOS asks about it, [see why](#macos-by-hand). |
+| **Windows** | Unzip the [`.zip`](https://github.com/Pitchfork-us/tessarum/releases/download/v0.7.1/Tessarum-0.7.1-windows-x86_64.zip) and run `tessarum.exe`. If a blue window says that Windows protected your PC: **More info → Run anyway**. |
+| **Linux** | `sudo apt install ./tessarum_0.7.1_amd64.deb`, or unpack the [`.tar.gz`](https://github.com/Pitchfork-us/tessarum/releases/download/v0.7.1/Tessarum-0.7.1-linux-x86_64.tar.gz). |
 
 <a id="macos-by-hand"></a>
 <details>
@@ -406,9 +406,9 @@ On an M4 the emulator on its own took output about 5 to 35% faster this way. In 
 
 <p align="center">
   Tessarum is young, so you may meet rough edges.<br>
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/issues">Tell us</a> ·
+  <a href="https://github.com/Pitchfork-us/tessarum/issues">Tell us</a> ·
   <a href="CHANGELOG.md">What changed</a> ·
-  <a href="https://github.com/OleksiiShcherbyna/tessarum/releases">All downloads</a>
+  <a href="https://github.com/Pitchfork-us/tessarum/releases">All downloads</a>
 </p>
 
 <p align="center"><sub>MIT license. Bundled fonts: Source Sans 3 (SIL OFL 1.1, Adobe) and Symbols Nerd Font Mono; see <code>crates/app/assets/fonts/NOTICE.txt</code>.</sub></p>
