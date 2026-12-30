@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-const DOWNLOADS: &str = "https://github.com/OleksiiShcherbyna/tessarum/releases/download";
+const DOWNLOADS: &str = "https://github.com/Pitchfork-us/tessarum/releases/download";
 
 /// The files an installed application replaces itself with, by platform.
 const FILES: [(&str, &str); 3] = [

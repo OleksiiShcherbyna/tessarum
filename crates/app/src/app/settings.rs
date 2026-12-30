@@ -211,7 +211,7 @@ impl App {
                 return;
             }
             S::OpenUrl(url) => {
-                if url.starts_with("https://github.com/OleksiiShcherbyna/tessarum") {
+                if url.starts_with("https://github.com/Pitchfork-us/tessarum") {
                     open_url(url);
                 }
                 return;

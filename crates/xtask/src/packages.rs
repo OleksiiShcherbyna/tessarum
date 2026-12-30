@@ -7,8 +7,8 @@ use std::process::Command;
 
 use super::Result;
 
-const REPO: &str = "OleksiiShcherbyna/tessarum";
-const ID: &str = "OleksiiShcherbyna.Tessarum";
+const REPO: &str = "Pitchfork-us/tessarum";
+const ID: &str = "Pitchfork-us.Tessarum";
 const SCHEMA: &str = "https://aka.ms/winget-manifest";
 
 /// The checksum of `name` in the text of `SHA256SUMS.txt`.

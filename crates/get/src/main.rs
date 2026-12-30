@@ -116,7 +116,7 @@ mod system {
         if package {
             return Err(
                 "it is here already as a package. Update it with the .deb from \
-                 https://github.com/OleksiiShcherbyna/tessarum/releases/latest, or remove it \
+                 https://github.com/Pitchfork-us/tessarum/releases/latest, or remove it \
                  first: sudo apt remove tessarum"
                     .into(),
             );

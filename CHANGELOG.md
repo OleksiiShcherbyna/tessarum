@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.2 (2026-12-30)
+
+- The account on GitHub has a new name, Pitchfork-us. Updates, the page of the project and "Report a problem" go there directly and no longer rely on GitHub leading on from the old name.
+
 ## 0.7.1 (2026-12-28)
 
 - The installer is a small program in Rust (`tessarum-get`) in place of `install.sh` and `install.ps1`, so the lines that install Tessarum are new; it also checks the signature of the release. The repository holds no code in other languages.

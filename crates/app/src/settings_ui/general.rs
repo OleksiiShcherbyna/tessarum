@@ -46,19 +46,19 @@ pub(super) fn page_application<'a>(
             Icon::Bug,
             "Report a problem",
             "Open the issue page on GitHub",
-            "https://github.com/OleksiiShcherbyna/tessarum/issues/new",
+            "https://github.com/Pitchfork-us/tessarum/issues/new",
         ),
         link(
             Icon::Github,
             "GitHub",
             "Source code",
-            "https://github.com/OleksiiShcherbyna/tessarum",
+            "https://github.com/Pitchfork-us/tessarum",
         ),
         link(
             Icon::Book,
             "What's new",
             "See the changes in each release",
-            "https://github.com/OleksiiShcherbyna/tessarum/releases",
+            "https://github.com/Pitchfork-us/tessarum/releases",
         ),
     ]
     .spacing(6);

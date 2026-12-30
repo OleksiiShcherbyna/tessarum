@@ -7,7 +7,7 @@ use std::time::Duration;
 use crate::{Error, File, verify_file, verify_manifest};
 
 /// Where the releases' files are.
-const RELEASES: &str = "https://github.com/OleksiiShcherbyna/tessarum/releases";
+const RELEASES: &str = "https://github.com/Pitchfork-us/tessarum/releases";
 
 /// The public half of the key releases are signed with.
 const PUBLIC_KEY: [u8; 32] = [

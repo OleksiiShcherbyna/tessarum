@@ -7,7 +7,7 @@
   `homebrew-tap`, as `Casks/tessarum.rb`; then `brew install --cask OWNER/tap/tessarum`.
 - `packaging/winget/`, the three manifests. They go by pull request to
   [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) under
-  `manifests/o/OleksiiShcherbyna/Tessarum/VERSION/`. Test them first on Windows with
+  `manifests/p/Pitchfork-us/Tessarum/VERSION/`. Test them first on Windows with
   `winget validate --manifest packaging\winget`.
 
 Nothing here is published by itself.

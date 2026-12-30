@@ -1,13 +1,13 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
-PackageIdentifier: OleksiiShcherbyna.Tessarum
+PackageIdentifier: Pitchfork-us.Tessarum
 PackageVersion: 0.6.0
 PackageLocale: en-US
 Publisher: Oleksii Shcherbyna
 PackageName: Tessarum
 License: MIT
-LicenseUrl: https://github.com/OleksiiShcherbyna/tessarum/blob/main/LICENSE
+LicenseUrl: https://github.com/Pitchfork-us/tessarum/blob/main/LICENSE
 ShortDescription: A terminal with SSH, SFTP and coding agents.
-PackageUrl: https://github.com/OleksiiShcherbyna/tessarum
+PackageUrl: https://github.com/Pitchfork-us/tessarum
 Tags:
   - terminal
   - ssh
